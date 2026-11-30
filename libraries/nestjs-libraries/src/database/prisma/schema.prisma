@@ -45,6 +45,7 @@ model Organization {
   webhooks            Webhooks[]
   oauthApp            OAuthApp[]
   oauthAuthorizations OAuthAuthorization[]
+  agentSettings       AgentSettings?
 
   @@index([apiKey])
   @@index([streakSince])
@@ -726,6 +727,16 @@ model ThirdParty {
   @@unique([organizationId, internalId])
   @@index([organizationId])
   @@index([deletedAt])
+}
+
+model AgentSettings {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  apiKey         String?
+  model          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id])
 }
 
 model Errors {

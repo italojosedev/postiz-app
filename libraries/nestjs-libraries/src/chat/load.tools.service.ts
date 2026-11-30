@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
-import { openai } from '@ai-sdk/openai';
+import { createOpenAI } from '@ai-sdk/openai';
 import { Memory } from '@mastra/memory';
 import { pStore } from '@gitroom/nestjs-libraries/chat/mastra.store';
 import { array, object, string } from 'zod';
@@ -8,6 +8,8 @@ import { ModuleRef } from '@nestjs/core';
 import { toolList } from '@gitroom/nestjs-libraries/chat/tools/tool.list';
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import dayjs from 'dayjs';
+import { AgentSettingsService } from '@gitroom/nestjs-libraries/database/prisma/agent-settings/agent.settings.service';
+import { getAuth } from '@gitroom/nestjs-libraries/chat/async.storage';
 
 export const AgentState = object({
   proverbs: array(string()).default([]),
@@ -20,7 +22,10 @@ const renderArray = (list: string[], show: boolean) => {
 
 @Injectable()
 export class LoadToolsService {
-  constructor(private _moduleRef: ModuleRef) {}
+  constructor(
+    private _moduleRef: ModuleRef,
+    private _agentSettingsService: AgentSettingsService
+  ) {}
 
   async loadTools(mcpOnly = false) {
     return (
@@ -117,7 +122,18 @@ export class LoadToolsService {
       )}
 `;
       },
-      model: openai('gpt-6.2-sol'),
+      // Every organization can run the agent with its own key and model, the
+      // organization comes from the chat request or from the MCP connection
+      model: async ({ requestContext }) => {
+        const organization: string = requestContext.get(
+          'organization' as never
+        );
+        const { apiKey, model } = await this._agentSettingsService.getOpenAi(
+          (organization && JSON.parse(organization).id) || getAuth()?.id
+        );
+
+        return createOpenAI({ apiKey: apiKey || undefined })(model);
+      },
       tools,
       memory: new Memory({
         storage: pStore,

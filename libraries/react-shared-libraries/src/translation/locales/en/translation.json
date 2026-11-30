@@ -954,5 +954,16 @@
   "add_clipping_minutes": "Add clipping minutes",
   "current_period_started_on": "Current period started on:",
   "granted_clipping_minutes": "Clipping minutes granted this period:",
-  "granted_credits_one_off": "Granted credits are one-off: they count only in the current billing period.\nWhatever is unused stops counting when the next period starts, and only the plan credits renew."
+  "granted_credits_one_off": "Granted credits are one-off: they count only in the current billing period.\nWhatever is unused stops counting when the next period starts, and only the plan credits renew.",
+  "agent_settings": "Agent Settings",
+  "agent_openai_api_key": "OpenAI API Key",
+  "agent_openai_api_key_description": "The agent of this organization runs with this key. It is stored encrypted and cannot be shown again.",
+  "agent_key_saved": "Saved key: {{key}}",
+  "agent_key_not_saved": "No key saved, using the default",
+  "agent_key_replace": "Enter a new key to replace it",
+  "agent_model": "Model",
+  "agent_model_description": "The OpenAI model the agent answers with, used only with your own API key. Leave it empty to use the default.",
+  "agent_settings_invalid": "Could not save, check the API key and the model",
+  "agent_settings_remove_failed": "Could not remove the settings",
+  "agent_settings_remove_confirm": "Are you sure you want to remove the API key and the model of the agent?"
 }

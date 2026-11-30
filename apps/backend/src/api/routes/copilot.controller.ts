@@ -18,6 +18,8 @@ import { Organization } from '@prisma/client';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { MastraAgent } from '@ag-ui/mastra';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
+import { AgentSettingsService } from '@gitroom/nestjs-libraries/database/prisma/agent-settings/agent.settings.service';
+import OpenAI from 'openai';
 import { Request, Response } from 'express';
 import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
@@ -43,7 +45,8 @@ const copilotCors = () => ({
 export class CopilotController {
   constructor(
     private _subscriptionService: SubscriptionService,
-    private _mastraService: MastraService
+    private _mastraService: MastraService,
+    private _agentSettingsService: AgentSettingsService
   ) {}
   @Post('/chat')
   chatAgent(@Req() req: Request, @Res() res: Response) {
@@ -74,10 +77,8 @@ export class CopilotController {
     @Res() res: Response,
     @GetOrgFromRequest() organization: Organization
   ) {
-    if (
-      process.env.OPENAI_API_KEY === undefined ||
-      process.env.OPENAI_API_KEY === ''
-    ) {
+    const openAi = await this._agentSettingsService.getOpenAi(organization.id);
+    if (!openAi.apiKey) {
       Logger.warn('OpenAI API key not set, chat functionality will not work');
       return;
     }
@@ -106,7 +107,13 @@ export class CopilotController {
       cors: copilotCors(),
       runtime,
       serviceAdapter: new OpenAIAdapter({
-        model: 'gpt-6.2-sol',
+        openai: new OpenAI({
+          apiKey: openAi.apiKey,
+          // the OpenAI organization and project of the instance do not
+          // belong to the key of somebody else
+          ...(openAi.custom ? { organization: null, project: null } : {}),
+        }),
+        model: openAi.model,
       }),
     });
 
