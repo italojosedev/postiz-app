@@ -5,11 +5,16 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import clsx from 'clsx';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { CreateOrganization } from '@gitroom/frontend/components/layout/create.organization.component';
 export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
   asOpenSelect,
 }) => {
   const fetch = useFetch();
   const user = useUser();
+  const modals = useModals();
+  const t = useT();
   const load = useCallback(async () => {
     return await (await fetch('/user/organizations')).json();
   }, []);
@@ -38,6 +43,16 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     },
     []
   );
+  const createOrganization = useCallback(() => {
+    modals.openModal({
+      classNames: {
+        modal: 'bg-transparent text-textColor',
+      },
+      title: t('create_organization', 'Create Organization'),
+      withCloseButton: true,
+      children: <CreateOrganization currentName={current?.name || ''} />,
+    });
+  }, [current, t]);
   if (isLoading || (!isLoading && data?.length === 1)) {
     return null;
   }
@@ -101,6 +116,33 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                     )}
                   </div>
                 )
+              )}
+              {!asOpenSelect && (
+                <>
+                  <div className="h-[1px] -mx-[12px] bg-blockSeparator" />
+                  <div
+                    onClick={createOrganization}
+                    className="flex items-center gap-[8px] px-[6px] py-[4px] -mx-[6px] rounded-[6px] font-[600] whitespace-nowrap hover:bg-boxHover"
+                  >
+                    <div className="w-[18px] h-[18px] rounded-[4px] bg-btnPrimary text-white flex items-center justify-center">
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 10 10"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="M5 1V9M1 5H9"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+                    {t('create_organization_row', 'Create organization')}
+                  </div>
+                </>
               )}
             </div>
           )}

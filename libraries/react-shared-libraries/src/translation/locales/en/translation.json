@@ -965,5 +965,16 @@
   "agent_model_description": "The OpenAI model the agent answers with, used only with your own API key. Leave it empty to use the default.",
   "agent_settings_invalid": "Could not save, check the API key and the model",
   "agent_settings_remove_failed": "Could not remove the settings",
-  "agent_settings_remove_confirm": "Are you sure you want to remove the API key and the model of the agent?"
+  "agent_settings_remove_confirm": "Are you sure you want to remove the API key and the model of the agent?",
+  "create_organization_row": "Create organization",
+  "create_organization": "Create Organization",
+  "create_organization_subtitle": "A separate workspace for another company, brand or client.",
+  "organization_name": "Organization name",
+  "organization_name_length_error": "The organization name must have between 3 and 128 characters",
+  "create_organization_starts_empty": "It starts empty, with its own channels, posts, media and team members.",
+  "create_organization_billing_separate": "Billing is separate from {{name}}. You choose a plan for it after creating it.",
+  "create_organization_become_super_admin": "You become its Super Admin and switch to it right away.",
+  "could_not_create_organization": "Could not create the organization",
+  "organization_created_switch_failed": "The organization was created, but switching to it failed. Pick it in the organization menu.",
+  "too_many_organizations_created": "You created too many organizations in the last hour. Try again later."
 }

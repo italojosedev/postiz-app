@@ -5,7 +5,11 @@ export class CreateOrganizationDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsDefined()
   @IsString()
-  @MinLength(3)
-  @MaxLength(128)
+  @MinLength(3, {
+    message: 'The organization name must have between 3 and 128 characters',
+  })
+  @MaxLength(128, {
+    message: 'The organization name must have between 3 and 128 characters',
+  })
   name: string;
 }

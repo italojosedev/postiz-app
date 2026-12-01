@@ -963,5 +963,16 @@
   "agent_model_description": "O modelo da OpenAI com que o agente responde, usado apenas com a sua própria chave de API. Deixe vazio para usar o padrão.",
   "agent_settings_invalid": "Não foi possível salvar, verifique a chave de API e o modelo",
   "agent_settings_remove_failed": "Não foi possível remover as configurações",
-  "agent_settings_remove_confirm": "Tem certeza de que deseja remover a chave de API e o modelo do agente?"
+  "agent_settings_remove_confirm": "Tem certeza de que deseja remover a chave de API e o modelo do agente?",
+  "create_organization_row": "Criar organização",
+  "create_organization": "Criar Organização",
+  "create_organization_subtitle": "Um espaço de trabalho separado para outra empresa, marca ou cliente.",
+  "organization_name": "Nome da organização",
+  "organization_name_length_error": "O nome da organização deve ter entre 3 e 128 caracteres",
+  "create_organization_starts_empty": "Ela começa vazia, com seus próprios canais, posts, mídias e membros da equipe.",
+  "create_organization_billing_separate": "A cobrança é separada de {{name}}. Você escolhe um plano para ela depois de criá-la.",
+  "create_organization_become_super_admin": "Você se torna o Super Admin dela e muda para ela imediatamente.",
+  "could_not_create_organization": "Não foi possível criar a organização",
+  "organization_created_switch_failed": "A organização foi criada, mas não foi possível mudar para ela. Escolha-a no menu de organizações.",
+  "too_many_organizations_created": "Você criou organizações demais na última hora. Tente novamente mais tarde."
 }

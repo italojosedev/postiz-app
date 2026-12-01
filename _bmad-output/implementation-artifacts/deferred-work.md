@@ -4,3 +4,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-create-an-organization-through-the-api.md`
   summary: Add automated tests for `POST /user/organizations` (repository write shape, DTO trim and length, 5-per-hour limit per User).
   evidence: The repository has no runnable Jest project, so nothing guards these rules against regression; the story was verified with a throwaway harness. Until a test setup exists, cover them with numbered steps in the PR's `# QA` section.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-2-create-an-organization-from-the-switcher.md`
+  summary: Add automated tests for the create modal (DTO message and trim, create → change-org → onboarding redirect, refusal toast) and run its manual QA once Story 1.3 shows the switcher to single-Organization Users.
+  evidence: No runnable test project exists for frontend or backend; the local account has one Organization, so the row could not be seen in the browser during Story 1.2.
