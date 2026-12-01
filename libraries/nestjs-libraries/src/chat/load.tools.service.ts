@@ -128,11 +128,17 @@ export class LoadToolsService {
         const organization: string = requestContext.get(
           'organization' as never
         );
-        const { apiKey, model } = await this._agentSettingsService.getOpenAi(
-          (organization && JSON.parse(organization).id) || getAuth()?.id
-        );
+        const { apiKey, model, custom } =
+          await this._agentSettingsService.getOpenAi(
+            (organization && JSON.parse(organization).id) || getAuth()?.id
+          );
 
-        return createOpenAI({ apiKey: apiKey || undefined })(model);
+        // the key of an organization only goes to OpenAI, never to the
+        // endpoint the instance may set in OPENAI_BASE_URL
+        return createOpenAI({
+          apiKey: apiKey || undefined,
+          ...(custom ? { baseURL: 'https://api.openai.com/v1' } : {}),
+        })(model);
       },
       tools,
       memory: new Memory({

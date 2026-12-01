@@ -59,10 +59,10 @@ const AgentSettingsForm = () => {
         model: model.trim(),
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
       }),
-    });
+    }).catch(() => null);
     setSaving(false);
 
-    if (!response.ok) {
+    if (!response?.ok) {
       toaster.show(
         t(
           'agent_settings_invalid',
@@ -92,9 +92,9 @@ const AgentSettingsForm = () => {
 
     const response = await fetch('/settings/agent', {
       method: 'DELETE',
-    });
+    }).catch(() => null);
 
-    if (!response.ok) {
+    if (!response?.ok) {
       toaster.show(
         t('agent_settings_remove_failed', 'Could not remove the settings'),
         'warning'

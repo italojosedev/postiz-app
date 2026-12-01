@@ -109,9 +109,15 @@ export class CopilotController {
       serviceAdapter: new OpenAIAdapter({
         openai: new OpenAI({
           apiKey: openAi.apiKey,
-          // the OpenAI organization and project of the instance do not
-          // belong to the key of somebody else
-          ...(openAi.custom ? { organization: null, project: null } : {}),
+          // the OpenAI organization, project and endpoint of the instance do
+          // not belong to the key of somebody else: it only goes to OpenAI
+          ...(openAi.custom
+            ? {
+                organization: null,
+                project: null,
+                baseURL: 'https://api.openai.com/v1',
+              }
+            : {}),
         }),
         model: openAi.model,
       }),
