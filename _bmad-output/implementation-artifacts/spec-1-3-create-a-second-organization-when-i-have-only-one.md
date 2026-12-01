@@ -30,6 +30,12 @@ context:
 - Frontend type-check: 0 errors.
 - Review patches: comment corrected (only `asOpenSelect` hides the switcher; `first.billing.component.tsx` renders it without the prop, so the plan wall shows it too, as the intent allows); menu condition simplified to `data?.length > 0` (equivalent after the early return); `truncate` on the "only organization" line. Type-check 0 errors after patches.
 
+- Walkthrough fixes (human-requested "fix everything" after the risk pass):
+  - The switcher menu also opens on click: a `useState` flag toggled by the trigger and closed with `useClickOutside` from `@mantine/hooks` (returning early when already closed, as `repeat.component.tsx` does), applied as `open && '!flex'` beside `group-hover:flex`. Opening the modal closes it. Verified on localhost: click opens, outside click closes, second click closes.
+  - New opt-in prop `noCreate` (named like `noModal`; a consistency check found no component prop defaulting to true). `first.billing.component.tsx` passes `noCreate={true}`, so the unpaid plan wall keeps the pre-1.3 behaviour (no switcher for one Organization, no create row).
+  - Not changed, by decision: the switcher showing for every single-Organization User (the story's intent); `change-org` writing the cookie without a membership check (pre-existing; `AuthMiddleware` refuses a stale selection on the next request); the DTO message change on `POST /user/organizations` (route not released yet).
+  - The deferred touch-device item is now resolved by the click toggle.
+
 ## Review Triage Log
 
 | # | Source | Finding | Verdict | Evidence | Route |

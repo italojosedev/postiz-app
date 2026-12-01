@@ -1,6 +1,7 @@
 'use client';
 
-import React, { FC, useCallback, useMemo } from 'react';
+import React, { FC, useCallback, useMemo, useState } from 'react';
+import { useClickOutside } from '@mantine/hooks';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
@@ -8,13 +9,22 @@ import clsx from 'clsx';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { CreateOrganization } from '@gitroom/frontend/components/layout/create.organization.component';
-export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
-  asOpenSelect,
-}) => {
+export const OrganizationSelector: FC<{
+  asOpenSelect?: boolean;
+  noCreate?: boolean;
+}> = ({ asOpenSelect, noCreate }) => {
   const fetch = useFetch();
   const user = useUser();
   const modals = useModals();
   const t = useT();
+  // the menu also opens on click, so touch screens can reach it
+  const [open, setOpen] = useState(false);
+  const ref = useClickOutside(() => {
+    if (!open) {
+      return;
+    }
+    setOpen(false);
+  });
   const load = useCallback(async () => {
     return await (await fetch('/user/organizations')).json();
   }, []);
@@ -44,6 +54,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     []
   );
   const createOrganization = useCallback(() => {
+    setOpen(false);
     modals.openModal({
       classNames: {
         modal: 'bg-transparent text-textColor',
@@ -54,19 +65,25 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     });
   }, [current, t]);
   // a single organization still gets the switcher, so the create row stays
-  // reachable; only the always-open placement (asOpenSelect) hides it
-  if (isLoading || (asOpenSelect && data?.length === 1)) {
+  // reachable; placements without the create row hide it, as before
+  if (
+    isLoading ||
+    ((asOpenSelect || noCreate) && data?.length === 1)
+  ) {
     return null;
   }
   return (
     <>
       <div className="hover:text-newTextColor">
-        <div className="group text-[12px] relative">
+        <div ref={ref} className="group text-[12px] relative">
           {asOpenSelect && (
             <div className="bg-btnPrimary !flex !relative max-w-[500px] mx-auto py-[12px] px-[12px]">Select Organization</div>
           )}
           {!asOpenSelect && (
-            <div className="flex items-center gap-[6px]">
+            <div
+              className="flex items-center gap-[6px] cursor-pointer"
+              onClick={() => setOpen((prev) => !prev)}
+            >
               <svg
                 className={user?.tier.current === 'FREE' ? 'animate-bounce drop-shadow-glow': ''}
                 width="24"
@@ -90,6 +107,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
               className={clsx(
                 'hidden py-[12px] px-[12px] group-hover:flex absolute top-[100%] end-0 z-[999] w-max max-w-[400px] bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
                 asOpenSelect ? '!flex !relative max-w-[500px] mx-auto mb-[10px]' : '',
+                open && '!flex',
               )}
             >
               {!withoutCurrent?.length && !!current?.name && (
@@ -127,7 +145,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                   </div>
                 )
               )}
-              {!asOpenSelect && (
+              {!asOpenSelect && !noCreate && (
                 <>
                   <div className="h-[1px] -mx-[12px] bg-blockSeparator" />
                   <div
