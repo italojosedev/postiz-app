@@ -103,7 +103,7 @@ Page "New features": https://doop.design/c/qgnn0tOIMN?page=hPEBVu7THb
 
 ### 5.3 First run and consent
 
-- **FR-O-B12. Onboarding.** After registration or activation the server sends the `onboarding` header and the app opens `/launches?onboarding=true`: a three-step modal. Step 1 connects Channels (button "Continue", or "Continue without channels" when none is connected). Step 2 shows how to connect an AI agent by MCP or CLI (button "Continue / Skip"). Step 3 plays the tutorial (button "Get Started"). *Where:* `FE/components/onboarding/onboarding.modal.tsx`, `FE/components/layout/layout.context.tsx`, `BE/api/routes/auth.controller.ts`.
+- **FR-O-B12. Onboarding.** After registration or activation the server sends the `onboarding` header and the app opens `/launches?onboarding=true` (`/analytics?onboarding=true` when `isGeneral` is false): a three-step modal. Step 1 connects Channels (button "Continue", or "Continue without channels" when none is connected). Step 2 shows how to connect an AI agent by MCP or CLI (button "Continue / Skip"). Step 3 plays the tutorial (button "Get Started"). *Where:* `FE/components/onboarding/onboarding.modal.tsx`, `FE/components/layout/layout.context.tsx`, `BE/api/routes/auth.controller.ts`.
 - **FR-O-B13. Consent names the Organization.** When an external app asks for access, the consent screen lists what it may do and states "Access will be granted to the organization {active Organization}". *Where:* `FE/components/oauth/authorize.component.tsx`. Baseline FR-85.
 
 ### 5.4 Other built behaviour with no dedicated frame
@@ -122,12 +122,12 @@ Page "New features": https://doop.design/c/qgnn0tOIMN?page=hPEBVu7THb
 - **FR-O3. Initial state.** A generated encrypted API key (same call as registration), no subscription, no Channels, Posts, media, customers, settings or agent settings, default `shortlink`, and the creator as the only member. Nothing is copied from the Organization the User was in.
 - **FR-O4. No second trial.** `[ASSUMPTION]` Created with `allowTrial: false` and `isTrailing: false`. Otherwise every extra Organization would grant a new 7-day trial.
 - **FR-O5. Who may create.** `[ASSUMPTION]` Any activated User, whatever their Role in the active Organization. `DISABLE_REGISTRATION` does not block it: that switch keeps new people out of the instance, and the creator is already inside.
-- **FR-O6. Abuse limit.** The endpoint uses the existing throttler (`@Throttle`, as in `BE/api/routes/auth.controller.ts`). `[ASSUMPTION]` 5 creations per User per hour; no cap on the total per User.
+- **FR-O6. Abuse limit.** The endpoint is rate limited by a route-level guard keyed by the User id, added beside `ThrottlerRealIpGuard` in `libraries/nestjs-libraries/src/throttler/throttler.provider.ts` and applied with `@UseGuards` and `@Throttle` as the Farcaster routes in `auth.controller.ts` do. The global guard only acts on public post and comment routes, and `ThrottlerRealIpGuard` counts by IP address, so neither fits as is. `[ASSUMPTION]` 5 creations per User per hour; no cap on the total per User.
 
 ### 6.2 After creating
 
 - **FR-O7. Switch at once.** On success the frontend calls the existing `POST /user/change-org` with the new id, as `changeOrg` does in the switcher. No new cookie logic.
-- **FR-O8. Landing.** `[ASSUMPTION]` The frontend then opens `/launches?onboarding=true`, so the existing onboarding (FR-O-B12) runs for the empty Organization. With billing enabled the existing plan screen shows first, because the new Organization is on Tier `FREE`; its switcher lets the User go back. No new landing screen.
+- **FR-O8. Landing.** `[ASSUMPTION]` The frontend then opens the onboarding address the app already uses after registration: `/launches?onboarding=true`, or `/analytics?onboarding=true` when `isGeneral` is false (same rule as `FE/components/layout/layout.context.tsx`), so the existing onboarding (FR-O-B12) runs for the empty Organization. With billing enabled the existing plan screen shows first, because the new Organization is on Tier `FREE`; its switcher lets the User go back. No new landing screen.
 
 ### 6.3 Switcher changes
 
