@@ -6,7 +6,7 @@ import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { OnboardingModal } from '@gitroom/frontend/components/onboarding/onboarding.modal';
 
-export const Onboarding: FC = () => {
+export const Onboarding: FC<{ hasChannels: boolean }> = ({ hasChannels }) => {
   const query = useSearchParams();
   const modal = useModals();
   const router = useRouter();
@@ -30,6 +30,12 @@ export const Onboarding: FC = () => {
     if (modalOpen.current) {
       return;
     }
+    // an organization that already has channels does not need the onboarding,
+    // unless it comes back from connecting one inside it (?added=)
+    if (hasChannels && !query.get('added')) {
+      router.replace('/launches');
+      return;
+    }
     modalOpen.current = true;
     modal.openModal({
       // title: t('onboarding', 'Welcome to Postiz'),
@@ -41,7 +47,7 @@ export const Onboarding: FC = () => {
       onClose: handleClose,
       children: <OnboardingModal onClose={handleClose} />,
     });
-  }, [query, handleClose, t]);
+  }, [query, handleClose, t, hasChannels]);
   
   return null;
 };
