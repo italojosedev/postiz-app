@@ -30,6 +30,10 @@ export class OrganizationService {
     );
   }
 
+  createOrganization(userId: string, name: string) {
+    return this._organizationRepository.createOrganization(userId, name);
+  }
+
   async getCount() {
     return this._organizationRepository.getCount();
   }

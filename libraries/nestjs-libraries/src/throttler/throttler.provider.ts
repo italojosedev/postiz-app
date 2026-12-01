@@ -48,3 +48,21 @@ export class ThrottlerRealIpGuard extends ThrottlerGuard {
     return forwarded.split(',')[0].trim() || req.ip;
   }
 }
+
+// route-level guard for authenticated endpoints, keyed by the logged-in user
+// so the limit follows the person across organizations and addresses
+@Injectable()
+export class ThrottlerUserGuard extends ThrottlerGuard {
+  protected override async getTracker(
+    req: Record<string, any>
+  ): Promise<string> {
+    if (req.user?.id) {
+      return 'user_' + req.user.id;
+    }
+
+    const forwarded = String(req.headers?.['x-forwarded-for'] || '')
+      .split(',')[0]
+      .trim();
+    return 'ip_' + (forwarded || req.ip || 'unknown');
+  }
+}

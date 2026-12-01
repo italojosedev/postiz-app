@@ -7,7 +7,11 @@ import {
   Query,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { ThrottlerUserGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import { CreateOrganizationDto } from '@gitroom/nestjs-libraries/dtos/settings/create.organization.dto';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { sign } from 'jsonwebtoken';
 import { Organization, User } from '@prisma/client';
@@ -298,6 +302,23 @@ export class UsersController {
         users: p.users,
         subscription: p.subscription,
       }));
+  }
+
+  // creates an empty organization with the caller as its only super admin,
+  // limited to 5 creations per user per hour
+  @UseGuards(ThrottlerUserGuard)
+  @Throttle({ default: { limit: 5, ttl: 3600000 } })
+  @Post('/organizations')
+  async createOrg(
+    @GetUserFromRequest() user: User,
+    @Body() body: CreateOrganizationDto
+  ) {
+    const { id } = await this._orgService.createOrganization(
+      user.id,
+      body.name
+    );
+
+    return { id };
   }
 
   @Post('/change-org')

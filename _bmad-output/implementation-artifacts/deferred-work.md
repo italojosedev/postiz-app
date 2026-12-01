@@ -1,0 +1,6 @@
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-1-create-an-organization-through-the-api.md`
+  summary: Make the default active Organization deterministic when no `showorg` cookie is set (`getOrgsByUserId` has no `orderBy`; `AuthMiddleware` falls back to `organization[0]`).
+  evidence: Unverified, would be medium. Pre-existing for every multi-Organization User and made more common by Epic 1. Settle by checking which row Postgres returns first after the original Organization's row is updated (e.g. `streakSince`), with no `showorg` cookie. A fix changes a shared method used by the auth middleware, listing and account deletion, so it needs its own story.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-1-create-an-organization-through-the-api.md`
+  summary: Add automated tests for `POST /user/organizations` (repository write shape, DTO trim and length, 5-per-hour limit per User).
+  evidence: The repository has no runnable Jest project, so nothing guards these rules against regression; the story was verified with a throwaway harness. Until a test setup exists, cover them with numbered steps in the PR's `# QA` section.
