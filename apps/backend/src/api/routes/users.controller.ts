@@ -311,8 +311,19 @@ export class UsersController {
   @Post('/organizations')
   async createOrg(
     @GetUserFromRequest() user: User,
-    @Body() body: CreateOrganizationDto
+    @Body() body: CreateOrganizationDto,
+    @Req() req: Request
   ) {
+    // an organization cannot be deleted, so staff must not create one
+    // in a customer's account while impersonating them
+    const impersonate = req.cookies.impersonate || req.headers.impersonate;
+    if (impersonate) {
+      throw new HttpException(
+        'Organization cannot be created while impersonating',
+        400
+      );
+    }
+
     const { id } = await this._orgService.createOrganization(
       user.id,
       body.name
