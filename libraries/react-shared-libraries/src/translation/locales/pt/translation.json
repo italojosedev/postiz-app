@@ -974,5 +974,6 @@
   "create_organization_become_super_admin": "Você se torna o Super Admin dela e muda para ela imediatamente.",
   "could_not_create_organization": "Não foi possível criar a organização",
   "organization_created_switch_failed": "A organização foi criada, mas não foi possível mudar para ela. Escolha-a no menu de organizações.",
-  "too_many_organizations_created": "Você criou organizações demais na última hora. Tente novamente mais tarde."
+  "too_many_organizations_created": "Você criou organizações demais na última hora. Tente novamente mais tarde.",
+  "only_organization": "{{name}} é sua única organização"
 }

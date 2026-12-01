@@ -7,3 +7,9 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-2-create-an-organization-from-the-switcher.md`
   summary: Add automated tests for the create modal (DTO message and trim, create → change-org → onboarding redirect, refusal toast) and run its manual QA once Story 1.3 shows the switcher to single-Organization Users.
   evidence: No runnable test project exists for frontend or backend; the local account has one Organization, so the row could not be seen in the browser during Story 1.2.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-create-a-second-organization-when-i-have-only-one.md`
+  summary: Confirm the hover-only Organization switcher menu (and its "Create organization" row) is reachable on touch devices and at the `mobile:` breakpoint.
+  evidence: Unverified, would be medium. The menu opens only through `group-hover:flex`, with no click toggle; mobile browsers usually emulate hover on tap. Settle by tapping the Organization icon on a real phone.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-create-a-second-organization-when-i-have-only-one.md`
+  summary: Add `uploads/` to `.gitignore` or move `UPLOAD_DIRECTORY` outside the repository.
+  evidence: `git check-ignore` does not ignore `uploads/`, which holds local media files; a `git add -A` would commit them.

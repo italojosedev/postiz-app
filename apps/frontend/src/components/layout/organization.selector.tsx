@@ -53,7 +53,9 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
       children: <CreateOrganization currentName={current?.name || ''} />,
     });
   }, [current, t]);
-  if (isLoading || (!isLoading && data?.length === 1)) {
+  // a single organization still gets the switcher, so the create row stays
+  // reachable; only the always-open placement (asOpenSelect) hides it
+  if (isLoading || (asOpenSelect && data?.length === 1)) {
     return null;
   }
   return (
@@ -83,13 +85,21 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
               )}
             </div>
           )}
-          {data?.length > 1 && (
+          {data?.length > 0 && (
             <div
               className={clsx(
-                'hidden py-[12px] px-[12px] group-hover:flex absolute top-[100%] end-0 w-max max-w-[400px] bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
+                'hidden py-[12px] px-[12px] group-hover:flex absolute top-[100%] end-0 z-[999] w-max max-w-[400px] bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
                 asOpenSelect ? '!flex !relative max-w-[500px] mx-auto mb-[10px]' : '',
               )}
             >
+              {!withoutCurrent?.length && !!current?.name && (
+                <div className="whitespace-nowrap truncate text-textItemBlur cursor-default">
+                  {t('only_organization', '{{name}} is your only organization', {
+                    name: current.name,
+                    interpolation: { escapeValue: false },
+                  })}
+                </div>
+              )}
               {withoutCurrent?.map(
                 (org: {
                   name: string;
