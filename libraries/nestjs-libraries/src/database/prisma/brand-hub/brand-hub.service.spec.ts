@@ -114,6 +114,7 @@ describe('BrandHubService', () => {
       };
       const repository = new BrandHubRepository(
         new PrismaRepository<'brandDna'>(ctx.prisma),
+        new PrismaRepository<'organization'>(ctx.prisma),
         new PrismaRepository<'userOrganization'>(ctx.prisma),
         transaction
       );
@@ -132,7 +133,7 @@ describe('BrandHubService', () => {
   describe('controller', () => {
     const org = (id: string) => ({ id } as Organization);
     const user = (id: string) => ({ id } as User);
-    const controller = () => new BrandHubController(ctx.service);
+    const controller = () => new BrandHubController(ctx.service, ctx.context);
 
     // The DTO the global ValidationPipe validates is the one the compiled
     // controller declares, so a body typed as any would make these fail

@@ -6,6 +6,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
+import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 export interface FixtureOrg {
@@ -19,6 +20,7 @@ export interface TwoOrgs {
   prisma: PrismaService;
   repository: BrandHubRepository;
   service: BrandHubService;
+  context: BrandContextService;
   a: FixtureOrg;
   b: FixtureOrg;
   cleanup: () => Promise<void>;
@@ -28,11 +30,18 @@ export interface TwoOrgs {
 export const buildBrandHub = (prisma: PrismaService) => {
   const repository = new BrandHubRepository(
     new PrismaRepository<'brandDna'>(prisma),
+    new PrismaRepository<'organization'>(prisma),
     new PrismaRepository<'userOrganization'>(prisma),
     new PrismaTransaction(prisma)
   );
 
-  return { repository, service: new BrandHubService(repository) };
+  const context = new BrandContextService(repository);
+
+  return {
+    repository,
+    context,
+    service: new BrandHubService(repository, context),
+  };
 };
 
 const createMember = async (

@@ -168,6 +168,7 @@
     "json-to-graphql-query": "^2.2.5",
     "jsonwebtoken": "^9.0.2",
     "lodash": "^4.18.1",
+    "marked": "16.4.2",
     "mime": "^3.0.0",
     "mime-types": "^2.1.35",
     "multer": "^2.5.0",

@@ -4,6 +4,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 
 const saverSelect = { select: { name: true, lastName: true } };
 
@@ -11,6 +12,7 @@ const saverSelect = { select: { name: true, lastName: true } };
 export class BrandHubRepository {
   constructor(
     private _brandDna: PrismaRepository<'brandDna'>,
+    private _organization: PrismaRepository<'organization'>,
     private _userOrganization: PrismaRepository<'userOrganization'>,
     private _transaction: PrismaTransaction
   ) {}
@@ -57,6 +59,31 @@ export class BrandHubRepository {
 
       return fn(tx);
     });
+  }
+
+  // The only builder of a BrandSnapshot. Pass tx inside withOrgWriteLock to read
+  // what the locked transaction sees
+  async loadSnapshot(
+    organizationId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<BrandSnapshot> {
+    const organization = await (
+      tx || this._organization.model
+    ).organization.findUnique({
+      where: { id: organizationId },
+      select: { name: true },
+    });
+
+    const brandDna = await (tx || this._brandDna.model).brandDna.findUnique({
+      where: { organizationId },
+      select: { brandVoiceMd: true, positioningMd: true },
+    });
+
+    return {
+      organizationName: organization?.name ?? '',
+      brandVoiceMd: brandDna?.brandVoiceMd ?? null,
+      positioningMd: brandDna?.positioningMd ?? null,
+    };
   }
 
   getBrandDna(organizationId: string) {

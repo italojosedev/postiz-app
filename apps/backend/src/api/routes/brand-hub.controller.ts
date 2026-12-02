@@ -4,12 +4,16 @@ import { Organization, User } from '@prisma/client';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
+import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { BrandDocumentDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.document.dto';
 
 @ApiTags('Brand Hub')
 @Controller('/brand-hub')
 export class BrandHubController {
-  constructor(private _brandHubService: BrandHubService) {}
+  constructor(
+    private _brandHubService: BrandHubService,
+    private _brandContextService: BrandContextService
+  ) {}
 
   @Get('/')
   async getBrandDna(@GetOrgFromRequest() org: Organization) {
@@ -22,6 +26,11 @@ export class BrandHubController {
     @GetUserFromRequest() user: User
   ) {
     return this._brandHubService.getPermissions(org.id, user.id);
+  }
+
+  @Get('/export')
+  async getExport(@GetOrgFromRequest() org: Organization) {
+    return this._brandContextService.getExportPayload(org.id);
   }
 
   @Put('/brand-voice')

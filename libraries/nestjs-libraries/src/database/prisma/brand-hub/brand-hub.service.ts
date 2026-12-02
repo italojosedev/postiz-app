@@ -1,12 +1,21 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
+import {
+  BrandContextService,
+  EXPORT_CAP,
+  exportBodySize,
+} from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
+import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 
 type Saver = { name: string | null; lastName: string | null } | null;
 
 @Injectable()
 export class BrandHubService {
-  constructor(private _brandHubRepository: BrandHubRepository) {}
+  constructor(
+    private _brandHubRepository: BrandHubRepository,
+    private _brandContextService: BrandContextService
+  ) {}
 
   private async canEdit(organizationId: string, userId: string) {
     const membership = await this._brandHubRepository.getMembership(
@@ -46,6 +55,35 @@ export class BrandHubService {
     return markdown.trim() === '' ? null : markdown;
   }
 
+  // Runs inside withOrgWriteLock, before the write. A change is refused only when
+  // it makes the export bigger and over the cap, so shrinking always succeeds
+  private async assertWithinCap(
+    organizationId: string,
+    change: Partial<BrandSnapshot>,
+    tx: Prisma.TransactionClient
+  ) {
+    const snapshot = await this._brandHubRepository.loadSnapshot(
+      organizationId,
+      tx
+    );
+    const now = new Date();
+    const current = exportBodySize(
+      this._brandContextService.render(snapshot, now)
+    );
+    const next = exportBodySize(
+      this._brandContextService.render({ ...snapshot, ...change }, now)
+    );
+
+    if (next > EXPORT_CAP && next > current) {
+      throw new HttpException(
+        `The context export would have ${next.toLocaleString(
+          'en-US'
+        )} characters. The limit is ${EXPORT_CAP.toLocaleString('en-US')}.`,
+        400
+      );
+    }
+  }
+
   async getBrandDna(organizationId: string) {
     const brandDna = await this._brandHubRepository.getBrandDna(organizationId);
 
@@ -69,13 +107,18 @@ export class BrandHubService {
     markdown: string
   ) {
     await this.assertCanEdit(organizationId, userId);
-    await this._brandHubRepository.withOrgWriteLock(organizationId, (tx) =>
-      this._brandHubRepository.saveBrandVoice(
-        organizationId,
-        userId,
-        this.partValue(markdown),
-        tx
-      )
+    const value = this.partValue(markdown);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        await this.assertWithinCap(organizationId, { brandVoiceMd: value }, tx);
+        return this._brandHubRepository.saveBrandVoice(
+          organizationId,
+          userId,
+          value,
+          tx
+        );
+      }
     );
 
     return this.getBrandDna(organizationId);
@@ -87,13 +130,22 @@ export class BrandHubService {
     markdown: string
   ) {
     await this.assertCanEdit(organizationId, userId);
-    await this._brandHubRepository.withOrgWriteLock(organizationId, (tx) =>
-      this._brandHubRepository.savePositioning(
-        organizationId,
-        userId,
-        this.partValue(markdown),
-        tx
-      )
+    const value = this.partValue(markdown);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        await this.assertWithinCap(
+          organizationId,
+          { positioningMd: value },
+          tx
+        );
+        return this._brandHubRepository.savePositioning(
+          organizationId,
+          userId,
+          value,
+          tx
+        );
+      }
     );
 
     return this.getBrandDna(organizationId);

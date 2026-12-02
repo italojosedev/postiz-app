@@ -20,3 +20,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-1-save-the-brand-voice-and-the-positioning-through-the-api.md`
   summary: Account deletion leaves the `BrandDna` row (brand voice and positioning text) of the soft-deleted Organization in the database.
   evidence: `users.service.ts` `deleteAccount` deletes `AgentSettings` but not `BrandDna`; Story 5.2 (`purgeOrganization`) is planned to remove it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-2-build-the-context-export-and-enforce-its-size-cap.md`
+  summary: The Context Export renderer and size cap specs run only through `pnpm test:brand-hub` by hand; no CI step runs them.
+  evidence: No workflow in `.github/workflows` runs a test script; same root cause as the 2.1 entry.

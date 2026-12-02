@@ -1,0 +1,159 @@
+import { Injectable } from '@nestjs/common';
+import { marked, Token } from 'marked';
+import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
+import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
+
+export const EXPORT_CAP = 60000;
+
+const TITLE_MAX = 100;
+
+// The size of a context export: code points of the file without the title and
+// Generated lines
+export const exportBodySize = (markdown: string) =>
+  [...markdown.split('\n\n').slice(2).join('\n\n')].length;
+
+export const countWords = (text: string) =>
+  text.split(/\s+/).filter(Boolean).length;
+
+const partSize = (markdown: string | null) =>
+  markdown === null
+    ? null
+    : { words: countWords(markdown), chars: [...markdown].length };
+
+// CommonMark HTML blocks of types 1 to 5 run until an end marker, not a blank
+// line: the closer to append when the marker is missing, or ''
+const htmlBlockCloser = (raw: string) => {
+  const start = raw.match(
+    /^ {0,3}<(?:(pre|script|style|textarea)(?=[\s>]|$)|(!--)|(\?)|(!\[CDATA\[)|(![a-z]))/i
+  );
+
+  if (!start) {
+    return '';
+  }
+
+  const [, tag, comment, instruction, cdata] = start;
+
+  if (tag) {
+    return /<\/(?:pre|script|style|textarea)>/i.test(raw)
+      ? ''
+      : `\n</${tag.toLowerCase()}>`;
+  }
+
+  if (comment) {
+    return raw.includes('-->') ? '' : ' -->';
+  }
+
+  if (instruction) {
+    return raw.includes('?>') ? '' : ' ?>';
+  }
+
+  if (cdata) {
+    return raw.includes(']]>') ? '' : ']]>';
+  }
+
+  return raw.includes('>') ? '' : '>';
+};
+
+// A part that ends inside an unclosed fenced code block or HTML comment would
+// swallow the sections after it, so the export (never the stored text) closes it
+const closeOpenBlock = (token?: Token) => {
+  if (token?.type === 'code' && token.codeBlockStyle !== 'indented') {
+    const fence = token.raw.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+    const lines = token.raw.replace(/\n+$/, '').split('\n');
+    const last = lines[lines.length - 1].match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+    const closed =
+      lines.length > 1 &&
+      !!last &&
+      last[1][0] === fence?.[0] &&
+      last[1].length >= fence.length;
+
+    return fence && !closed ? '\n' + fence : '';
+  }
+
+  if (token?.type === 'html') {
+    return htmlBlockCloser(token.raw);
+  }
+
+  return '';
+};
+
+// User headings go two levels down (### at most ######), so no user text can
+// yield a # or ## line next to the fixed headings. Everything else is copied
+// from the lexer raw, as typed
+const demote = (markdown: string) => {
+  const tokens = marked.lexer(markdown.replace(/\r\n?/g, '\n'));
+  const body = tokens
+    .map((token) => {
+      if (token.type !== 'heading') {
+        return token.raw;
+      }
+
+      const text = token.text.replace(/\n/g, ' ');
+      return (
+        '#'.repeat(Math.min(token.depth + 2, 6)) +
+        (text ? ' ' + text : '') +
+        (token.raw.match(/\n*$/)?.[0] || '')
+      );
+    })
+    .join('')
+    .replace(/^(?:[ \t]*\n)+/, '')
+    .trimEnd();
+
+  return (
+    body +
+    closeOpenBlock(tokens.filter((token) => token.type !== 'space').pop())
+  );
+};
+
+@Injectable()
+export class BrandContextService {
+  constructor(private _brandHubRepository: BrandHubRepository) {}
+
+  // Pure: the same snapshot gives the same file, apart from the Generated line
+  render(snapshot: BrandSnapshot, now: Date) {
+    const name = [...snapshot.organizationName.replace(/[\r\n]+/g, ' ')]
+      .slice(0, TITLE_MAX)
+      .join('');
+
+    const blocks = [
+      `# ${name}: brand context`,
+      `Generated ${now.toISOString().replace(/\.\d{3}Z$/, 'Z')}`,
+    ];
+
+    if (snapshot.brandVoiceMd !== null) {
+      blocks.push('## Brand Voice', demote(snapshot.brandVoiceMd));
+    }
+
+    if (snapshot.positioningMd !== null) {
+      blocks.push('## Positioning', demote(snapshot.positioningMd));
+    }
+
+    return blocks.join('\n\n') + '\n';
+  }
+
+  async build(organizationId: string) {
+    return this.render(
+      await this._brandHubRepository.loadSnapshot(organizationId),
+      new Date()
+    );
+  }
+
+  async getExportPayload(organizationId: string) {
+    const snapshot = await this._brandHubRepository.loadSnapshot(
+      organizationId
+    );
+    const markdown = this.render(snapshot, new Date());
+    const chars = exportBodySize(markdown);
+
+    return {
+      markdown,
+      chars,
+      cap: EXPORT_CAP,
+      tokensApprox: Math.ceil(chars / 4),
+      included: {
+        brandVoice: partSize(snapshot.brandVoiceMd),
+        positioning: partSize(snapshot.positioningMd),
+      },
+    };
+  }
+}
