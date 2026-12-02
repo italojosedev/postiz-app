@@ -3,7 +3,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BrandFileSlot, Prisma } from '@prisma/client';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 
 const saverSelect = { select: { name: true, lastName: true } };
@@ -12,6 +12,7 @@ const saverSelect = { select: { name: true, lastName: true } };
 export class BrandHubRepository {
   constructor(
     private _brandDna: PrismaRepository<'brandDna'>,
+    private _brandFile: PrismaRepository<'brandFile'>,
     private _organization: PrismaRepository<'organization'>,
     private _userOrganization: PrismaRepository<'userOrganization'>,
     private _transaction: PrismaTransaction
@@ -131,6 +132,38 @@ export class BrandHubRepository {
         positioningUpdatedById: userId,
       },
       select: { id: true },
+    });
+  }
+
+  // The only method without an organizationId: the token is the credential of
+  // the public file route, and a deleted Organization serves nothing
+  findFileByToken(token: string) {
+    return this._brandFile.model.brandFile.findFirst({
+      where: { svgToken: token, organization: { deletedAt: null } },
+      select: { svgContent: true, contentType: true },
+    });
+  }
+
+  createSvgFile(
+    organizationId: string,
+    file: {
+      slot: BrandFileSlot;
+      name: string;
+      svgToken: string;
+      svgContent: string;
+    },
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.create({
+      data: {
+        organizationId,
+        slot: file.slot,
+        name: file.name,
+        contentType: 'image/svg+xml',
+        svgToken: file.svgToken,
+        svgContent: file.svgContent,
+      },
+      select: { id: true, svgToken: true },
     });
   }
 

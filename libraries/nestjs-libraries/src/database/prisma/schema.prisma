@@ -47,6 +47,7 @@ model Organization {
   oauthAuthorizations OAuthAuthorization[]
   agentSettings       AgentSettings?
   brandDna            BrandDna?
+  brandFiles          BrandFile[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -760,6 +761,22 @@ model BrandDna {
 
   @@index([brandVoiceUpdatedById])
   @@index([positioningUpdatedById])
+}
+
+model BrandFile {
+  id             String        @id @default(uuid())
+  organizationId String
+  slot           BrandFileSlot
+  name           String
+  contentType    String
+  svgToken       String?       @unique
+  svgContent     String?
+  storagePath    String?
+  publicUrl      String?
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
 }
 
 model Errors {
@@ -1877,4 +1894,14 @@ model Announcement {
   description String
   color       AnnouncementColor @default(INFO)
   createdAt   DateTime          @default(now())
+}
+
+enum BrandFileSlot {
+  LOGO_PRIMARY
+  LOGO_ICON
+  LOGO_LIGHT
+  LOGO_MONO
+  ELEMENT
+  PRODUCT_REFERENCE
+  PRODUCT_CUTOUT
 }

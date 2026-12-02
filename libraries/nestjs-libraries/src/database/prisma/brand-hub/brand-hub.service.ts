@@ -1,5 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { BrandFileSlot, Prisma, Role } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import {
   BrandContextService,
@@ -149,5 +150,37 @@ export class BrandHubService {
     );
 
     return this.getBrandDna(organizationId);
+  }
+
+  // The only place a svgToken is made: 32 random bytes, 43 base64url characters.
+  // svg must come from acceptSvg, tx from withOrgWriteLock
+  createSvgFile(
+    organizationId: string,
+    slot: BrandFileSlot,
+    name: string,
+    svg: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return this._brandHubRepository.createSvgFile(
+      organizationId,
+      {
+        slot,
+        name,
+        svgToken: randomBytes(32).toString('base64url'),
+        svgContent: svg,
+      },
+      tx
+    );
+  }
+
+  // The stored SVG of the public file route, or null when there is nothing to
+  // serve: unknown token, deleted Organization or a file that is not an SVG
+  async getSvgFile(token: string) {
+    const file = await this._brandHubRepository.findFileByToken(token);
+    if (file?.contentType !== 'image/svg+xml' || file.svgContent === null) {
+      return null;
+    }
+
+    return file.svgContent;
   }
 }

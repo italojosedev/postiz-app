@@ -56,3 +56,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-5-edit-the-brand-voice-and-the-positioning-in-the-brand-hub.md`
   summary: The new Brand Hub frontend specs (`apps/frontend/src/components/brand-hub/*.spec.ts(x)`) run only through vitest by hand; no CI step runs them.
   evidence: Same root cause as the 2.1-2.4 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-1-accept-and-serve-brand-svgs-safely.md`
+  summary: Inkscape exports that keep editor metadata (`sodipodi:*`, `inkscape:*`, RDF metadata) are refused with "This SVG contains a script or event handler.", which is misleading.
+  evidence: DOMPurify's SVG profile removes those parts and AD-6 refuses any non-BODY removal. Inkscape's "Plain SVG" export passes. The same holds for legacy Illustrator "Save As SVG" files that declare entities in the DOCTYPE (`[<!ENTITY ns_svg ...>]`, `i:pgf`): they are refused as not an SVG or as a script; Illustrator's "Export As" output passes. Allowing editor namespaces or giving them their own message changes AD-6 and needs a human decision; Story 3.3 should at least tell users to export plain SVG.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-1-accept-and-serve-brand-svgs-safely.md`
+  summary: `libraries/helpers/src/utils/accept.svg.ts` imports jsdom and builds a window at module load, so no frontend file may import it, not even for `SVG_ERRORS` or `SVG_MAX_BYTES`.
+  evidence: The spine fixes the path in the shared helpers library. Story 3.3 must keep its 200 KB text separate or move the constants to a side-effect-free file.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-1-accept-and-serve-brand-svgs-safely.md`
+  summary: `ThrottlerRealIpGuard` keys on the first `X-Forwarded-For` entry, which a client can spoof to bypass the per-IP limit of `GET /public/brand-files/:token.svg` (unverified; depends on whether the production proxy overwrites the header).
+  evidence: Pre-existing guard shared with the auth and OAuth routes; the spine mandates it for this route.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-1-accept-and-serve-brand-svgs-safely.md`
+  summary: The new `accept.svg.spec.ts` and `brand-files.spec.ts` run only through vitest by hand; no CI step runs them.
+  evidence: Same root cause as the 2.1-2.5 entries.
