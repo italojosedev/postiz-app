@@ -55,6 +55,14 @@ type Saver = { name: string | null; lastName: string | null } | null;
 const isManager = (role: Role) =>
   role === Role.ADMIN || role === Role.SUPERADMIN;
 
+// The members the Brand Editors list shows: not disabled, user not deleted
+const isActiveMember = <
+  T extends { disabled: boolean; user: { deletedAt: Date | null } }
+>(
+  membership: T | null
+): membership is T =>
+  !!membership && !membership.disabled && !membership.user.deletedAt;
+
 // A multipart file part of PUT /brand-hub/visual-identity or
 // POST /brand-hub/products/:id/assets, as multer gives it
 export type BrandFilePart = Pick<
@@ -210,7 +218,7 @@ export class BrandHubService {
       userId
     );
 
-    if (!membership || membership.disabled) {
+    if (!isActiveMember(membership)) {
       return { canEdit: false, canManageEditors: false };
     }
 
@@ -280,7 +288,7 @@ export class BrandHubService {
         organizationId,
         body.userId
       );
-      if (!membership || membership.disabled) {
+      if (!isActiveMember(membership)) {
         throw new HttpException('Member not found', 404);
       }
     }

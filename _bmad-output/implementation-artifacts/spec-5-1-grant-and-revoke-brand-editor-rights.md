@@ -132,6 +132,13 @@ deferred:
   - `[false]` `[reject]` (intent) Tests call service/controller methods, not HTTP — the DTO, guard metadata and ValidationPipe are pinned in specs, and the end-to-end curl/Chrome check exercises the HTTP surface.
   - `[false]` `[reject]` (intent) Org soft-delete and member disable keep grant rows — disable is neutralised at read time (tested); deleting a deleted Organization's grants is Story 5.2's purge (`BrandEditorGrant` is in its scope).
 
+### 2026-12-02 — Post-build code review and pattern check
+- `[low]` `[patch]` (code-review) A member grant could be added for a soft-deleted user, who is hidden from the list and so can never be revoked. `getMembership` now also selects `user.deletedAt`, and one `isActiveMember` rule (not disabled, user not deleted) gates both `rights()` and the 404 in `setEditorGrant`. A spec case was added (404, and a role grant gives a deleted user nothing).
+- `[low]` `[patch]` (pattern-check) The deleted-user rule existed only in `setEditorGrant`. It now uses the shared `isActiveMember`, as above. `EditorGrantDto.granted` decorator order now matches `ProductActiveDto` (`@IsDefined` then `@IsBoolean`).
+- `[nit]` `[reject]` (code-review) The two deletes in `deleteTeamMember` run without a transaction. This was a frozen decision: grants are deleted first, so a failure leaves fewer rights, never more.
+- `[nit]` `[reject]` (code-review) The API accepts a member grant for an ADMIN. This was a frozen decision and was already rejected in the review pass.
+- `[pre_existing]` `[reject]` (code-review) The SWR keys do not include the org id. The pattern predates this story and is shared by every Brand Hub hook.
+
 ## Design Notes
 
 Frozen decisions (taken unattended, conservative):

@@ -230,6 +230,33 @@ describe('Brand Editors', () => {
     );
   });
 
+  it('refuses a deleted user with 404, and their grants give nothing', async () => {
+    await ctx.prisma.user.update({
+      where: { id: ctx.a.user },
+      data: { deletedAt: new Date() },
+    });
+    try {
+      await expectStatus(
+        grant({ userId: ctx.a.user, granted: true }),
+        404,
+        'Member not found'
+      );
+      expect(await grants(ctx.a.id)).toEqual([]);
+
+      // a grant of a deleted user gives nothing either
+      await grant({ role: 'USER', granted: true });
+      expect(
+        await ctx.service.getPermissions(ctx.a.id, ctx.a.user)
+      ).toEqual({ canEdit: false, canManageEditors: false });
+      await grant({ role: 'USER', granted: false });
+    } finally {
+      await ctx.prisma.user.update({
+        where: { id: ctx.a.user },
+        data: { deletedAt: null },
+      });
+    }
+  });
+
   it('refuses both or neither of role and userId with 400', async () => {
     await expectStatus(
       grant({ role: 'USER', userId: ctx.a.user, granted: true }),

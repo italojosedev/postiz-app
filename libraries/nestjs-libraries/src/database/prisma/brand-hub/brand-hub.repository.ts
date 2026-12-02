@@ -601,7 +601,11 @@ export class BrandHubRepository {
   getMembership(organizationId: string, userId: string) {
     return this._userOrganization.model.userOrganization.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
-      select: { role: true, disabled: true },
+      select: {
+        role: true,
+        disabled: true,
+        user: { select: { deletedAt: true } },
+      },
     });
   }
 

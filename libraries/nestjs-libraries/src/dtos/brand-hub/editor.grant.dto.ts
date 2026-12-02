@@ -22,7 +22,7 @@ export class EditorGrantDto {
   @MaxLength(64)
   userId?: string;
 
-  @IsBoolean()
   @IsDefined()
+  @IsBoolean()
   granted: boolean;
 }
