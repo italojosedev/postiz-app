@@ -781,10 +781,13 @@ model BrandFile {
   svgContent     String?
   storagePath    String?
   publicUrl      String?
+  productId      String?
   createdAt      DateTime      @default(now())
   organization   Organization  @relation(fields: [organizationId], references: [id])
+  product        Product?      @relation(fields: [productId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@index([organizationId])
+  @@index([organizationId, productId])
 }
 
 model Product {
@@ -800,6 +803,7 @@ model Product {
   deletedAt          DateTime?
   organization       Organization @relation(fields: [organizationId], references: [id])
   updatedBy          User?        @relation("productUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  files              BrandFile[]
 
   @@unique([id, organizationId])
   @@index([organizationId])

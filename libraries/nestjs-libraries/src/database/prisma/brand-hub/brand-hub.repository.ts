@@ -5,9 +5,11 @@ import {
 import { Injectable } from '@nestjs/common';
 import { BrandFileSlot, Prisma } from '@prisma/client';
 import {
+  assetKind,
   BrandSnapshot,
   BrandVisualIdentity,
   LOGO_SLOTS,
+  PRODUCT_ASSET_SLOTS,
   toVisualIdentity,
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 import {
@@ -19,8 +21,18 @@ const saverSelect = { select: { name: true, lastName: true } };
 
 const productOrder = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 
+// The asset files of a Product, in upload order, only of this Organization
+const productFiles = <T extends Prisma.BrandFileSelect>(
+  organizationId: string,
+  select: T
+) => ({
+  where: { organizationId, slot: { in: PRODUCT_ASSET_SLOTS } },
+  select,
+  orderBy: productOrder,
+});
+
 // What GET /brand-hub/products shows of a Product
-const productSelect = {
+const productSelect = (organizationId: string) => ({
   id: true,
   name: true,
   description: true,
@@ -29,7 +41,26 @@ const productSelect = {
   createdAt: true,
   updatedAt: true,
   updatedBy: saverSelect,
-};
+  files: productFiles(organizationId, {
+    id: true,
+    slot: true,
+    name: true,
+    contentType: true,
+    svgToken: true,
+    publicUrl: true,
+  }),
+});
+
+// The assets of a Product as the snapshot holds them
+const toAssets = <
+  T extends {
+    slot: BrandFileSlot;
+    svgToken: string | null;
+    publicUrl: string | null;
+  }
+>(
+  files: T[]
+) => files.map(({ slot, ...file }) => ({ ...file, kind: assetKind(slot) }));
 
 export interface ProductFields {
   name: string;
@@ -151,6 +182,11 @@ export class BrandHubRepository {
         description: true,
         valuePropositionMd: true,
         createdAt: true,
+        files: productFiles(organizationId, {
+          slot: true,
+          svgToken: true,
+          publicUrl: true,
+        }),
       },
       orderBy: productOrder,
     });
@@ -175,7 +211,10 @@ export class BrandHubRepository {
         name,
         svgToken,
       })),
-      products,
+      products: products.map(({ files, ...product }) => ({
+        ...product,
+        assets: toAssets(files),
+      })),
     };
   }
 
@@ -321,12 +360,14 @@ export class BrandHubRepository {
       svgToken: string;
       svgContent: string;
       createdAt?: Date;
+      productId?: string;
     },
     tx: Prisma.TransactionClient
   ) {
     return tx.brandFile.create({
       data: {
         organizationId,
+        ...(file.productId ? { productId: file.productId } : {}),
         slot: file.slot,
         name: file.name,
         contentType: 'image/svg+xml',
@@ -338,11 +379,85 @@ export class BrandHubRepository {
     });
   }
 
+  // A PNG, JPG or WebP Product asset, already in the upload provider
+  createRasterFile(
+    organizationId: string,
+    file: {
+      productId: string;
+      slot: BrandFileSlot;
+      name: string;
+      contentType: string;
+      storagePath: string;
+      publicUrl: string;
+      createdAt: Date;
+    },
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.create({
+      data: { organizationId, ...file },
+      select: { id: true },
+    });
+  }
+
+  countProductFiles(
+    organizationId: string,
+    productId: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.count({ where: { organizationId, productId } });
+  }
+
+  findProductFile(
+    organizationId: string,
+    productId: string,
+    id: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.findFirst({
+      where: { id, organizationId, productId },
+      select: { id: true, storagePath: true },
+    });
+  }
+
+  deleteProductFile(
+    organizationId: string,
+    productId: string,
+    id: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.deleteMany({
+      where: { id, organizationId, productId },
+    });
+  }
+
+  // The provider paths of a Product's rasters, to remove after commit
+  async getProductRasterPaths(
+    organizationId: string,
+    productId: string,
+    tx: Prisma.TransactionClient
+  ) {
+    const files = await tx.brandFile.findMany({
+      where: { organizationId, productId, storagePath: { not: null } },
+      select: { storagePath: true },
+    });
+
+    return files.map((file) => file.storagePath as string);
+  }
+
+  // Hard-deletes every file of a Product: its SVG tokens serve 404 at once
+  deleteProductFiles(
+    organizationId: string,
+    productId: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.deleteMany({ where: { organizationId, productId } });
+  }
+
   // Non-deleted Products, Active or not, in the export order
   getProducts(organizationId: string) {
     return this._product.model.product.findMany({
       where: { organizationId, deletedAt: null },
-      select: productSelect,
+      select: productSelect(organizationId),
       orderBy: productOrder,
     });
   }
@@ -350,17 +465,17 @@ export class BrandHubRepository {
   getProduct(organizationId: string, id: string) {
     return this._product.model.product.findFirst({
       where: { id, organizationId, deletedAt: null },
-      select: productSelect,
+      select: productSelect(organizationId),
     });
   }
 
   // A Product as the write lock sees it, to apply a change to the snapshot
-  findProduct(
+  async findProduct(
     organizationId: string,
     id: string,
     tx: Prisma.TransactionClient
   ) {
-    return tx.product.findFirst({
+    const product = await tx.product.findFirst({
       where: { id, organizationId, deletedAt: null },
       select: {
         id: true,
@@ -369,8 +484,21 @@ export class BrandHubRepository {
         valuePropositionMd: true,
         active: true,
         createdAt: true,
+        files: productFiles(organizationId, {
+          id: true,
+          slot: true,
+          svgToken: true,
+          publicUrl: true,
+        }),
       },
     });
+
+    if (!product) {
+      return null;
+    }
+
+    const { files, ...fields } = product;
+    return { ...fields, assets: toAssets(files) };
   }
 
   countProducts(organizationId: string, tx: Prisma.TransactionClient) {
@@ -435,6 +563,20 @@ export class BrandHubRepository {
     return tx.product.update({
       where: { id_organizationId: { id, organizationId }, deletedAt: null },
       data: { active, updatedById: userId },
+      select: { id: true },
+    });
+  }
+
+  // An asset upload or removal is a Product write too
+  touchProduct(
+    organizationId: string,
+    userId: string,
+    id: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.update({
+      where: { id_organizationId: { id, organizationId }, deletedAt: null },
+      data: { updatedById: userId },
       select: { id: true },
     });
   }

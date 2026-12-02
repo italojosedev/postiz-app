@@ -109,7 +109,19 @@
   evidence: PRD asks for a case-insensitive comparison without defining folding; full Unicode case folding is a product decision.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
   summary: The 300 ms p95 Export Endpoint target with 50 Active Products and full documents was not measured.
-  evidence: The epic asks for it in the PR; Story 4.2 adds assets, so measuring after 4.2 covers the full shape.
+  evidence: The epic asks for it in the PR; Story 4.2 adds assets, so measuring after 4.2 covers the full shape. Resolved by Story 4.2: measured in `brand.product.assets.spec.ts` and over HTTP.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
   summary: The new `brand.products.spec.ts` runs only through vitest by hand; no CI step runs it.
   evidence: Same root cause as the 2.1-3.3 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-2-attach-product-assets.md`
+  summary: The media library's presigned and multipart R2 uploads (`r2.uploader.ts` `generateRandomString`) still name objects with `makeId(20)`, which uses `Math.random`.
+  evidence: Brand Hub files only use `IUploadProvider.uploadFile`, now 128 CSPRNG bits; the spine scopes the change to `CloudflareStorage`. Switching the media path is a separate change.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-2-attach-product-assets.md`
+  summary: No test pins the 32-hex key of `CloudflareStorage.uploadStream` (media streaming path).
+  evidence: The same one-line change as `uploadFile`/`uploadSimple`, which are tested; outside the Product asset path.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-2-attach-product-assets.md`
+  summary: A Product asset upload can hold up to 20 parts of up to 16 MB in memory (about 320 MB per request), and a part over 16 MB or a 21st part fails the whole request with multer's 413/400.
+  evidence: Frozen decision mirroring `KIT_PART_MAX_BYTES`; the 4.3 UI pre-checks size and count. Streaming uploads or a lower cap needs a product decision on the per-file size message.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-2-attach-product-assets.md`
+  summary: The new `brand.product.assets.spec.ts` runs only through vitest by hand; no CI step runs it.
+  evidence: Same root cause as the 2.1-4.1 entries.

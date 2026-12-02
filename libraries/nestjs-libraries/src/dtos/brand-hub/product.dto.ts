@@ -15,6 +15,19 @@ import { marked, Token } from 'marked';
 
 export const MAX_PRODUCTS = 50;
 
+// The kind of a Product asset is the field name of its multipart part
+export const ASSET_KINDS = ['reference', 'cutout'] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+
+export const MAX_ASSETS = 20;
+
+// The limit of a PNG, JPG or WebP asset. SVGs keep the acceptSvg limit
+export const ASSET_MAX_BYTES = 10 * 1024 * 1024;
+
+// Multer's per-part cap on the asset route: well above the 10 MB limit, so a
+// slightly bigger file still gets the per-file message
+export const ASSET_PART_MAX_BYTES = 16 * 1024 * 1024;
+
 const SINGLE_LINE = /^[^\r\n\u2028\u2029]*$/;
 
 const HAS_CONTENT = /[\p{L}\p{N}]/u;

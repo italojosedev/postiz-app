@@ -110,10 +110,11 @@ export const createTwoOrgs = async (): Promise<TwoOrgs> => {
   const userIds: string[] = [];
 
   const cleanup = async () => {
-    await prisma.product.deleteMany({
+    // files first: a file restricts the delete of its Product
+    await prisma.brandFile.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
-    await prisma.brandFile.deleteMany({
+    await prisma.product.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
     await prisma.brandDna.deleteMany({

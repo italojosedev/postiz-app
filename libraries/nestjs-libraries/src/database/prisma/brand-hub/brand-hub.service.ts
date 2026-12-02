@@ -1,17 +1,22 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { BrandFileSlot, Prisma, Role } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { Readable } from 'stream';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import {
+  assetUrl,
   BrandContextService,
   brandFileUrl,
   EXPORT_CAP,
   exportBodySize,
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import {
+  ASSET_SLOTS,
+  assetKind,
   BrandSnapshot,
+  BrandSnapshotAsset,
   BrandSnapshotProduct,
   BrandVisualIdentity,
   LOGO_SLOTS,
@@ -28,15 +33,23 @@ import {
   VisualIdentityDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 import {
+  ASSET_KINDS,
+  ASSET_MAX_BYTES,
+  AssetKind,
   CreateProductDto,
+  MAX_ASSETS,
   MAX_PRODUCTS,
   ProductDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
 import { acceptSvg } from '@gitroom/helpers/utils/accept.svg';
+import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { fileTypeFromBuffer } = require('file-type');
 
 type Saver = { name: string | null; lastName: string | null } | null;
 
-// A multipart file part of PUT /brand-hub/visual-identity, as multer gives it
+// A multipart file part of PUT /brand-hub/visual-identity or
+// POST /brand-hub/products/:id/assets, as multer gives it
 export type BrandFilePart = Pick<
   Express.Multer.File,
   'fieldname' | 'originalname' | 'buffer'
@@ -64,29 +77,71 @@ const FONT_ROLE_LABELS = { headings: 'Headings', body: 'Body' };
 
 const FOREIGN_PART = 'This file does not belong to a logo slot or an element.';
 
-// Bitmaps get their own message instead of the acceptSvg one
-const RASTERS: { label: string; test: (bytes: Buffer) => boolean }[] = [
+// Bitmaps get their own message instead of the acceptSvg one. A Product asset
+// can be one of them, GIF excepted
+const RASTERS: {
+  label: string;
+  contentType: string;
+  productAsset: boolean;
+  test: (bytes: Buffer) => boolean;
+}[] = [
   {
     label: 'PNG',
+    contentType: 'image/png',
+    productAsset: true,
     test: (bytes) =>
       bytes[0] === 0x89 && bytes.toString('latin1', 1, 4) === 'PNG',
   },
   {
     label: 'JPG',
+    contentType: 'image/jpeg',
+    productAsset: true,
     test: (bytes) =>
       bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
   },
   {
     label: 'WebP',
+    contentType: 'image/webp',
+    productAsset: true,
     test: (bytes) =>
       bytes.toString('latin1', 0, 4) === 'RIFF' &&
       bytes.toString('latin1', 8, 12) === 'WEBP',
   },
   {
     label: 'GIF',
+    contentType: 'image/gif',
+    productAsset: false,
     test: (bytes) => bytes.toString('latin1', 0, 4) === 'GIF8',
   },
 ];
+
+const MB = 1024 * 1024;
+
+const ASSET_ERRORS = {
+  kind: 'Mark this file as Reference or Cutout.',
+  upload: 'This file could not be uploaded. Try again.',
+  type: 'Videos are not supported here. Upload an image (PNG, JPG, WebP or SVG).',
+  limit: `A product can hold at most ${MAX_ASSETS} assets.`,
+  // rounded up to one decimal, 12 MB and not 12.0 MB
+  size: (bytes: number) =>
+    `This file is ${Math.ceil((bytes / MB) * 10) / 10} MB. The limit is ${
+      ASSET_MAX_BYTES / MB
+    } MB per file.`,
+};
+
+// A Product asset part after the checks that need no database: an accepted
+// SVG, a raster already in the upload provider, or the reason it was refused
+type CheckedAsset = { name: string; kind: AssetKind | null } & (
+  | { svg: string }
+  | { contentType: string; path: string }
+  | { error: string }
+);
+
+// What the write lock did with the checked parts, by request index
+interface SavedAssets {
+  created: Map<number, { id: string; url: string }>;
+  overLimit: number[];
+}
 
 type ProductRow = {
   id: string;
@@ -97,7 +152,21 @@ type ProductRow = {
   createdAt: Date;
   updatedAt: Date;
   updatedBy: Saver;
+  files: {
+    id: string;
+    slot: BrandFileSlot;
+    name: string;
+    contentType: string;
+    svgToken: string | null;
+    publicUrl: string | null;
+  }[];
 };
+
+// A file name is only shown back: one line, at most 100 characters
+const partName = (part: BrandFilePart, fallback: string) =>
+  [...(part.originalname || '').replace(/\s+/g, ' ').trim()]
+    .slice(0, 100)
+    .join('') || fallback;
 
 // The export order of Products: createdAt, then id
 const byCreatedAt = (a: BrandSnapshotProduct, b: BrandSnapshotProduct) =>
@@ -118,6 +187,8 @@ const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
 
 @Injectable()
 export class BrandHubService {
+  private storage = UploadFactory.createStorage();
+
   constructor(
     private _brandHubRepository: BrandHubRepository,
     private _brandContextService: BrandContextService
@@ -293,7 +364,8 @@ export class BrandHubService {
     name: string,
     svg: string,
     tx: Prisma.TransactionClient,
-    createdAt?: Date
+    createdAt?: Date,
+    productId?: string
   ) {
     return this._brandHubRepository.createSvgFile(
       organizationId,
@@ -303,6 +375,7 @@ export class BrandHubService {
         svgToken: randomBytes(32).toString('base64url'),
         svgContent: svg,
         createdAt,
+        productId,
       },
       tx
     );
@@ -446,13 +519,10 @@ export class BrandHubService {
       }
 
       if (logo) {
-        // the file name is only shown back, on one line and at most 100
-        // characters like an element name
-        const name =
-          [...(part.originalname || '').replace(/\s+/g, ' ').trim()]
-            .slice(0, 100)
-            .join('') || `${logo}.svg`;
-        logos[logo] = { name, svg: accepted.svg };
+        logos[logo] = {
+          name: partName(part, `${logo}.svg`),
+          svg: accepted.svg,
+        };
       } else {
         elementSvgs.set(index!, accepted.svg);
       }
@@ -675,6 +745,13 @@ export class BrandHubService {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       updatedBy: this.displayName(row.updatedBy),
+      assets: row.files.map((file) => ({
+        id: file.id,
+        kind: assetKind(file.slot),
+        name: file.name,
+        contentType: file.contentType,
+        url: assetUrl(file),
+      })),
     };
   }
 
@@ -784,7 +861,7 @@ export class BrandHubService {
             snapshot,
             this.withProducts(snapshot, [
               ...snapshot.products,
-              { id: '', ...fields, createdAt: new Date() },
+              { id: '', ...fields, createdAt: new Date(), assets: [] },
             ])
           );
         }
@@ -826,7 +903,12 @@ export class BrandHubService {
             snapshot,
             this.withProducts(snapshot, [
               ...snapshot.products.filter((item) => item.id !== id),
-              { id, ...fields, createdAt: product.createdAt },
+              {
+                id,
+                ...fields,
+                createdAt: product.createdAt,
+                assets: product.assets,
+              },
             ])
           );
         }
@@ -875,6 +957,7 @@ export class BrandHubService {
                     description: product.description,
                     valuePropositionMd: product.valuePropositionMd,
                     createdAt: product.createdAt,
+                    assets: product.assets,
                   },
                 ]
               : others
@@ -894,11 +977,12 @@ export class BrandHubService {
     return this.getProduct(organizationId, id);
   }
 
-  // Soft delete: the Product leaves every list and the export at once
+  // Soft delete: the Product leaves every list and the export at once, its
+  // files are hard-deleted with it and its rasters removed after commit
   async deleteProduct(organizationId: string, userId: string, id: string) {
     await this.assertCanEdit(organizationId, userId);
 
-    return this._brandHubRepository.withOrgWriteLock(
+    const rasters = await this._brandHubRepository.withOrgWriteLock(
       organizationId,
       async (tx) => {
         const snapshot = await this._brandHubRepository.loadSnapshot(
@@ -914,14 +998,359 @@ export class BrandHubService {
           )
         );
 
-        return this._brandHubRepository.softDeleteProduct(
+        const paths = await this._brandHubRepository.getProductRasterPaths(
+          organizationId,
+          id,
+          tx
+        );
+        await this._brandHubRepository.deleteProductFiles(
+          organizationId,
+          id,
+          tx
+        );
+        await this._brandHubRepository.softDeleteProduct(
           organizationId,
           userId,
           id,
           tx
         );
+
+        return paths;
       }
     );
+
+    await this.removeRasters(organizationId, id, 'delete product', rasters);
+    return { id };
+  }
+
+  // Removes rasters from the upload provider. A failure is only logged, with
+  // ids and the action, never the file
+  private async removeRasters(
+    organizationId: string,
+    productId: string,
+    action: string,
+    paths: string[]
+  ) {
+    for (const path of paths) {
+      try {
+        await this.storage.removeFile(path);
+      } catch (err) {
+        console.error(
+          `Brand Hub could not remove a product file (organization ${organizationId}, product ${productId}, ${action}):`,
+          (err as Error)?.message
+        );
+      }
+    }
+  }
+
+  // A Product asset part checked without the database. A raster is uploaded
+  // here, before the write lock
+  private async checkAsset(
+    organizationId: string,
+    productId: string,
+    part: BrandFilePart
+  ): Promise<CheckedAsset> {
+    const kind = ASSET_KINDS.find((item) => item === part.fieldname) || null;
+    const name = partName(part, kind || 'asset');
+    if (!kind) {
+      return { name, kind, error: ASSET_ERRORS.kind };
+    }
+
+    const raster = RASTERS.find(({ test }) => test(part.buffer));
+    if (raster?.productAsset) {
+      if (part.buffer.length > ASSET_MAX_BYTES) {
+        return { name, kind, error: ASSET_ERRORS.size(part.buffer.length) };
+      }
+
+      // the provider sniffs the bytes again: what it would refuse or read as
+      // another type (APNG, a truncated file) is refused here, never retried.
+      // A sniff that throws is a refusal too, so it never fails the other
+      // parts of the request after their rasters were uploaded
+      const detected: { mime: string } | undefined = await fileTypeFromBuffer(
+        part.buffer
+      ).catch((): undefined => undefined);
+      if (detected?.mime !== raster.contentType) {
+        return { name, kind, error: ASSET_ERRORS.type };
+      }
+
+      try {
+        const uploaded = await this.storage.uploadFile({
+          buffer: part.buffer,
+          mimetype: raster.contentType,
+          size: part.buffer.length,
+          path: '',
+          fieldname: '',
+          destination: '',
+          stream: new Readable(),
+          filename: '',
+          originalname: '',
+          encoding: '',
+        });
+        return {
+          name,
+          kind,
+          contentType: raster.contentType,
+          path: uploaded.path,
+        };
+      } catch (err) {
+        console.error(
+          `Brand Hub could not upload a product file (organization ${organizationId}, product ${productId}, upload assets):`,
+          (err as Error)?.message
+        );
+        return { name, kind, error: ASSET_ERRORS.upload };
+      }
+    }
+
+    const text = raster ? '' : part.buffer.toString('utf8');
+    if (!/<svg/i.test(text)) {
+      return { name, kind, error: ASSET_ERRORS.type };
+    }
+
+    const accepted = acceptSvg(text);
+    return 'error' in accepted
+      ? { name, kind, error: accepted.error }
+      : { name, kind, svg: accepted.svg };
+  }
+
+  // Adds assets to a Product, each part on its own: the response lists, in
+  // request order, the id and URL of a stored file or its error. The part's
+  // field name is its kind
+  async addProductAssets(
+    organizationId: string,
+    userId: string,
+    id: string,
+    parts: BrandFilePart[]
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    await this.getProduct(organizationId, id);
+    if (!parts?.length) {
+      throw new HttpException('Choose at least one file.', 400);
+    }
+
+    const checked = await Promise.all(
+      parts.map((part) => this.checkAsset(organizationId, id, part))
+    );
+    const uploaded = checked.flatMap((asset) =>
+      'path' in asset ? [asset.path] : []
+    );
+
+    let saved: SavedAssets;
+    try {
+      saved = await this._brandHubRepository.withOrgWriteLock(
+        organizationId,
+        (tx) => this.saveAssets(organizationId, userId, id, checked, tx)
+      );
+    } catch (err) {
+      await this.removeRasters(organizationId, id, 'upload assets', uploaded);
+      throw err;
+    }
+
+    await this.removeRasters(
+      organizationId,
+      id,
+      'upload assets',
+      checked.flatMap((asset, index) =>
+        'path' in asset && saved.overLimit.includes(index) ? [asset.path] : []
+      )
+    );
+
+    return {
+      files: checked.map((asset, index) => {
+        const { name, kind } = asset;
+        if ('error' in asset) {
+          return { name, kind, error: asset.error };
+        }
+        if (saved.overLimit.includes(index)) {
+          return { name, kind, error: ASSET_ERRORS.limit };
+        }
+        return { name, kind, ...saved.created.get(index)! };
+      }),
+    };
+  }
+
+  // The write of addProductAssets, inside withOrgWriteLock. Returns what it
+  // decided instead of changing checked, so a retried transaction starts over
+  private async saveAssets(
+    organizationId: string,
+    userId: string,
+    id: string,
+    checked: CheckedAsset[],
+    tx: Prisma.TransactionClient
+  ): Promise<SavedAssets> {
+    const snapshot = await this._brandHubRepository.loadSnapshot(
+      organizationId,
+      tx
+    );
+    const product = await this.loadProduct(organizationId, id, tx);
+    let room =
+      MAX_ASSETS -
+      (await this._brandHubRepository.countProductFiles(
+        organizationId,
+        id,
+        tx
+      ));
+
+    const accepted: number[] = [];
+    const overLimit: number[] = [];
+    checked.forEach((asset, index) => {
+      if ('error' in asset) {
+        return;
+      }
+      if (room <= 0) {
+        overLimit.push(index);
+        return;
+      }
+      room--;
+      accepted.push(index);
+    });
+
+    if (product.active && accepted.length) {
+      this.assertWithinCap(
+        snapshot,
+        this.withProducts(snapshot, [
+          ...snapshot.products.filter((item) => item.id !== id),
+          {
+            id,
+            name: product.name,
+            description: product.description,
+            valuePropositionMd: product.valuePropositionMd,
+            createdAt: product.createdAt,
+            assets: [
+              ...product.assets,
+              ...accepted.map((index): BrandSnapshotAsset => {
+                const asset = checked[index];
+                return {
+                  kind: asset.kind!,
+                  svgToken: 'svg' in asset ? PLACEHOLDER_TOKEN : null,
+                  publicUrl: 'path' in asset ? asset.path : null,
+                };
+              }),
+            ],
+          },
+        ])
+      );
+    }
+
+    // after every existing asset, in request order
+    const created: SavedAssets['created'] = new Map();
+    const now = Date.now();
+    for (const [order, index] of accepted.entries()) {
+      const asset = checked[index];
+      const slot = ASSET_SLOTS[asset.kind!];
+      const createdAt = new Date(now + order);
+      if ('svg' in asset) {
+        const file = await this.createSvgFile(
+          organizationId,
+          slot,
+          asset.name,
+          asset.svg,
+          tx,
+          createdAt,
+          id
+        );
+        created.set(index, {
+          id: file.id,
+          url: brandFileUrl(file.svgToken as string),
+        });
+      } else if ('path' in asset) {
+        const file = await this._brandHubRepository.createRasterFile(
+          organizationId,
+          {
+            productId: id,
+            slot,
+            name: asset.name,
+            contentType: asset.contentType,
+            storagePath: asset.path,
+            publicUrl: asset.path,
+            createdAt,
+          },
+          tx
+        );
+        created.set(index, { id: file.id, url: asset.path });
+      }
+    }
+
+    if (accepted.length) {
+      await this._brandHubRepository.touchProduct(
+        organizationId,
+        userId,
+        id,
+        tx
+      );
+    }
+
+    return { created, overLimit };
+  }
+
+  // Hard-deletes one asset of a Product: an SVG URL serves 404 at once, a
+  // raster is removed from the provider after commit
+  async removeProductAsset(
+    organizationId: string,
+    userId: string,
+    id: string,
+    fileId: string
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+
+    const file = await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        const product = await this.loadProduct(organizationId, id, tx);
+        const file = await this._brandHubRepository.findProductFile(
+          organizationId,
+          id,
+          fileId,
+          tx
+        );
+        if (!file) {
+          throw new HttpException('Asset not found', 404);
+        }
+
+        if (product.active) {
+          this.assertWithinCap(
+            snapshot,
+            this.withProducts(snapshot, [
+              ...snapshot.products.filter((item) => item.id !== id),
+              {
+                id,
+                name: product.name,
+                description: product.description,
+                valuePropositionMd: product.valuePropositionMd,
+                createdAt: product.createdAt,
+                assets: product.assets.filter((asset) => asset.id !== fileId),
+              },
+            ])
+          );
+        }
+
+        await this._brandHubRepository.deleteProductFile(
+          organizationId,
+          id,
+          fileId,
+          tx
+        );
+        await this._brandHubRepository.touchProduct(
+          organizationId,
+          userId,
+          id,
+          tx
+        );
+
+        return file;
+      }
+    );
+
+    if (file.storagePath) {
+      await this.removeRasters(organizationId, id, 'remove asset', [
+        file.storagePath,
+      ]);
+    }
+
+    return { id: fileId };
   }
 
   // The stored SVG of the public file route, or null when there is nothing to

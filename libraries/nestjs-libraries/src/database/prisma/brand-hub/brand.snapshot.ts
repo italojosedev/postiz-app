@@ -6,6 +6,10 @@ import {
   FontRole,
   LogoKey,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
+import {
+  ASSET_KINDS,
+  AssetKind,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
 
 export type BrandFont = {
   family: string;
@@ -24,6 +28,13 @@ export interface BrandSnapshotFile {
   svgToken: string;
 }
 
+// A Product asset: an SVG served by token, or a raster at its provider URL
+export interface BrandSnapshotAsset {
+  kind: AssetKind;
+  svgToken: string | null;
+  publicUrl: string | null;
+}
+
 // An Active, non-deleted Product
 export interface BrandSnapshotProduct {
   id: string;
@@ -31,6 +42,8 @@ export interface BrandSnapshotProduct {
   description: string;
   valuePropositionMd: string;
   createdAt: Date;
+  // ordered createdAt, id
+  assets: BrandSnapshotAsset[];
 }
 
 // The only in-memory shape of an organization's brand, built only by
@@ -54,6 +67,18 @@ export const LOGO_SLOTS: Record<LogoKey, BrandFileSlot> = {
   lightBackground: BrandFileSlot.LOGO_LIGHT,
   monochrome: BrandFileSlot.LOGO_MONO,
 };
+
+// The BrandFile slot of each Product asset kind
+export const ASSET_SLOTS: Record<AssetKind, BrandFileSlot> = {
+  reference: BrandFileSlot.PRODUCT_REFERENCE,
+  cutout: BrandFileSlot.PRODUCT_CUTOUT,
+};
+
+export const PRODUCT_ASSET_SLOTS = ASSET_KINDS.map((kind) => ASSET_SLOTS[kind]);
+
+// The asset kind of a Product slot
+export const assetKind = (slot: BrandFileSlot) =>
+  ASSET_KINDS.find((kind) => ASSET_SLOTS[kind] === slot) as AssetKind;
 
 // The stored kit ({ v: 1, colors, fonts }) as colors and fonts, every role
 // present, or null when nothing is stored

@@ -45,6 +45,7 @@ const product = (
   description: 'Hosted.',
   valuePropositionMd: VP,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  assets: [],
   ...change,
 });
 
@@ -335,8 +336,8 @@ describe('Products API', () => {
 
   beforeEach(async () => {
     const where = { organizationId: { in: [ctx.a.id, ctx.b.id] } };
-    await ctx.prisma.product.deleteMany({ where });
     await ctx.prisma.brandFile.deleteMany({ where });
+    await ctx.prisma.product.deleteMany({ where });
     await ctx.prisma.brandDna.deleteMany({ where });
   });
 
@@ -413,6 +414,7 @@ describe('Products API', () => {
       createdAt: expect.any(Date),
       updatedAt: expect.any(Date),
       updatedBy: 'Admin Fixture',
+      assets: [],
     });
 
     const [row] = await stored(ctx.a.id);

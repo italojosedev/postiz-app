@@ -24,6 +24,12 @@ export const exportBodySize = (markdown: string) =>
 export const brandFileUrl = (svgToken: string) =>
   `${process.env.NEXT_PUBLIC_BACKEND_URL}/public/brand-files/${svgToken}.svg`;
 
+// The public URL of a Product asset: the SVG route or the provider URL
+export const assetUrl = (file: {
+  svgToken: string | null;
+  publicUrl: string | null;
+}) => (file.svgToken ? brandFileUrl(file.svgToken) : file.publicUrl);
+
 // The `- key: value` lines of the Visual Identity section, filled values only
 const visualIdentityLines = (snapshot: BrandSnapshot) => {
   const lines: string[] = [];
@@ -151,7 +157,8 @@ const demote = (markdown: string, levels: number) => {
 };
 
 // The ### block of each Active Product: its name on one line, the description
-// that cannot start a heading, and the Value Proposition under it
+// that cannot start a heading, the Value Proposition under it, then its assets
+// in upload order
 const productBlocks = (snapshot: BrandSnapshot) =>
   snapshot.products.flatMap((product) => [
     // a trailing run of # would be read as the closing sequence and dropped
@@ -162,6 +169,16 @@ const productBlocks = (snapshot: BrandSnapshot) =>
       ? [demote(product.description.replace(/^([ \t]*)#/, '$1\\#'), 3)]
       : []),
     demote(product.valuePropositionMd, 3),
+    ...(product.assets.length
+      ? [
+          [
+            'Assets:',
+            ...product.assets.map(
+              (asset) => `- ${asset.kind}: ${assetUrl(asset)}`
+            ),
+          ].join('\n'),
+        ]
+      : []),
   ]);
 
 @Injectable()

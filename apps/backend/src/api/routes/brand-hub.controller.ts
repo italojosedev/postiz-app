@@ -24,7 +24,9 @@ import {
   MAX_ELEMENTS,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 import {
+  ASSET_PART_MAX_BYTES,
   CreateProductDto,
+  MAX_ASSETS,
   ProductActiveDto,
   ProductDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
@@ -160,5 +162,46 @@ export class BrandHubController {
     @Param('id') id: string
   ) {
     return this._brandHubService.deleteProduct(org.id, user.id, id);
+  }
+
+  // One multipart request with any mix of assets: each part's field name is
+  // its kind (reference or cutout), and each file succeeds or fails on its own
+  @Post('/products/:id/assets')
+  @RequireLoadedOrg()
+  @UseInterceptors(
+    AnyFilesInterceptor({
+      limits: { fileSize: ASSET_PART_MAX_BYTES, files: MAX_ASSETS },
+      // multer reads file names as latin1 unless told otherwise
+      defParamCharset: 'utf8',
+    })
+  )
+  async addProductAssets(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @UploadedFiles() files: Express.Multer.File[]
+  ) {
+    return this._brandHubService.addProductAssets(
+      org.id,
+      user.id,
+      id,
+      files || []
+    );
+  }
+
+  @Delete('/products/:id/assets/:fileId')
+  @RequireLoadedOrg()
+  async removeProductAsset(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Param('fileId') fileId: string
+  ) {
+    return this._brandHubService.removeProductAsset(
+      org.id,
+      user.id,
+      id,
+      fileId
+    );
   }
 }
