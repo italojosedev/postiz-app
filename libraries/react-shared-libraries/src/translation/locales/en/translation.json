@@ -1167,5 +1167,17 @@
   "brand_products_empty": "No products yet",
   "brand_products_empty_description": "Add the products this organization sells, with the pains they solve and their images, so the AI pitches only what you actually sell.",
   "brand_product_active_named": "Active: {{name}}",
-  "brand_export_manage_products": "Manage products"
+  "brand_export_manage_products": "Manage products",
+  "brand_editors": "Brand Editors",
+  "brand_editors_subtitle": "Admins can always change the Brand Hub. Let the User role or specific members change it too.",
+  "brand_editors_user_role": "User role",
+  "brand_editors_everyone_user": "Everyone with the User role",
+  "brand_editors_members": "Members · Brand Editors: {{count}}",
+  "brand_editors_role_superadmin": "Super admin",
+  "brand_editors_role_admin": "Admin",
+  "brand_editors_role_user": "User",
+  "brand_editors_always": "Always an editor",
+  "brand_editors_member_switch": "Brand Editor: {{name}}",
+  "brand_editors_through_role": "Editor through the User role",
+  "brand_editors_load_failed": "The Brand Editors could not be loaded."
 }

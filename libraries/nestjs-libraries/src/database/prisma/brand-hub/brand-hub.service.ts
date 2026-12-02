@@ -1,10 +1,13 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { BrandFileSlot, Prisma, Role } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { Readable } from 'stream';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
-import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
+import {
+  BrandHubRepository,
+  EditorGrant,
+} from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import {
   assetUrl,
   BrandContextService,
@@ -41,12 +44,16 @@ import {
   MAX_PRODUCTS,
   ProductDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
+import { EditorGrantDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/editor.grant.dto';
 import { acceptSvg } from '@gitroom/helpers/utils/accept.svg';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeFromBuffer } = require('file-type');
 
 type Saver = { name: string | null; lastName: string | null } | null;
+
+const isManager = (role: Role) =>
+  role === Role.ADMIN || role === Role.SUPERADMIN;
 
 // A multipart file part of PUT /brand-hub/visual-identity or
 // POST /brand-hub/products/:id/assets, as multer gives it
@@ -188,35 +195,130 @@ const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
 @Injectable()
 export class BrandHubService {
   private storage = UploadFactory.createStorage();
+  private readonly _logger = new Logger(BrandHubService.name);
 
   constructor(
     private _brandHubRepository: BrandHubRepository,
     private _brandContextService: BrandContextService
   ) {}
 
-  private async canEdit(organizationId: string, userId: string) {
+  // What a member can do in the Brand Hub, from one membership read. Only an
+  // active membership counts: a grant of a disabled member gives nothing
+  private async rights(organizationId: string, userId: string) {
     const membership = await this._brandHubRepository.getMembership(
       organizationId,
       userId
     );
 
-    return (
-      !!membership &&
-      !membership.disabled &&
-      (membership.role === Role.ADMIN || membership.role === Role.SUPERADMIN)
+    if (!membership || membership.disabled) {
+      return { canEdit: false, canManageEditors: false };
+    }
+
+    if (isManager(membership.role)) {
+      return { canEdit: true, canManageEditors: true };
+    }
+
+    const grant = await this._brandHubRepository.hasEditorGrant(
+      organizationId,
+      userId,
+      membership.role
     );
+
+    return { canEdit: !!grant, canManageEditors: false };
   }
 
   // The only check of who can change the Brand Hub of an organization
   async assertCanEdit(organizationId: string, userId: string) {
-    if (!(await this.canEdit(organizationId, userId))) {
+    if (!(await this.rights(organizationId, userId)).canEdit) {
       throw new HttpException('Forbidden', 403);
     }
   }
 
-  async getPermissions(organizationId: string, userId: string) {
-    const canEdit = await this.canEdit(organizationId, userId);
-    return { canEdit, canManageEditors: canEdit };
+  // Only an active ADMIN or SUPERADMIN changes the Brand Editors, a grant
+  // never gives that
+  async assertCanManageEditors(organizationId: string, userId: string) {
+    if (!(await this.rights(organizationId, userId)).canManageEditors) {
+      throw new HttpException('Forbidden', 403);
+    }
+  }
+
+  getPermissions(organizationId: string, userId: string) {
+    return this.rights(organizationId, userId);
+  }
+
+  async getEditors(organizationId: string, userId: string) {
+    await this.assertCanManageEditors(organizationId, userId);
+    return this.editors(organizationId);
+  }
+
+  // One grant change per call, so two managers never overwrite each other
+  async setEditorGrant(
+    organizationId: string,
+    userId: string,
+    body: EditorGrantDto
+  ) {
+    await this.assertCanManageEditors(organizationId, userId);
+
+    if (!body.role === !body.userId) {
+      throw new HttpException('Send either role or userId.', 400);
+    }
+
+    const grant: EditorGrant = body.role
+      ? { role: Role.USER }
+      : { userId: body.userId as string };
+
+    if (!body.granted) {
+      await this._brandHubRepository.removeEditorGrant(organizationId, grant);
+      this._logger.log(`Brand Editor grant removed in ${organizationId}`);
+      return this.editors(organizationId);
+    }
+
+    // Revoking an absent grant above reveals nothing, so the member check is
+    // only for an addition
+    if (body.userId) {
+      const membership = await this._brandHubRepository.getMembership(
+        organizationId,
+        body.userId
+      );
+      if (!membership || membership.disabled) {
+        throw new HttpException('Member not found', 404);
+      }
+    }
+
+    await this._brandHubRepository.addEditorGrant(organizationId, grant);
+    this._logger.log(`Brand Editor grant added in ${organizationId}`);
+    return this.editors(organizationId);
+  }
+
+  // The Brand Editors section: the USER Role grant and every active member
+  private async editors(organizationId: string) {
+    const [grants, members] = await Promise.all([
+      this._brandHubRepository.getEditorGrants(organizationId),
+      this._brandHubRepository.getEditorMembers(organizationId),
+    ]);
+
+    const userRole = grants.some((grant) => grant.role === Role.USER);
+    const granted = new Set(
+      grants.filter((grant) => grant.userId).map((grant) => grant.userId)
+    );
+
+    return {
+      userRole,
+      members: members.map(({ role, user }) => {
+        const permanent = isManager(role);
+        const memberGranted = granted.has(user.id);
+        return {
+          id: user.id,
+          name: this.displayName(user),
+          email: user.email,
+          role,
+          permanent,
+          granted: memberGranted,
+          editor:
+            permanent || memberGranted || (userRole && role === Role.USER),
+        };
+      }),
+    };
   }
 
   private displayName(saver: Saver) {

@@ -62,7 +62,7 @@ const FileIcon = () => (
   </svg>
 );
 
-const Card: FC<{
+export const Card: FC<{
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;

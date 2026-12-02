@@ -14,6 +14,19 @@ const state = vi.hoisted(() => ({
   replace: undefined as any,
   push: undefined as any,
   deleteDialog: undefined as any,
+  permissions: undefined as any,
+  permissionsError: undefined as any,
+}));
+
+vi.mock('@gitroom/frontend/components/brand-hub/brand-hub.hooks', () => ({
+  useBrandPermissions: () => ({
+    data: state.permissions,
+    error: state.permissionsError,
+  }),
+}));
+
+vi.mock('@gitroom/frontend/components/brand-hub/brand.editors', () => ({
+  BrandEditors: () => <div data-testid="brand-editors">editors</div>,
 }));
 
 vi.mock('next/navigation', () => ({
@@ -103,6 +116,8 @@ beforeEach(() => {
   state.replace = vi.fn();
   state.push = vi.fn();
   state.deleteDialog = vi.fn(async () => true);
+  state.permissions = { canEdit: true, canManageEditors: true };
+  state.permissionsError = undefined;
 });
 
 afterEach(() => {
@@ -110,6 +125,59 @@ afterEach(() => {
 });
 
 describe('BrandHubComponent', () => {
+  it('hides the Brand Editors entry from a member who cannot manage them', () => {
+    state.permissions = { canEdit: true, canManageEditors: false };
+    renderHub();
+    expect(screen.queryByText('Brand Editors')).toBeNull();
+  });
+
+  it('shows the Brand Editors entry to a manager and opens it', async () => {
+    renderHub();
+
+    await act(async () => {
+      fireEvent.click(tab('Brand Editors'));
+    });
+
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=brand-editors');
+    expect(screen.getByTestId('brand-editors')).toBeTruthy();
+  });
+
+  it('opens ?tab=brand-editors for a manager', () => {
+    state.search = 'tab=brand-editors';
+    renderHub();
+    expect(screen.getByTestId('brand-editors')).toBeTruthy();
+  });
+
+  it('falls back to Brand Voice from ?tab=brand-editors for a non-manager', () => {
+    state.search = 'tab=brand-editors';
+    state.permissions = { canEdit: false, canManageEditors: false };
+    renderHub();
+
+    expect(screen.queryByTestId('brand-editors')).toBeNull();
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=brand-voice');
+    expect(screen.getByTestId('editor').textContent).toBe('brand-voice');
+  });
+
+  it('falls back to Brand Voice from ?tab=brand-editors when the permissions fail', () => {
+    state.search = 'tab=brand-editors';
+    state.permissions = undefined;
+    state.permissionsError = new Error('offline');
+    renderHub();
+
+    expect(screen.queryByTestId('brand-editors')).toBeNull();
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=brand-voice');
+    expect(screen.getByTestId('editor').textContent).toBe('brand-voice');
+  });
+
+  it('waits for the permissions before opening ?tab=brand-editors', () => {
+    state.search = 'tab=brand-editors';
+    state.permissions = undefined;
+    renderHub();
+
+    expect(screen.queryByTestId('brand-editors')).toBeNull();
+    expect(state.replace).not.toHaveBeenCalled();
+  });
+
   it('opens the tab from the URL', () => {
     state.search = 'tab=positioning';
     renderHub();

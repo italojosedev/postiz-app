@@ -1165,5 +1165,17 @@
   "brand_products_empty": "Nenhum produto ainda",
   "brand_products_empty_description": "Adicione os produtos que esta organização vende, com as dores que resolvem e suas imagens, para que a IA ofereça apenas o que vocês realmente vendem.",
   "brand_product_active_named": "Ativo: {{name}}",
-  "brand_export_manage_products": "Gerenciar produtos"
+  "brand_export_manage_products": "Gerenciar produtos",
+  "brand_editors": "Editores da Marca",
+  "brand_editors_subtitle": "Administradores sempre podem alterar o Brand Hub. Permita que a função Usuário ou membros específicos também o alterem.",
+  "brand_editors_user_role": "Função Usuário",
+  "brand_editors_everyone_user": "Todos com a função Usuário",
+  "brand_editors_members": "Membros · Editores da Marca: {{count}}",
+  "brand_editors_role_superadmin": "Super admin",
+  "brand_editors_role_admin": "Admin",
+  "brand_editors_role_user": "Usuário",
+  "brand_editors_always": "Sempre editor",
+  "brand_editors_member_switch": "Editor da Marca: {{name}}",
+  "brand_editors_through_role": "Editor pela função Usuário",
+  "brand_editors_load_failed": "Não foi possível carregar os Editores da Marca."
 }

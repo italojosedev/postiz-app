@@ -30,6 +30,7 @@ export interface TwoOrgs {
 export const buildBrandHub = (prisma: PrismaService) => {
   const repository = new BrandHubRepository(
     new PrismaRepository<'brandDna'>(prisma),
+    new PrismaRepository<'brandEditorGrant'>(prisma),
     new PrismaRepository<'brandFile'>(prisma),
     new PrismaRepository<'organization'>(prisma),
     new PrismaRepository<'product'>(prisma),
@@ -110,6 +111,12 @@ export const createTwoOrgs = async (): Promise<TwoOrgs> => {
   const userIds: string[] = [];
 
   const cleanup = async () => {
+    // grants first: they hold the users and Organizations
+    await prisma.brandEditorGrant.deleteMany({
+      where: {
+        OR: [{ organizationId: { in: orgIds } }, { userId: { in: userIds } }],
+      },
+    });
     // files first: a file restricts the delete of its Product
     await prisma.brandFile.deleteMany({
       where: { organizationId: { in: orgIds } },

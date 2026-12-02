@@ -63,8 +63,8 @@ development_status:
   4-3-manage-the-catalog-on-the-products-screen: review
   epic-4-retrospective: optional
 
-  epic-5: backlog
-  5-1-grant-and-revoke-brand-editor-rights: backlog
+  epic-5: in-progress
+  5-1-grant-and-revoke-brand-editor-rights: review
   5-2-remove-brand-hub-data-when-an-account-is-deleted: backlog
   epic-5-retrospective: optional
 

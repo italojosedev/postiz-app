@@ -49,6 +49,7 @@ model Organization {
   brandDna            BrandDna?
   brandFiles          BrandFile[]
   products            Product[]
+  brandEditorGrants   BrandEditorGrant[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -126,6 +127,7 @@ model User {
   positioningUpdates    BrandDna[]           @relation("positioningUpdatedBy")
   visualIdentityUpdates BrandDna[]           @relation("visualIdentityUpdatedBy")
   productUpdates        Product[]            @relation("productUpdatedBy")
+  brandEditorGrants     BrandEditorGrant[]
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -809,6 +811,23 @@ model Product {
   @@index([organizationId])
   @@index([deletedAt])
   @@index([updatedById])
+}
+
+// A Brand Editor grant: either the USER Role or one member of the
+// Organization, never both. Postgres treats NULLs as distinct, so an
+// Organization holds one role grant and any number of member grants
+model BrandEditorGrant {
+  id             String       @id @default(uuid())
+  organizationId String
+  role           Role?
+  userId         String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  user           User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, role])
+  @@unique([organizationId, userId])
+  @@index([userId])
 }
 
 model Errors {

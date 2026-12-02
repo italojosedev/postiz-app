@@ -11,7 +11,8 @@ export class OrganizationRepository {
   constructor(
     private _organization: PrismaRepository<'organization'>,
     private _userOrg: PrismaRepository<'userOrganization'>,
-    private _user: PrismaRepository<'user'>
+    private _user: PrismaRepository<'user'>,
+    private _brandEditorGrant: PrismaRepository<'brandEditorGrant'>
   ) {}
 
   createMaxUser(id: string, name: string, saasName: string, email: string) {
@@ -689,6 +690,12 @@ export class OrganizationRepository {
   }
 
   async deleteTeamMember(orgId: string, userId: string) {
+    // Brand Editor grants first: a failure in between leaves fewer rights,
+    // and a member who is invited back is not an editor
+    await this._brandEditorGrant.model.brandEditorGrant.deleteMany({
+      where: { organizationId: orgId, userId },
+    });
+
     return this._userOrg.model.userOrganization.delete({
       where: {
         userId_organizationId: {

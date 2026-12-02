@@ -18,6 +18,7 @@ import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.req
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { BrandDocumentDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.document.dto';
+import { EditorGrantDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/editor.grant.dto';
 import {
   KIT_PART_MAX_BYTES,
   LOGO_KEYS,
@@ -51,6 +52,25 @@ export class BrandHubController {
     @GetUserFromRequest() user: User
   ) {
     return this._brandHubService.getPermissions(org.id, user.id);
+  }
+
+  @Get('/editors')
+  async getEditors(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User
+  ) {
+    return this._brandHubService.getEditors(org.id, user.id);
+  }
+
+  // One grant change per call: the USER Role or one member
+  @Put('/editors')
+  @RequireLoadedOrg()
+  async setEditorGrant(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: EditorGrantDto
+  ) {
+    return this._brandHubService.setEditorGrant(org.id, user.id, body);
   }
 
   @Get('/export')

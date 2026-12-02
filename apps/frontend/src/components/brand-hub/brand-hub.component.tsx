@@ -17,19 +17,24 @@ import { BrandDocumentEditor } from '@gitroom/frontend/components/brand-hub/bran
 import { BrandContextExport } from '@gitroom/frontend/components/brand-hub/brand.context.export';
 import { BrandVisualIdentity } from '@gitroom/frontend/components/brand-hub/brand.visual.identity';
 import { BrandProducts } from '@gitroom/frontend/components/brand-hub/brand.products';
+import { BrandEditors } from '@gitroom/frontend/components/brand-hub/brand.editors';
+import { useBrandPermissions } from '@gitroom/frontend/components/brand-hub/brand-hub.hooks';
 
 type BrandTab =
   | 'visual-identity'
   | 'brand-voice'
   | 'positioning'
   | 'products'
-  | 'context-export';
+  | 'context-export'
+  | 'brand-editors';
 
 export const BrandHubComponent: FC = () => {
   const t = useT();
   const router = useRouter();
   const url = useSearchParams();
   const dirty = useRef(false);
+  const { data: permissions, error: permissionsError } = useBrandPermissions();
+  const canManageEditors = !!permissions?.canManageEditors;
 
   const list = useMemo(
     () =>
@@ -45,16 +50,39 @@ export const BrandHubComponent: FC = () => {
           tab: 'context-export',
           label: t('brand_context_export', 'Context Export'),
         },
+        // only the members who can change the Brand Editors see the section
+        ...(canManageEditors
+          ? [
+              {
+                tab: 'brand-editors',
+                label: t('brand_editors', 'Brand Editors'),
+              },
+            ]
+          : []),
       ] as { tab: BrandTab; label: string }[],
-    [t]
+    [t, canManageEditors]
   );
 
+  // The Brand Editors tab is known before the permissions load, it falls
+  // back below when they say no
   const [tab, setTab] = useState<BrandTab>(() => {
     const requested = url.get('tab');
-    return list.some((p) => p.tab === requested)
+    return requested === 'brand-editors' ||
+      list.some((p) => p.tab === requested)
       ? (requested as BrandTab)
       : 'brand-voice';
   });
+
+  useEffect(() => {
+    if (
+      tab === 'brand-editors' &&
+      (permissions || permissionsError) &&
+      !canManageEditors
+    ) {
+      setTab('brand-voice');
+      router.replace('/brand?tab=brand-voice');
+    }
+  }, [tab, permissions, permissionsError, canManageEditors, router]);
 
   const setDirty = useCallback((value: boolean) => {
     dirty.current = value;
@@ -183,6 +211,8 @@ export const BrandHubComponent: FC = () => {
           <BrandProducts key={tab} onDirtyChange={setDirty} />
         ) : tab === 'context-export' ? (
           <BrandContextExport onOpenTab={switchTab} />
+        ) : tab === 'brand-editors' && canManageEditors ? (
+          <BrandEditors />
         ) : null}
       </div>
     </>

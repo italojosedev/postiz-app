@@ -134,3 +134,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-3-manage-the-catalog-on-the-products-screen.md`
   summary: The new `brand.products.spec.tsx` runs only through vitest by hand; no CI step runs it.
   evidence: Same root cause as the 2.1-4.2 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-1-grant-and-revoke-brand-editor-rights.md`
+  summary: `setEditorGrant` checks the membership and inserts the grant in two calls; a `deleteTeamMember` running in between can leave a grant for a non-member that revives on re-invite.
+  evidence: Needs a concurrent grant and removal of the same member; a fix spans `BrandHubRepository` and `OrganizationRepository` in one transaction.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-1-grant-and-revoke-brand-editor-rights.md`
+  summary: The Brand Editors list shows a member without first/last name by email; attribution elsewhere still shows such a saver as "a former member" (unchanged, needs a human decision).
+  evidence: Managers already see member emails in Team settings; `displayName` attribution untouched.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-1-grant-and-revoke-brand-editor-rights.md`
+  summary: The new `brand.editors.spec.ts` and `brand.editors.spec.tsx` run only through vitest by hand; no CI step runs them.
+  evidence: Same root cause as the 2.1-4.3 entries.

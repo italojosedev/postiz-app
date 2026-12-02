@@ -72,6 +72,23 @@ export interface BrandPermissions {
   canManageEditors: boolean;
 }
 
+export type BrandMemberRole = 'SUPERADMIN' | 'ADMIN' | 'USER';
+
+export interface BrandEditorMember {
+  id: string;
+  name: string | null;
+  email: string;
+  role: BrandMemberRole;
+  permanent: boolean;
+  granted: boolean;
+  editor: boolean;
+}
+
+export interface BrandEditors {
+  userRole: boolean;
+  members: BrandEditorMember[];
+}
+
 export interface BrandPartSize {
   words: number;
   chars: number;
@@ -104,6 +121,14 @@ export const useBrandPermissions = () => {
     return (await fetch('/brand-hub/permissions')).json();
   }, []);
   return useSWR<BrandPermissions>('brand-hub-permissions', load);
+};
+
+export const useBrandEditors = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return (await fetch('/brand-hub/editors')).json();
+  }, []);
+  return useSWR<BrandEditors>('brand-hub-editors', load);
 };
 
 export const useBrandExport = () => {

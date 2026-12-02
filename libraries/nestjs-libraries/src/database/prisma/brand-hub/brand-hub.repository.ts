@@ -3,7 +3,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
-import { BrandFileSlot, Prisma } from '@prisma/client';
+import { BrandFileSlot, Prisma, Role } from '@prisma/client';
 import {
   assetKind,
   BrandSnapshot,
@@ -18,6 +18,9 @@ import {
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 
 const saverSelect = { select: { name: true, lastName: true } };
+
+// One Brand Editor grant: the USER Role or one member, never both
+export type EditorGrant = { role: typeof Role.USER } | { userId: string };
 
 const productOrder = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 
@@ -95,6 +98,7 @@ const toKitFiles = <T extends { slot: BrandFileSlot }>(files: T[]) => {
 export class BrandHubRepository {
   constructor(
     private _brandDna: PrismaRepository<'brandDna'>,
+    private _brandEditorGrant: PrismaRepository<'brandEditorGrant'>,
     private _brandFile: PrismaRepository<'brandFile'>,
     private _organization: PrismaRepository<'organization'>,
     private _product: PrismaRepository<'product'>,
@@ -598,6 +602,49 @@ export class BrandHubRepository {
     return this._userOrganization.model.userOrganization.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
       select: { role: true, disabled: true },
+    });
+  }
+
+  // A grant for the role or for the user id of a member, in this Organization
+  hasEditorGrant(organizationId: string, userId: string, role: Role) {
+    return this._brandEditorGrant.model.brandEditorGrant.findFirst({
+      where: { organizationId, OR: [{ role }, { userId }] },
+      select: { id: true },
+    });
+  }
+
+  getEditorGrants(organizationId: string) {
+    return this._brandEditorGrant.model.brandEditorGrant.findMany({
+      where: { organizationId },
+      select: { role: true, userId: true },
+    });
+  }
+
+  // The active, non-deleted members of this Organization
+  getEditorMembers(organizationId: string) {
+    return this._userOrganization.model.userOrganization.findMany({
+      where: { organizationId, disabled: false, user: { deletedAt: null } },
+      select: {
+        role: true,
+        user: {
+          select: { id: true, name: true, lastName: true, email: true },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  // Idempotent: a grant that exists already is skipped
+  addEditorGrant(organizationId: string, grant: EditorGrant) {
+    return this._brandEditorGrant.model.brandEditorGrant.createMany({
+      data: [{ organizationId, ...grant }],
+      skipDuplicates: true,
+    });
+  }
+
+  removeEditorGrant(organizationId: string, grant: EditorGrant) {
+    return this._brandEditorGrant.model.brandEditorGrant.deleteMany({
+      where: { organizationId, ...grant },
     });
   }
 }

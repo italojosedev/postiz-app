@@ -136,7 +136,7 @@ const precheck = (queue: QueuedFile[], savedCount: number, t: Translate) => {
 };
 
 // The message of a refused request, null when it is not a string
-const messageOf = (refused: any): string | null => {
+export const messageOf = (refused: any): string | null => {
   const message = Array.isArray(refused?.message)
     ? refused.message.join(' ')
     : refused?.message;
@@ -215,7 +215,7 @@ const ImageIcon = () => (
   </svg>
 );
 
-const Badge: FC<{ children: ReactNode }> = ({ children }) => (
+export const Badge: FC<{ children: ReactNode }> = ({ children }) => (
   <span className="inline-flex items-center h-[24px] px-[8px] rounded-[6px] text-[12px] whitespace-nowrap bg-newColColor">
     {children}
   </span>
@@ -238,7 +238,7 @@ const ErrorText: FC<{ message?: string }> = ({ message }) =>
     <div className="text-[12px] text-red-400 leading-[1.4]">{message}</div>
   ) : null;
 
-const Switch: FC<{
+export const Switch: FC<{
   checked: boolean;
   label: string;
   disabled?: boolean;

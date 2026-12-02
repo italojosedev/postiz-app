@@ -143,7 +143,8 @@ describe('GET /public/v1/context/export', () => {
       new OrganizationRepository(
         new PrismaRepository<'organization'>(ctx.prisma),
         new PrismaRepository<'userOrganization'>(ctx.prisma),
-        new PrismaRepository<'user'>(ctx.prisma)
+        new PrismaRepository<'user'>(ctx.prisma),
+        new PrismaRepository<'brandEditorGrant'>(ctx.prisma)
       ),
       null as any
     );
