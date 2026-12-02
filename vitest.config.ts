@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => ({
       'libraries/helpers/src/utils/accept.svg.spec.ts',
       'apps/frontend/src/components/brand-hub/**/*.spec.ts',
       'apps/frontend/src/components/brand-hub/**/*.spec.tsx',
+      'libraries/nestjs-libraries/src/chat/**/*.spec.ts',
+      'apps/frontend/src/components/agents/**/*.spec.tsx',
     ],
     env: loadEnv(mode, process.cwd(), ''),
     testTimeout: 30000,

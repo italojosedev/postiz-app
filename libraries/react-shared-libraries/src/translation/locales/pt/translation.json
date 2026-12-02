@@ -1177,5 +1177,9 @@
   "brand_editors_always": "Sempre editor",
   "brand_editors_member_switch": "Editor da Marca: {{name}}",
   "brand_editors_through_role": "Editor pela função Usuário",
-  "brand_editors_load_failed": "Não foi possível carregar os Editores da Marca."
+  "brand_editors_load_failed": "Não foi possível carregar os Editores da Marca.",
+  "agent_approval_title": "Aprovar esta ação?",
+  "agent_approval_details": "Detalhes",
+  "agent_approval_approve": "Aprovar",
+  "agent_approval_decline": "Recusar"
 }

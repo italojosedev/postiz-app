@@ -149,3 +149,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-2-remove-brand-hub-data-when-an-account-is-deleted.md`
   summary: The new `brand.purge.spec.ts` runs only through vitest by hand; no CI step runs it.
   evidence: Same root cause as the 2.1-5.1 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-approve-destructive-agent-actions-in-the-chat.md`
+  summary: A pending Agent approval lives only in the open page; reloading or switching thread drops the prompt while Mastra keeps the run suspended with an unanswered tool call (no re-show, no auto-decline, no expiry).
+  evidence: `useLangGraphInterrupt` state is in memory; rebuilding it needs `agent.listSuspendedRuns` exposed through a new copilot route, or a decline-on-reopen policy (product decision).
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-approve-destructive-agent-actions-in-the-chat.md`
+  summary: The approval prompt names the action from the tool id in English ("Delete post", "Trigger", "Integration schedule post") and shows raw JSON arguments; a translatable per-tool label/summary would need a new field on `AgentToolInterface`.
+  evidence: Review finding; intent only requires naming the action. Also: AD-12 in the architecture spine still describes a static `requireApproval: true`, while the story (and code) use the per-call function.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-approve-destructive-agent-actions-in-the-chat.md`
+  summary: The new `load.tools.service.spec.ts` and `agent.approval.spec.tsx` run only through vitest by hand; no CI step runs them.
+  evidence: Same root cause as the 2.1-5.2 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-approve-destructive-agent-actions-in-the-chat.md`
+  summary: The Agent page (`/agents/new`) crashes in the dev app on load with "Cannot read properties of undefined (reading 'length')" in `ThirdPartyMedia` (`third-party.media.tsx:178`, `!data.length` when SWR returns no data), and `POST /copilot/agent` never answers when the Organization has no OpenAI key (the controller returns without responding).
+  evidence: Seen in the 6.1 Chrome check; both files are untouched since Oct 2026 and unrelated to the approval change. `/third-party` itself returns `[]` on 3000 and 3100. They blocked a browser run of the approval prompt.

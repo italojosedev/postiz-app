@@ -41,7 +41,7 @@
     "test:brand-hub": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@ag-ui/mastra": "^1.1.4",
+    "@ag-ui/mastra": "^1.1.6",
     "@ai-sdk/openai": "^2.0.52",
     "@atproto/api": "^0.15.15",
     "@aws-sdk/client-kms": "^3.1003.0",

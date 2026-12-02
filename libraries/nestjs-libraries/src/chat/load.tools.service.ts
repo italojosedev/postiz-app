@@ -20,6 +20,14 @@ const renderArray = (list: string[], show: boolean) => {
   return list.map((p) => `- ${p}`).join('\n');
 };
 
+// The tool instances are shared with every MCP server, so the approval is
+// decided per call: only a run from the app chat (ui = 'true') waits for the
+// human to approve it there
+const requireApprovalInChat = (
+  _: unknown,
+  ctx?: { requestContext?: Record<string, unknown> }
+) => ctx?.requestContext?.ui === 'true';
+
 @Injectable()
 export class LoadToolsService {
   constructor(
@@ -37,10 +45,13 @@ export class LoadToolsService {
           )
           .filter((p) => !!p.mcpOnly === mcpOnly)
           .filter((p) => !p.available || p.available())
-          .map(async (p) => ({
-            name: p.name as string,
-            tool: await p.run(),
-          }))
+          .map(async (p) => {
+            const tool = await p.run();
+            if (p.destructive) {
+              tool.requireApproval = requireApprovalInChat;
+            }
+            return { name: p.name as string, tool };
+          })
       )
     ).reduce(
       (all, current) => ({
@@ -117,6 +128,7 @@ export class LoadToolsService {
       ${renderArray(
         [
           'If the user confirm, ask if they would like to get a modal with populated content without scheduling the post yet or if they want to schedule it right away.',
+          'Some tools ask the user to approve the call in the chat before they run. If the user declines it, tell them the action was cancelled and do not call the tool again unless they ask for it.',
         ],
         !!ui
       )}

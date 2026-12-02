@@ -1179,5 +1179,9 @@
   "brand_editors_always": "Always an editor",
   "brand_editors_member_switch": "Brand Editor: {{name}}",
   "brand_editors_through_role": "Editor through the User role",
-  "brand_editors_load_failed": "The Brand Editors could not be loaded."
+  "brand_editors_load_failed": "The Brand Editors could not be loaded.",
+  "agent_approval_title": "Approve this action?",
+  "agent_approval_details": "Details",
+  "agent_approval_approve": "Approve",
+  "agent_approval_decline": "Decline"
 }

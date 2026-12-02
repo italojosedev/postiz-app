@@ -40,6 +40,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { ExistingDataContextProvider } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { AgentApproval } from '@gitroom/frontend/components/agents/agent.approval';
 
 export const AgentChat: FC = () => {
   const { backendUrl } = useVariables();
@@ -60,6 +61,7 @@ export const AgentChat: FC = () => {
       }}
     >
       <Hooks />
+      <AgentApproval />
       <LoadMessages id={params.id} />
       <div
         style={
