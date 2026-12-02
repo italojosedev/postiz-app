@@ -44,3 +44,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-4-refuse-writes-from-a-stale-tab.md`
   summary: Refused `POST /user/organizations` attempts (400 validation, impersonation refusal) still consume the 5-per-hour creation limit, because `ThrottlerUserGuard` runs before the validation pipe.
   evidence: Found by the code-review pass during Story 2.4 (from Story 1.1, `users.controller.ts:309`). Five 400s followed by a valid name gives 429.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-5-edit-the-brand-voice-and-the-positioning-in-the-brand-hub.md`
+  summary: Browser Back/Forward inside the app leaves the Brand Voice or Positioning editor with unsaved text and no confirmation.
+  evidence: The guard covers `beforeunload`, secondary-menu switches and same-origin `<a href>` clicks; the Next app router has no navigation-blocking API, so `popstate` needs a history-replay mechanism.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-5-edit-the-brand-voice-and-the-positioning-in-the-brand-hub.md`
+  summary: A current member with no name on their profile is shown as "Last saved ... by a former member", because `BrandHubService.displayName` returns null both for a deleted saver and for an empty name.
+  evidence: Seen in the Story 2.5 Chrome check with the logged-in SUPERADMIN, whose profile has no name. Story-notes 44 and the AC define a null name as "a former member"; telling the cases apart needs a backend response change (a flag, never the email).
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-5-edit-the-brand-voice-and-the-positioning-in-the-brand-hub.md`
+  summary: After a stale-tab 409, closing the Reload modal leaves the editor in its saving state (Save spinning, Discard disabled), and Reload or closing the browser tab also shows the browser's leave prompt.
+  evidence: Story 2.4 keeps the refused request pending so no screen handles 409; the in-app Leave on a menu switch still exits. Seen in the Story 2.5 Chrome check.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-5-edit-the-brand-voice-and-the-positioning-in-the-brand-hub.md`
+  summary: The new Brand Hub frontend specs (`apps/frontend/src/components/brand-hub/*.spec.ts(x)`) run only through vitest by hand; no CI step runs them.
+  evidence: Same root cause as the 2.1-2.4 entries.

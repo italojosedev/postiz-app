@@ -14,11 +14,11 @@ import { Organization, User } from '@prisma/client';
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import {
   BrandContextService,
-  countWords,
   EXPORT_CAP,
   exportBodySize,
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
+import { countWords } from '@gitroom/helpers/utils/count.length';
 import {
   createTwoOrgs,
   TwoOrgs,

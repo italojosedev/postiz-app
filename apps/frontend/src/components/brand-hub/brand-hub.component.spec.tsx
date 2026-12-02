@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
+
+const state = vi.hoisted(() => ({
+  search: '',
+  replace: undefined as any,
+  push: undefined as any,
+  deleteDialog: undefined as any,
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: state.replace, push: state.push }),
+  useSearchParams: () => new URLSearchParams(state.search),
+}));
+
+const t = (_key: string, value: string) => value;
+
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => t,
+}));
+
+vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
+  deleteDialog: (...args: any[]): Promise<boolean> =>
+    state.deleteDialog(...args),
+}));
+
+vi.mock('@gitroom/frontend/components/launches/launches.component', () => ({
+  SVGLine: (): null => null,
+}));
+
+vi.mock('@gitroom/frontend/components/brand-hub/brand.document.editor', () => ({
+  BrandDocumentEditor: ({
+    section,
+    onDirtyChange,
+  }: {
+    section: string;
+    onDirtyChange: (dirty: boolean) => void;
+  }) => (
+    <div>
+      <div data-testid="editor">{section}</div>
+      <button onClick={() => onDirtyChange(true)}>make dirty</button>
+    </div>
+  ),
+}));
+
+import { BrandHubComponent } from '@gitroom/frontend/components/brand-hub/brand-hub.component';
+
+const tab = (label: string) => screen.getAllByText(label)[0];
+
+const renderHub = () =>
+  render(
+    <div>
+      <a href="/media">Media link</a>
+      <BrandHubComponent />
+    </div>
+  );
+
+beforeEach(() => {
+  state.search = '';
+  state.replace = vi.fn();
+  state.push = vi.fn();
+  state.deleteDialog = vi.fn(async () => true);
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('BrandHubComponent', () => {
+  it('opens the tab from the URL', () => {
+    state.search = 'tab=positioning';
+    renderHub();
+    expect(screen.getByTestId('editor').textContent).toBe('positioning');
+  });
+
+  it('falls back to Brand Voice for an unknown tab', () => {
+    state.search = 'tab=nope';
+    renderHub();
+    expect(screen.getByTestId('editor').textContent).toBe('brand-voice');
+  });
+
+  it('switches a clean tab without a dialog and updates the URL', async () => {
+    renderHub();
+
+    await act(async () => {
+      fireEvent.click(tab('Positioning'));
+    });
+
+    expect(state.deleteDialog).not.toHaveBeenCalled();
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=positioning');
+    expect(screen.getByTestId('editor').textContent).toBe('positioning');
+  });
+
+  it('shows the placeholder for a section that is not built yet', async () => {
+    renderHub();
+
+    await act(async () => {
+      fireEvent.click(tab('Products'));
+    });
+
+    expect(screen.queryByTestId('editor')).toBeNull();
+    expect(screen.getByText('This section is not available yet.')).toBeTruthy();
+  });
+
+  it('keeps the tab when the user stays', async () => {
+    state.deleteDialog = vi.fn(async () => false);
+    renderHub();
+    fireEvent.click(screen.getByText('make dirty'));
+
+    await act(async () => {
+      fireEvent.click(tab('Positioning'));
+    });
+
+    expect(state.deleteDialog).toHaveBeenCalledTimes(1);
+    expect(state.replace).not.toHaveBeenCalled();
+    expect(screen.getByTestId('editor').textContent).toBe('brand-voice');
+  });
+
+  it('switches the tab when the user leaves', async () => {
+    renderHub();
+    fireEvent.click(screen.getByText('make dirty'));
+
+    await act(async () => {
+      fireEvent.click(tab('Positioning'));
+    });
+
+    expect(state.deleteDialog).toHaveBeenCalledTimes(1);
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=positioning');
+    expect(screen.getByTestId('editor').textContent).toBe('positioning');
+  });
+
+  it('stops an internal link while dirty and follows it only after confirm', async () => {
+    let answer: (leave: boolean) => void = () => undefined;
+    state.deleteDialog = vi.fn(
+      () =>
+        new Promise<boolean>((r) => {
+          answer = r;
+        })
+    );
+    renderHub();
+    fireEvent.click(screen.getByText('make dirty'));
+
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => {
+      screen.getByText('Media link').dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(state.deleteDialog).toHaveBeenCalledTimes(1);
+    expect(state.push).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer(true);
+    });
+
+    expect(state.push).toHaveBeenCalledWith('/media');
+  });
+
+  it('does not follow the link when the user stays', async () => {
+    state.deleteDialog = vi.fn(async () => false);
+    renderHub();
+    fireEvent.click(screen.getByText('make dirty'));
+
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => {
+      screen.getByText('Media link').dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it('does not intercept a link while clean', async () => {
+    renderHub();
+
+    // records what the guard did, then stops jsdom from navigating
+    let prevented: boolean | undefined;
+    const link = screen.getByText('Media link');
+    link.addEventListener('click', (e) => {
+      prevented = e.defaultPrevented;
+      e.preventDefault();
+    });
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => {
+      link.dispatchEvent(event);
+    });
+
+    expect(prevented).toBe(false);
+    expect(state.deleteDialog).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
+  });
+});

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { marked, Token } from 'marked';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
+import { countWords } from '@gitroom/helpers/utils/count.length';
 
 export const EXPORT_CAP = 60000;
 
@@ -11,9 +12,6 @@ const TITLE_MAX = 100;
 // Generated lines
 export const exportBodySize = (markdown: string) =>
   [...markdown.split('\n\n').slice(2).join('\n\n')].length;
-
-export const countWords = (text: string) =>
-  text.split(/\s+/).filter(Boolean).length;
 
 const partSize = (markdown: string | null) =>
   markdown === null
