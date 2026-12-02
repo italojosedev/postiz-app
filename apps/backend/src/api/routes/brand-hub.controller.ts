@@ -1,0 +1,48 @@
+import { Body, Controller, Get, Put } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { Organization, User } from '@prisma/client';
+import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
+import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
+import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
+import { BrandDocumentDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.document.dto';
+
+@ApiTags('Brand Hub')
+@Controller('/brand-hub')
+export class BrandHubController {
+  constructor(private _brandHubService: BrandHubService) {}
+
+  @Get('/')
+  async getBrandDna(@GetOrgFromRequest() org: Organization) {
+    return this._brandHubService.getBrandDna(org.id);
+  }
+
+  @Get('/permissions')
+  async getPermissions(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User
+  ) {
+    return this._brandHubService.getPermissions(org.id, user.id);
+  }
+
+  @Put('/brand-voice')
+  async saveBrandVoice(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: BrandDocumentDto
+  ) {
+    return this._brandHubService.saveBrandVoice(org.id, user.id, body.markdown);
+  }
+
+  @Put('/positioning')
+  async savePositioning(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: BrandDocumentDto
+  ) {
+    return this._brandHubService.savePositioning(
+      org.id,
+      user.id,
+      body.markdown
+    );
+  }
+}

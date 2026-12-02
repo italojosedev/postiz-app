@@ -13,3 +13,10 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-3-create-a-second-organization-when-i-have-only-one.md`
   summary: Add `uploads/` to `.gitignore` or move `UPLOAD_DIRECTORY` outside the repository.
   evidence: `git check-ignore` does not ignore `uploads/`, which holds local media files; a `git add -A` would commit them.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-save-the-brand-voice-and-the-positioning-through-the-api.md`
+  summary: No CI step runs `pnpm test:brand-hub` against a migrated Postgres, so the Brand Hub specs only protect behavior when run by hand.
+  evidence: `.github/workflows/build.yml` runs only `pnpm install` and `pnpm run build`; the repo has no test step at all, and adding one with a Postgres service is broader than this story.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-save-the-brand-voice-and-the-positioning-through-the-api.md`
+  summary: Account deletion leaves the `BrandDna` row (brand voice and positioning text) of the soft-deleted Organization in the database.
+  evidence: `users.service.ts` `deleteAccount` deletes `AgentSettings` but not `BrandDna`; Story 5.2 (`purgeOrganization`) is planned to remove it.

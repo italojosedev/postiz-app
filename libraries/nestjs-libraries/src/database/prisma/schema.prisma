@@ -46,6 +46,7 @@ model Organization {
   oauthApp            OAuthApp[]
   oauthAuthorizations OAuthAuthorization[]
   agentSettings       AgentSettings?
+  brandDna            BrandDna?
 
   @@index([apiKey])
   @@index([streakSince])
@@ -119,6 +120,8 @@ model User {
   sendFailureEmails     Boolean              @default(true)
   sendStreakEmails      Boolean              @default(true)
   oauthAuthorizations   OAuthAuthorization[]
+  brandVoiceUpdates     BrandDna[]           @relation("brandVoiceUpdatedBy")
+  positioningUpdates    BrandDna[]           @relation("positioningUpdatedBy")
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -737,6 +740,26 @@ model AgentSettings {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id])
+}
+
+model BrandDna {
+  id                     String       @id @default(uuid())
+  organizationId         String       @unique
+  brandVoiceMd           String?
+  positioningMd          String?
+  revision               Int          @default(0)
+  brandVoiceUpdatedAt    DateTime?
+  brandVoiceUpdatedById  String?
+  positioningUpdatedAt   DateTime?
+  positioningUpdatedById String?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  organization           Organization @relation(fields: [organizationId], references: [id])
+  brandVoiceUpdatedBy    User?        @relation("brandVoiceUpdatedBy", fields: [brandVoiceUpdatedById], references: [id], onDelete: SetNull)
+  positioningUpdatedBy   User?        @relation("positioningUpdatedBy", fields: [positioningUpdatedById], references: [id], onDelete: SetNull)
+
+  @@index([brandVoiceUpdatedById])
+  @@index([positioningUpdatedById])
 }
 
 model Errors {

@@ -1,0 +1,116 @@
+import {
+  PrismaRepository,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+const saverSelect = { select: { name: true, lastName: true } };
+
+@Injectable()
+export class BrandHubRepository {
+  constructor(
+    private _brandDna: PrismaRepository<'brandDna'>,
+    private _userOrganization: PrismaRepository<'userOrganization'>,
+    private _transaction: PrismaTransaction
+  ) {}
+
+  // The only way to write the Brand DNA of an organization: the row is created on
+  // the first save, and the revision bump takes its row lock, so concurrent writes
+  // of the same organization run one after the other. Two first saves can still
+  // race on the insert, the loser gets P2002 and its rolled back transaction is
+  // retried once, when the row exists
+  async withOrgWriteLock<T>(
+    organizationId: string,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>
+  ): Promise<T> {
+    try {
+      return await this.runWriteLock(organizationId, fn);
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        return this.runWriteLock(organizationId, fn);
+      }
+      throw err;
+    }
+  }
+
+  private runWriteLock<T>(
+    organizationId: string,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      await tx.brandDna.upsert({
+        where: { organizationId },
+        create: { organizationId },
+        update: {},
+        select: { id: true },
+      });
+
+      await tx.brandDna.update({
+        where: { organizationId },
+        data: { revision: { increment: 1 } },
+        select: { id: true },
+      });
+
+      return fn(tx);
+    });
+  }
+
+  getBrandDna(organizationId: string) {
+    return this._brandDna.model.brandDna.findUnique({
+      where: { organizationId },
+      select: {
+        brandVoiceMd: true,
+        brandVoiceUpdatedAt: true,
+        brandVoiceUpdatedBy: saverSelect,
+        positioningMd: true,
+        positioningUpdatedAt: true,
+        positioningUpdatedBy: saverSelect,
+      },
+    });
+  }
+
+  saveBrandVoice(
+    organizationId: string,
+    userId: string,
+    markdown: string | null,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandDna.update({
+      where: { organizationId },
+      data: {
+        brandVoiceMd: markdown,
+        brandVoiceUpdatedAt: new Date(),
+        brandVoiceUpdatedById: userId,
+      },
+      select: { id: true },
+    });
+  }
+
+  savePositioning(
+    organizationId: string,
+    userId: string,
+    markdown: string | null,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandDna.update({
+      where: { organizationId },
+      data: {
+        positioningMd: markdown,
+        positioningUpdatedAt: new Date(),
+        positioningUpdatedById: userId,
+      },
+      select: { id: true },
+    });
+  }
+
+  getMembership(organizationId: string, userId: string) {
+    return this._userOrganization.model.userOrganization.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { role: true, disabled: true },
+    });
+  }
+}
