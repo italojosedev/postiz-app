@@ -4,9 +4,41 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { BrandFileSlot, Prisma } from '@prisma/client';
-import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
+import {
+  BrandSnapshot,
+  BrandVisualIdentity,
+  LOGO_SLOTS,
+  toVisualIdentity,
+} from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
+import {
+  LOGO_KEYS,
+  LogoKey,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 
 const saverSelect = { select: { name: true, lastName: true } };
+
+const VISUAL_IDENTITY_SLOTS = [
+  ...Object.values(LOGO_SLOTS),
+  BrandFileSlot.ELEMENT,
+];
+
+// Logo Slots and Graphic Elements in createdAt, id order: a slot holding more
+// than one row shows the newest
+const toKitFiles = <T extends { slot: BrandFileSlot }>(files: T[]) => {
+  const logos: Partial<Record<LogoKey, T>> = {};
+  const elements: T[] = [];
+  for (const file of files) {
+    if (file.slot === BrandFileSlot.ELEMENT) {
+      elements.push(file);
+      continue;
+    }
+    const key = LOGO_KEYS.find((logo) => LOGO_SLOTS[logo] === file.slot);
+    if (key) {
+      logos[key] = file;
+    }
+  }
+  return { logos, elements };
+};
 
 @Injectable()
 export class BrandHubRepository {
@@ -77,13 +109,39 @@ export class BrandHubRepository {
 
     const brandDna = await (tx || this._brandDna.model).brandDna.findUnique({
       where: { organizationId },
-      select: { brandVoiceMd: true, positioningMd: true },
+      select: { brandVoiceMd: true, positioningMd: true, visualIdentity: true },
     });
+
+    const files = await (tx || this._brandFile.model).brandFile.findMany({
+      where: {
+        organizationId,
+        slot: { in: VISUAL_IDENTITY_SLOTS },
+        svgToken: { not: null },
+      },
+      select: { id: true, slot: true, name: true, svgToken: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    const kit = toKitFiles(
+      files.map((file) => ({ ...file, svgToken: file.svgToken as string }))
+    );
 
     return {
       organizationName: organization?.name ?? '',
       brandVoiceMd: brandDna?.brandVoiceMd ?? null,
       positioningMd: brandDna?.positioningMd ?? null,
+      visualIdentity: toVisualIdentity(brandDna?.visualIdentity),
+      logos: Object.fromEntries(
+        Object.entries(kit.logos).map(([key, { id, name, svgToken }]) => [
+          key,
+          { id, name, svgToken },
+        ])
+      ),
+      elements: kit.elements.map(({ id, name, svgToken }) => ({
+        id,
+        name,
+        svgToken,
+      })),
     };
   }
 
@@ -97,8 +155,33 @@ export class BrandHubRepository {
         positioningMd: true,
         positioningUpdatedAt: true,
         positioningUpdatedBy: saverSelect,
+        visualIdentity: true,
+        visualIdentityUpdatedAt: true,
+        visualIdentityUpdatedBy: saverSelect,
       },
     });
+  }
+
+  // The Logo Slots and Graphic Elements of GET /brand-hub. svgContent is read
+  // only to give the size of each file
+  async getVisualIdentityFiles(organizationId: string) {
+    const files = await this._brandFile.model.brandFile.findMany({
+      where: {
+        organizationId,
+        slot: { in: VISUAL_IDENTITY_SLOTS },
+        svgToken: { not: null },
+      },
+      select: {
+        id: true,
+        slot: true,
+        name: true,
+        svgToken: true,
+        svgContent: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    return toKitFiles(files);
   }
 
   saveBrandVoice(
@@ -135,6 +218,58 @@ export class BrandHubRepository {
     });
   }
 
+  // Stores the colors and fonts of the kit, null when every role is empty.
+  // Logos and elements live only in BrandFile
+  saveVisualIdentity(
+    organizationId: string,
+    userId: string,
+    visualIdentity: BrandVisualIdentity | null,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandDna.update({
+      where: { organizationId },
+      data: {
+        visualIdentity: visualIdentity
+          ? { v: 1, ...visualIdentity }
+          : Prisma.DbNull,
+        visualIdentityUpdatedAt: new Date(),
+        visualIdentityUpdatedById: userId,
+      },
+      select: { id: true },
+    });
+  }
+
+  // Hard-deletes the files by id and every file of the slots, only of this
+  // Organization: a deleted token serves 404 at once
+  deleteFiles(
+    organizationId: string,
+    files: { ids: string[]; slots: BrandFileSlot[] },
+    tx: Prisma.TransactionClient
+  ) {
+    if (!files.ids.length && !files.slots.length) {
+      return Promise.resolve({ count: 0 });
+    }
+
+    return tx.brandFile.deleteMany({
+      where: {
+        organizationId,
+        OR: [{ id: { in: files.ids } }, { slot: { in: files.slots } }],
+      },
+    });
+  }
+
+  renameElement(
+    organizationId: string,
+    id: string,
+    name: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandFile.updateMany({
+      where: { id, organizationId, slot: BrandFileSlot.ELEMENT },
+      data: { name },
+    });
+  }
+
   // The only method without an organizationId: the token is the credential of
   // the public file route, and a deleted Organization serves nothing
   findFileByToken(token: string) {
@@ -151,6 +286,7 @@ export class BrandHubRepository {
       name: string;
       svgToken: string;
       svgContent: string;
+      createdAt?: Date;
     },
     tx: Prisma.TransactionClient
   ) {
@@ -162,6 +298,7 @@ export class BrandHubRepository {
         contentType: 'image/svg+xml',
         svgToken: file.svgToken,
         svgContent: file.svgContent,
+        ...(file.createdAt ? { createdAt: file.createdAt } : {}),
       },
       select: { id: true, svgToken: true },
     });

@@ -33,7 +33,8 @@ type Route =
   | 'getPermissions'
   | 'getExport'
   | 'saveBrandVoice'
-  | 'savePositioning';
+  | 'savePositioning'
+  | 'saveVisualIdentity';
 
 describe('LoadedOrgGuard', () => {
   let ctx: TwoOrgs;
@@ -120,6 +121,7 @@ describe('LoadedOrgGuard', () => {
 
     expect(guarded('saveBrandVoice')).toEqual([LoadedOrgGuard]);
     expect(guarded('savePositioning')).toEqual([LoadedOrgGuard]);
+    expect(guarded('saveVisualIdentity')).toEqual([LoadedOrgGuard]);
     expect(guarded('getExport')).toEqual([LoadedOrgGuard]);
     expect(guarded('getBrandDna')).toBeUndefined();
     expect(guarded('getPermissions')).toBeUndefined();

@@ -22,6 +22,22 @@ import {
 const markdown =
   '# Voice  \r\n\r\nWe speak **plainly**.\t\n\n- café ☕ 🚀\n\n```\n# not a heading\n```\n';
 
+const EMPTY_VISUAL_IDENTITY = {
+  colors: {
+    primary: null,
+    secondary: null,
+    accent: null,
+    background: null,
+    surface: null,
+    text: null,
+  },
+  fonts: { headings: null, body: null },
+  logos: { primary: null, icon: null, lightBackground: null, monochrome: null },
+  elements: [],
+  updatedAt: null,
+  updatedBy: null,
+};
+
 describe('BrandHubService', () => {
   let ctx: TwoOrgs;
 
@@ -282,6 +298,7 @@ describe('BrandHubService', () => {
       expect(await ctx.service.getBrandDna(ctx.a.id)).toEqual({
         brandVoice: { markdown: null, updatedAt: null, updatedBy: null },
         positioning: { markdown: null, updatedAt: null, updatedBy: null },
+        visualIdentity: EMPTY_VISUAL_IDENTITY,
       });
     });
 
@@ -298,7 +315,11 @@ describe('BrandHubService', () => {
         updatedBy: null,
       });
       expect(JSON.stringify(brandDna)).not.toContain('@fixture.test');
-      expect(Object.keys(brandDna)).toEqual(['brandVoice', 'positioning']);
+      expect(Object.keys(brandDna)).toEqual([
+        'brandVoice',
+        'positioning',
+        'visualIdentity',
+      ]);
     });
   });
 
@@ -354,6 +375,7 @@ describe('BrandHubService', () => {
       expect(await ctx.service.getBrandDna(ctx.b.id)).toEqual({
         brandVoice: { markdown: null, updatedAt: null, updatedBy: null },
         positioning: { markdown: null, updatedAt: null, updatedBy: null },
+        visualIdentity: EMPTY_VISUAL_IDENTITY,
       });
 
       await ctx.service.saveBrandVoice(ctx.b.id, ctx.b.admin, 'B voice');

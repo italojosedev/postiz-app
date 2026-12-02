@@ -125,7 +125,8 @@ export const BrandContextExport: FC<{
   const exportData = typeof data?.markdown === 'string' ? data : undefined;
   const brandVoice = exportData?.included?.brandVoice ?? null;
   const positioning = exportData?.included?.positioning ?? null;
-  const empty = !brandVoice && !positioning;
+  const visualIdentity = exportData?.included?.visualIdentity ?? null;
+  const empty = !brandVoice && !positioning && !visualIdentity;
 
   const copyText = useCallback(
     (text: string, message: string) => () => {

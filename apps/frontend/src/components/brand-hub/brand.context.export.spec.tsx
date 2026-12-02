@@ -51,6 +51,7 @@ const filled = () => ({
   included: {
     brandVoice: { words: 2, chars: 16 },
     positioning: { words: 4, chars: 26 },
+    visualIdentity: null as { lines: number } | null,
   },
 });
 
@@ -62,6 +63,7 @@ const empty = () => ({
   included: {
     brandVoice: null as { words: number; chars: number } | null,
     positioning: null as { words: number; chars: number } | null,
+    visualIdentity: null as { lines: number } | null,
   },
 });
 
@@ -199,6 +201,26 @@ describe('BrandContextExport', () => {
     expect(onOpenTab).toHaveBeenLastCalledWith('positioning');
     fireEvent.click(screen.getByText('Set it up'));
     expect(onOpenTab).toHaveBeenLastCalledWith('visual-identity');
+  });
+
+  it('is not empty when only the Visual Identity is filled', () => {
+    const markdown =
+      '# Acme: brand context\n\nGenerated 2026-12-02T10:00:00Z\n\n## Visual Identity\n\n- colors.primary: #612BD3\n';
+    state.exportData = {
+      ...empty(),
+      markdown,
+      chars: 44,
+      tokensApprox: 11,
+      included: { ...empty().included, visualIdentity: { lines: 1 } },
+    };
+    renderExport();
+
+    expect(screen.queryByText('Nothing to export yet')).toBeNull();
+    expect(screen.getByTestId('brand-export-preview').textContent).toBe(
+      markdown
+    );
+    expect(button('Copy Markdown').disabled).toBe(false);
+    expect(button('Download .md').disabled).toBe(false);
   });
 
   it('shows a warning when the clipboard refuses the copy', () => {

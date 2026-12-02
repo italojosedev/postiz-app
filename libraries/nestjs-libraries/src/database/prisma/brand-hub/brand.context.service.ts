@@ -3,6 +3,12 @@ import { marked, Token } from 'marked';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 import { countWords } from '@gitroom/helpers/utils/count.length';
+import {
+  COLOR_ROLES,
+  elementKey,
+  FONT_ROLES,
+  LOGO_KEYS,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 
 export const EXPORT_CAP = 60000;
 
@@ -12,6 +18,47 @@ const TITLE_MAX = 100;
 // Generated lines
 export const exportBodySize = (markdown: string) =>
   [...markdown.split('\n\n').slice(2).join('\n\n')].length;
+
+// The public URL of a brand file. Never NEXT_PUBLIC_OVERRIDE_BACKEND_URL, so
+// the endpoint and the MCP tool give the same bytes
+export const brandFileUrl = (svgToken: string) =>
+  `${process.env.NEXT_PUBLIC_BACKEND_URL}/public/brand-files/${svgToken}.svg`;
+
+// The `- key: value` lines of the Visual Identity section, filled values only
+const visualIdentityLines = (snapshot: BrandSnapshot) => {
+  const lines: string[] = [];
+  const kit = snapshot.visualIdentity;
+
+  for (const role of COLOR_ROLES) {
+    if (kit?.colors[role]) {
+      lines.push(`- colors.${role}: ${kit.colors[role]}`);
+    }
+  }
+
+  for (const role of FONT_ROLES) {
+    const font = kit?.fonts[role];
+    if (font) {
+      lines.push(`- fonts.${role}: ${font.family} ${font.weight}`);
+    }
+  }
+
+  for (const key of LOGO_KEYS) {
+    const logo = snapshot.logos[key];
+    if (logo) {
+      lines.push(`- logos.${key}: ${brandFileUrl(logo.svgToken)}`);
+    }
+  }
+
+  for (const element of snapshot.elements) {
+    lines.push(
+      `- elements.${elementKey(element.name)}: ${brandFileUrl(
+        element.svgToken
+      )}`
+    );
+  }
+
+  return lines;
+};
 
 const partSize = (markdown: string | null) =>
   markdown === null
@@ -126,6 +173,11 @@ export class BrandContextService {
       blocks.push('## Positioning', demote(snapshot.positioningMd));
     }
 
+    const visualIdentity = visualIdentityLines(snapshot);
+    if (visualIdentity.length) {
+      blocks.push('## Visual Identity', visualIdentity.join('\n'));
+    }
+
     return blocks.join('\n\n') + '\n';
   }
 
@@ -142,6 +194,7 @@ export class BrandContextService {
     );
     const markdown = this.render(snapshot, new Date());
     const chars = exportBodySize(markdown);
+    const visualIdentity = visualIdentityLines(snapshot).length;
 
     return {
       markdown,
@@ -151,6 +204,7 @@ export class BrandContextService {
       included: {
         brandVoice: partSize(snapshot.brandVoiceMd),
         positioning: partSize(snapshot.positioningMd),
+        visualIdentity: visualIdentity ? { lines: visualIdentity } : null,
       },
     };
   }

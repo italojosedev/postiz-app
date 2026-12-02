@@ -19,6 +19,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 import { countWords } from '@gitroom/helpers/utils/count.length';
+import { elementKey } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 import {
   createTwoOrgs,
   TwoOrgs,
@@ -30,6 +31,9 @@ const snapshot = (change: Partial<BrandSnapshot> = {}): BrandSnapshot => ({
   organizationName: 'Postiz',
   brandVoiceMd: null,
   positioningMd: null,
+  visualIdentity: null,
+  logos: {},
+  elements: [],
   ...change,
 });
 
@@ -255,6 +259,126 @@ describe('BrandContextService.render', () => {
   });
 });
 
+describe('BrandContextService.render Visual Identity', () => {
+  const token = (label: string) => label.padEnd(43, 'x');
+  const url = (label: string) =>
+    `https://api.example.com/public/brand-files/${token(label)}.svg`;
+  const file = (id: string, name: string) => ({
+    id,
+    name,
+    svgToken: token(id),
+  });
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_BACKEND_URL', 'https://api.example.com');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const fullKit = (): Partial<BrandSnapshot> => ({
+    visualIdentity: {
+      colors: {
+        primary: '#612BD3',
+        secondary: '#FC69FF',
+        accent: '#D82D7E',
+        background: '#0E0E0E',
+        surface: '#1A1919',
+        text: '#FFFFFF',
+      },
+      fonts: {
+        headings: { family: 'Plus Jakarta Sans', weight: 600 },
+        body: { family: 'Inter', weight: 400 },
+      },
+    },
+    // given out of order: the section has a fixed order
+    logos: {
+      monochrome: file('mono', 'm.svg'),
+      primary: file('primary', 'p.svg'),
+      lightBackground: file('light', 'l.svg'),
+      icon: file('icon', 'i.svg'),
+    },
+    elements: [file('el1', 'Card Stack'), file('el2', 'Sparkle')],
+  });
+
+  it('gives the addendum lines in their order, after the Positioning', () => {
+    expect(render({ positioningMd: 'P', ...fullKit() })).toBe(
+      '# Postiz: brand context\n\nGenerated 2026-11-29T23:58:12Z\n\n## Positioning\n\nP\n\n## Visual Identity\n\n' +
+        [
+          '- colors.primary: #612BD3',
+          '- colors.secondary: #FC69FF',
+          '- colors.accent: #D82D7E',
+          '- colors.background: #0E0E0E',
+          '- colors.surface: #1A1919',
+          '- colors.text: #FFFFFF',
+          '- fonts.headings: Plus Jakarta Sans 600',
+          '- fonts.body: Inter 400',
+          `- logos.primary: ${url('primary')}`,
+          `- logos.icon: ${url('icon')}`,
+          `- logos.lightBackground: ${url('light')}`,
+          `- logos.monochrome: ${url('mono')}`,
+          `- elements.card-stack: ${url('el1')}`,
+          `- elements.sparkle: ${url('el2')}`,
+        ].join('\n') +
+        '\n'
+    );
+  });
+
+  it('lists only the filled values', () => {
+    const markdown = render({
+      visualIdentity: {
+        colors: {
+          primary: null,
+          secondary: null,
+          accent: '#D82D7E',
+          background: null,
+          surface: null,
+          text: null,
+        },
+        fonts: { headings: null, body: { family: 'Inter', weight: 400 } },
+      },
+      logos: { icon: file('icon', 'i.svg') },
+    });
+
+    expect(markdown).toContain(
+      `## Visual Identity\n\n- colors.accent: #D82D7E\n- fonts.body: Inter 400\n- logos.icon: ${url(
+        'icon'
+      )}\n`
+    );
+  });
+
+  it('has no Visual Identity heading for an empty kit', () => {
+    const markdown = render({
+      brandVoiceMd: 'V',
+      visualIdentity: {
+        colors: {
+          primary: null,
+          secondary: null,
+          accent: null,
+          background: null,
+          surface: null,
+          text: null,
+        },
+        fonts: { headings: null, body: null },
+      },
+    });
+
+    expect(markdown).not.toContain('Visual Identity');
+    expect(markdown).toBe(render({ brandVoiceMd: 'V' }));
+  });
+
+  it('turns every run of non a-z0-9 of an element name into one dash', () => {
+    const markdown = render({
+      elements: [file('e', 'Café  & Co. — Logo!')],
+    });
+
+    expect(markdown).toContain(`- elements.caf-co-logo-: ${url('e')}\n`);
+    expect(elementKey('Card Stack')).toBe('card-stack');
+    expect(elementKey('card-stack')).toBe('card-stack');
+  });
+});
+
 describe('size helpers', () => {
   it('counts the body in code points, without the title and Generated lines', () => {
     expect(exportBodySize(render())).toBe(0);
@@ -470,6 +594,7 @@ describe('BrandContextService with the database', () => {
       included: {
         brandVoice: { words: 5, chars: 26 },
         positioning: null,
+        visualIdentity: null,
       },
     });
   });

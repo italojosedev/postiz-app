@@ -123,6 +123,7 @@ model User {
   oauthAuthorizations   OAuthAuthorization[]
   brandVoiceUpdates     BrandDna[]           @relation("brandVoiceUpdatedBy")
   positioningUpdates    BrandDna[]           @relation("positioningUpdatedBy")
+  visualIdentityUpdates BrandDna[]           @relation("visualIdentityUpdatedBy")
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -744,23 +745,28 @@ model AgentSettings {
 }
 
 model BrandDna {
-  id                     String       @id @default(uuid())
-  organizationId         String       @unique
-  brandVoiceMd           String?
-  positioningMd          String?
-  revision               Int          @default(0)
-  brandVoiceUpdatedAt    DateTime?
-  brandVoiceUpdatedById  String?
-  positioningUpdatedAt   DateTime?
-  positioningUpdatedById String?
-  createdAt              DateTime     @default(now())
-  updatedAt              DateTime     @updatedAt
-  organization           Organization @relation(fields: [organizationId], references: [id])
-  brandVoiceUpdatedBy    User?        @relation("brandVoiceUpdatedBy", fields: [brandVoiceUpdatedById], references: [id], onDelete: SetNull)
-  positioningUpdatedBy   User?        @relation("positioningUpdatedBy", fields: [positioningUpdatedById], references: [id], onDelete: SetNull)
+  id                        String       @id @default(uuid())
+  organizationId            String       @unique
+  brandVoiceMd              String?
+  positioningMd             String?
+  revision                  Int          @default(0)
+  brandVoiceUpdatedAt       DateTime?
+  brandVoiceUpdatedById     String?
+  positioningUpdatedAt      DateTime?
+  positioningUpdatedById    String?
+  visualIdentity            Json?
+  visualIdentityUpdatedAt   DateTime?
+  visualIdentityUpdatedById String?
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  organization              Organization @relation(fields: [organizationId], references: [id])
+  brandVoiceUpdatedBy       User?        @relation("brandVoiceUpdatedBy", fields: [brandVoiceUpdatedById], references: [id], onDelete: SetNull)
+  positioningUpdatedBy      User?        @relation("positioningUpdatedBy", fields: [positioningUpdatedById], references: [id], onDelete: SetNull)
+  visualIdentityUpdatedBy   User?        @relation("visualIdentityUpdatedBy", fields: [visualIdentityUpdatedById], references: [id], onDelete: SetNull)
 
   @@index([brandVoiceUpdatedById])
   @@index([positioningUpdatedById])
+  @@index([visualIdentityUpdatedById])
 }
 
 model BrandFile {

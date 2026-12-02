@@ -68,3 +68,21 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-1-accept-and-serve-brand-svgs-safely.md`
   summary: The new `accept.svg.spec.ts` and `brand-files.spec.ts` run only through vitest by hand; no CI step runs them.
   evidence: Same root cause as the 2.1-2.5 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
+  summary: `PUT /brand-hub/visual-identity` parts over 1 MB, or more than 24 parts, get multer's own 413/400 body without the `errors[]` paths, and no test covers these limits.
+  evidence: Seen in the Story 3.2 curl check (2 MB part gives `{"message":"File too large","statusCode":413}`). Parts up to 1 MB get the per-slot acceptSvg message. Mapping MulterError needs an exception filter or a custom interceptor; Story 3.3 can also check the size before sending.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
+  summary: The Context Export "Included" card still shows "Set it up" for Visual Identity when the kit is filled; only the empty check reads `included.visualIdentity`.
+  evidence: The card belongs to Story 3.3's screen work; `included.visualIdentity: { lines }` is already served.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
+  summary: `GET /brand-hub` reads every Logo and Graphic Element `svgContent` (up to 24 x 200 KB) only to report file sizes.
+  evidence: Frozen decision of Story 3.2 because no size column exists; a size column written by `createSvgFile` would remove the read.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
+  summary: `elementKey` follows FR-21 literally, so keys keep edge dashes, accented letters are dropped (`Café` gives `caf-`) and names in non-Latin scripts all become `-` and are refused as duplicates.
+  evidence: FR-21 defines the key as lowercase with every run of non a-z0-9 replaced by `-`. Normalising (NFKD, trimming dashes, a fallback key) changes the export contract and needs a human decision before launch.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
+  summary: A large Visual Identity save runs up to about 44 sequential writes inside one interactive transaction with Prisma's default 5 s timeout (unverified).
+  evidence: A timing run of a 20-element plus 4-logo save against a slow database would settle whether P2028 can occur.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
+  summary: The new `brand.visual.identity.spec.ts` runs only through vitest by hand; no CI step runs it.
+  evidence: Same root cause as the 2.1-3.1 entries.

@@ -3,6 +3,11 @@
 import { useCallback } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import type {
+  ColorRole,
+  FontRole,
+  LogoKey,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 
 export interface BrandDocument {
   markdown: string | null;
@@ -10,9 +15,35 @@ export interface BrandDocument {
   updatedBy: string | null;
 }
 
+export type BrandLogoKey = LogoKey;
+export type BrandColorRole = ColorRole;
+export type BrandFontRole = FontRole;
+
+export interface BrandFont {
+  family: string;
+  weight: number;
+}
+
+export interface BrandKitFile {
+  id: string;
+  name: string;
+  url: string;
+  size: number;
+}
+
+export interface BrandVisualIdentity {
+  colors: Record<BrandColorRole, string | null>;
+  fonts: Record<BrandFontRole, BrandFont | null>;
+  logos: Record<BrandLogoKey, BrandKitFile | null>;
+  elements: BrandKitFile[];
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 export interface BrandDna {
   brandVoice: BrandDocument;
   positioning: BrandDocument;
+  visualIdentity: BrandVisualIdentity;
 }
 
 export interface BrandPermissions {
@@ -33,6 +64,7 @@ export interface BrandExport {
   included: {
     brandVoice: BrandPartSize | null;
     positioning: BrandPartSize | null;
+    visualIdentity: { lines: number } | null;
   };
 }
 
