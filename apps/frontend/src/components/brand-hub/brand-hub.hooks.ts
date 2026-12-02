@@ -20,11 +20,20 @@ export interface BrandPermissions {
   canManageEditors: boolean;
 }
 
+export interface BrandPartSize {
+  words: number;
+  chars: number;
+}
+
 export interface BrandExport {
   markdown: string;
   chars: number;
   cap: number;
   tokensApprox: number;
+  included: {
+    brandVoice: BrandPartSize | null;
+    positioning: BrandPartSize | null;
+  };
 }
 
 export const useBrandDna = () => {

@@ -51,6 +51,19 @@ vi.mock('@gitroom/frontend/components/brand-hub/brand.document.editor', () => ({
   ),
 }));
 
+vi.mock('@gitroom/frontend/components/brand-hub/brand.context.export', () => ({
+  BrandContextExport: ({
+    onOpenTab,
+  }: {
+    onOpenTab: (tab: string) => void;
+  }) => (
+    <div>
+      <div data-testid="context-export">export</div>
+      <button onClick={() => onOpenTab('positioning')}>open positioning</button>
+    </div>
+  ),
+}));
+
 import { BrandHubComponent } from '@gitroom/frontend/components/brand-hub/brand-hub.component';
 
 const tab = (label: string) => screen.getAllByText(label)[0];
@@ -108,6 +121,27 @@ describe('BrandHubComponent', () => {
 
     expect(screen.queryByTestId('editor')).toBeNull();
     expect(screen.getByText('This section is not available yet.')).toBeTruthy();
+  });
+
+  it('renders the export screen for the context-export tab', () => {
+    state.search = 'tab=context-export';
+    renderHub();
+
+    expect(screen.getByTestId('context-export')).toBeTruthy();
+    expect(screen.queryByTestId('editor')).toBeNull();
+    expect(screen.queryByText('This section is not available yet.')).toBeNull();
+  });
+
+  it('opens a tab from the export screen through the hub switch', async () => {
+    state.search = 'tab=context-export';
+    renderHub();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('open positioning'));
+    });
+
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=positioning');
+    expect(screen.getByTestId('editor').textContent).toBe('positioning');
   });
 
   it('keeps the tab when the user stays', async () => {

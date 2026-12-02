@@ -26,6 +26,7 @@ import { RefuseTenantOverrideMiddleware } from '@gitroom/backend/services/auth/r
 import { PublicContextController } from '@gitroom/backend/public-api/routes/v1/public.context.controller';
 import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes/v1/public.integrations.controller';
 import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
+import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import {
   createTwoOrgs,
   TwoOrgs,
@@ -618,6 +619,43 @@ describe('GET /public/v1/context/export', () => {
       expect(res.body as string).toContain(A_POSITIONING);
       expect(res.body as string).not.toContain(B_VOICE);
       expect(res.body as string).not.toContain(B_POSITIONING);
+    });
+  });
+
+  describe('Context Export screen', () => {
+    const withoutGenerated = (markdown: string) =>
+      markdown.replace(/^Generated .*$/m, 'Generated');
+
+    it.each([
+      ['A', () => ({ id: ctx.a.id, key: keyA })],
+      ['B', () => ({ id: ctx.b.id, key: keyB })],
+    ])(
+      'shows %s the markdown the public endpoint returns, except Generated',
+      async (_, org) => {
+        const { id, key } = org();
+        const screenPayload = await new BrandHubController(
+          ctx.service,
+          ctx.context
+        ).getExport({ id } as any);
+        const { res } = await call({ authorization: `Bearer ${key}` });
+
+        expect(res.statusCode).toBe(200);
+        expect(withoutGenerated(screenPayload.markdown)).toBe(
+          withoutGenerated(res.body as string)
+        );
+      }
+    );
+
+    it('never puts B text in the screen payload of A', async () => {
+      const screenPayload = await new BrandHubController(
+        ctx.service,
+        ctx.context
+      ).getExport({ id: ctx.a.id } as any);
+      const body = JSON.stringify(screenPayload);
+
+      expect(body).toContain(A_VOICE);
+      expect(body).not.toContain(B_VOICE);
+      expect(body).not.toContain(B_POSITIONING);
     });
   });
 

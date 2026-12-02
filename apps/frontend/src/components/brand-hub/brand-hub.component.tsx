@@ -14,6 +14,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { SVGLine } from '@gitroom/frontend/components/launches/launches.component';
 import { BrandDocumentEditor } from '@gitroom/frontend/components/brand-hub/brand.document.editor';
+import { BrandContextExport } from '@gitroom/frontend/components/brand-hub/brand.context.export';
 
 type BrandTab =
   | 'visual-identity'
@@ -188,6 +189,8 @@ export const BrandHubComponent: FC = () => {
             section={tab}
             onDirtyChange={setDirty}
           />
+        ) : tab === 'context-export' ? (
+          <BrandContextExport onOpenTab={switchTab} />
         ) : (
           <BrandSectionPlaceholder title={current.label} />
         )}
