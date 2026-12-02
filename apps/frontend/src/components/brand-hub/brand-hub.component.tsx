@@ -16,6 +16,7 @@ import { SVGLine } from '@gitroom/frontend/components/launches/launches.componen
 import { BrandDocumentEditor } from '@gitroom/frontend/components/brand-hub/brand.document.editor';
 import { BrandContextExport } from '@gitroom/frontend/components/brand-hub/brand.context.export';
 import { BrandVisualIdentity } from '@gitroom/frontend/components/brand-hub/brand.visual.identity';
+import { BrandProducts } from '@gitroom/frontend/components/brand-hub/brand.products';
 
 type BrandTab =
   | 'visual-identity'
@@ -23,18 +24,6 @@ type BrandTab =
   | 'positioning'
   | 'products'
   | 'context-export';
-
-const BrandSectionPlaceholder: FC<{ title: string }> = ({ title }) => {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-[16px]">
-      <h3 className="text-[20px]">{title}</h3>
-      <div className="flex flex-col items-center justify-center gap-[12px] text-center p-[48px] border border-newBorder rounded-[8px] text-textItemBlur">
-        {t('brand_section_not_available', 'This section is not available yet.')}
-      </div>
-    </div>
-  );
-};
 
 export const BrandHubComponent: FC = () => {
   const t = useT();
@@ -155,8 +144,6 @@ export const BrandHubComponent: FC = () => {
     [tab, confirmLeave]
   );
 
-  const current = list.find((p) => p.tab === tab)!;
-
   return (
     <>
       <div className="bg-newBgColorInner p-[20px] mobile:p-[12px] flex flex-col transition-all w-[260px] mobile:w-full">
@@ -192,11 +179,11 @@ export const BrandHubComponent: FC = () => {
           />
         ) : tab === 'visual-identity' ? (
           <BrandVisualIdentity key={tab} onDirtyChange={setDirty} />
+        ) : tab === 'products' ? (
+          <BrandProducts key={tab} onDirtyChange={setDirty} />
         ) : tab === 'context-export' ? (
           <BrandContextExport onOpenTab={switchTab} />
-        ) : (
-          <BrandSectionPlaceholder title={current.label} />
-        )}
+        ) : null}
       </div>
     </>
   );

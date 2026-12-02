@@ -128,7 +128,7 @@ describe('BrandContextExport', () => {
     expect(screen.queryByText('Write it')).toBeNull();
     expect(screen.getByText('Set it up')).toBeTruthy();
     expect(screen.queryByText('Not available yet')).toBeNull();
-    expect(screen.queryByText('Add one')).toBeNull();
+    expect(screen.getByText('Manage products')).toBeTruthy();
 
     expect(screen.getByTestId('brand-export-meta').textContent).toBe(
       'brand-context.md · 1,234 characters · about 309 tokens (approximate)'
@@ -204,7 +204,8 @@ describe('BrandContextExport', () => {
     expect(onOpenTab).toHaveBeenLastCalledWith('positioning');
     fireEvent.click(screen.getByText('Set it up'));
     expect(onOpenTab).toHaveBeenLastCalledWith('visual-identity');
-    expect(screen.queryByText('Add one')).toBeNull();
+    fireEvent.click(screen.getByText('Manage products'));
+    expect(onOpenTab).toHaveBeenLastCalledWith('products');
   });
 
   it('is not empty when only Products are active', () => {
@@ -221,7 +222,7 @@ describe('BrandContextExport', () => {
 
     expect(screen.queryByText('Nothing to export yet')).toBeNull();
     expect(screen.getByText('1 product')).toBeTruthy();
-    expect(screen.queryByText('Add one')).toBeNull();
+    expect(screen.queryByText('Manage products')).toBeNull();
     expect(button('Copy Markdown').disabled).toBe(false);
   });
 
@@ -233,7 +234,7 @@ describe('BrandContextExport', () => {
     renderExport();
 
     expect(screen.getByText('3 products')).toBeTruthy();
-    expect(screen.queryByText('Add one')).toBeNull();
+    expect(screen.queryByText('Manage products')).toBeNull();
   });
 
   it('is not empty when only the Visual Identity is filled', () => {

@@ -15,7 +15,8 @@ import {
 export type BrandExportLinkTab =
   | 'visual-identity'
   | 'brand-voice'
-  | 'positioning';
+  | 'positioning'
+  | 'products';
 
 const CheckIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -335,6 +336,14 @@ export const BrandContextExport: FC<{
                   : t('brand_export_products', '{{count}} products', {
                       count: products.count,
                     })
+              }
+              action={
+                products
+                  ? undefined
+                  : {
+                      label: t('brand_export_manage_products', 'Manage products'),
+                      onClick: () => onOpenTab('products'),
+                    }
               }
             />
           </Card>

@@ -125,3 +125,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-attach-product-assets.md`
   summary: The new `brand.product.assets.spec.ts` runs only through vitest by hand; no CI step runs it.
   evidence: Same root cause as the 2.1-4.1 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-manage-the-catalog-on-the-products-screen.md`
+  summary: A saver whose user row has no `name` and no `lastName` is shown as "a former member" on every Brand Hub screen (`displayName` returns null), although the member still exists.
+  evidence: Seen in the 4.3 Chrome check with a nameless dev user. Telling a deleted user from a nameless one (e.g. falling back to the email) is a data-exposure decision on display names.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-manage-the-catalog-on-the-products-screen.md`
+  summary: The Products screen keeps the editor on a Product that another member deletes; the next revalidation falls back to the first Product and drops an unsaved draft without notice.
+  evidence: Review finding rejected as rare (needs a concurrent delete); a notice needs a busy/dirty channel the sibling screens do not have either.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-manage-the-catalog-on-the-products-screen.md`
+  summary: The new `brand.products.spec.tsx` runs only through vitest by hand; no CI step runs it.
+  evidence: Same root cause as the 2.1-4.2 entries.

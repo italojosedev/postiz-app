@@ -64,6 +64,19 @@ vi.mock('@gitroom/frontend/components/brand-hub/brand.visual.identity', () => ({
   ),
 }));
 
+vi.mock('@gitroom/frontend/components/brand-hub/brand.products', () => ({
+  BrandProducts: ({
+    onDirtyChange,
+  }: {
+    onDirtyChange: (dirty: boolean) => void;
+  }) => (
+    <div>
+      <div data-testid="products">products</div>
+      <button onClick={() => onDirtyChange(true)}>make products dirty</button>
+    </div>
+  ),
+}));
+
 vi.mock('@gitroom/frontend/components/brand-hub/brand.context.export', () => ({
   BrandContextExport: ({ onOpenTab }: { onOpenTab: (tab: string) => void }) => (
     <div>
@@ -121,7 +134,7 @@ describe('BrandHubComponent', () => {
     expect(screen.getByTestId('editor').textContent).toBe('positioning');
   });
 
-  it('shows the placeholder for a section that is not built yet', async () => {
+  it('renders the Products screen for its tab', async () => {
     renderHub();
 
     await act(async () => {
@@ -129,7 +142,22 @@ describe('BrandHubComponent', () => {
     });
 
     expect(screen.queryByTestId('editor')).toBeNull();
-    expect(screen.getByText('This section is not available yet.')).toBeTruthy();
+    expect(screen.getByTestId('products')).toBeTruthy();
+    expect(state.replace).toHaveBeenCalledWith('/brand?tab=products');
+  });
+
+  it('asks before leaving Products with unsaved changes', async () => {
+    state.deleteDialog = vi.fn(async () => false);
+    state.search = 'tab=products';
+    renderHub();
+    fireEvent.click(screen.getByText('make products dirty'));
+
+    await act(async () => {
+      fireEvent.click(tab('Positioning'));
+    });
+
+    expect(state.deleteDialog).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('products')).toBeTruthy();
   });
 
   it('renders the Visual Identity screen for its tab', () => {
@@ -138,7 +166,7 @@ describe('BrandHubComponent', () => {
 
     expect(screen.getByTestId('visual-identity')).toBeTruthy();
     expect(screen.queryByTestId('editor')).toBeNull();
-    expect(screen.queryByText('This section is not available yet.')).toBeNull();
+    expect(screen.queryByTestId('products')).toBeNull();
   });
 
   it('asks before leaving a Visual Identity with unsaved changes', async () => {
@@ -161,7 +189,7 @@ describe('BrandHubComponent', () => {
 
     expect(screen.getByTestId('context-export')).toBeTruthy();
     expect(screen.queryByTestId('editor')).toBeNull();
-    expect(screen.queryByText('This section is not available yet.')).toBeNull();
+    expect(screen.queryByTestId('products')).toBeNull();
   });
 
   it('opens a tab from the export screen through the hub switch', async () => {

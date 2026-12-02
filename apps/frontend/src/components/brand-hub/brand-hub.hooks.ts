@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import type { AssetKind } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
 import type {
   ColorRole,
   FontRole,
@@ -44,6 +45,26 @@ export interface BrandDna {
   brandVoice: BrandDocument;
   positioning: BrandDocument;
   visualIdentity: BrandVisualIdentity;
+}
+
+export interface BrandProductAsset {
+  id: string;
+  kind: AssetKind;
+  name: string;
+  contentType: string;
+  url: string;
+}
+
+export interface BrandProduct {
+  id: string;
+  name: string;
+  description: string;
+  valueProposition: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string | null;
+  assets: BrandProductAsset[];
 }
 
 export interface BrandPermissions {
@@ -91,4 +112,12 @@ export const useBrandExport = () => {
     return (await fetch('/brand-hub/export')).json();
   }, []);
   return useSWR<BrandExport>('brand-hub-export', load);
+};
+
+export const useBrandProducts = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return (await fetch('/brand-hub/products')).json();
+  }, []);
+  return useSWR<BrandProduct[]>('brand-hub-products', load);
 };
