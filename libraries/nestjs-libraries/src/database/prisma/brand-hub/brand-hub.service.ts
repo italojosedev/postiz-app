@@ -12,6 +12,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import {
   BrandSnapshot,
+  BrandSnapshotProduct,
   BrandVisualIdentity,
   LOGO_SLOTS,
   toVisualIdentity,
@@ -26,6 +27,11 @@ import {
   MAX_ELEMENTS,
   VisualIdentityDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
+import {
+  CreateProductDto,
+  MAX_PRODUCTS,
+  ProductDto,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
 import { acceptSvg } from '@gitroom/helpers/utils/accept.svg';
 
 type Saver = { name: string | null; lastName: string | null } | null;
@@ -81,6 +87,22 @@ const RASTERS: { label: string; test: (bytes: Buffer) => boolean }[] = [
     test: (bytes) => bytes.toString('latin1', 0, 4) === 'GIF8',
   },
 ];
+
+type ProductRow = {
+  id: string;
+  name: string;
+  description: string;
+  valuePropositionMd: string;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  updatedBy: Saver;
+};
+
+// The export order of Products: createdAt, then id
+const byCreatedAt = (a: BrandSnapshotProduct, b: BrandSnapshotProduct) =>
+  a.createdAt.getTime() - b.createdAt.getTime() ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // class-validator errors with their full property path, like colors.primary
 const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
@@ -641,6 +663,265 @@ export class BrandHubService {
     );
 
     return this.getBrandDna(organizationId);
+  }
+
+  private toProduct(row: ProductRow) {
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      valueProposition: row.valuePropositionMd,
+      active: row.active,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      updatedBy: this.displayName(row.updatedBy),
+    };
+  }
+
+  // The snapshot with the Active Products replaced, in the export order
+  private withProducts(
+    snapshot: BrandSnapshot,
+    products: BrandSnapshotProduct[]
+  ): BrandSnapshot {
+    return { ...snapshot, products: [...products].sort(byCreatedAt) };
+  }
+
+  private productFields(body: ProductDto) {
+    return {
+      name: body.name,
+      description: body.description ?? '',
+      valuePropositionMd: body.valueProposition,
+    };
+  }
+
+  // No DB unique backs the name, so every Product write must go through
+  // withOrgWriteLock for this check to hold. Compared in code, not with a
+  // Prisma insensitive filter, which runs as ILIKE where _ and % match anything
+  private async assertUniqueName(
+    organizationId: string,
+    name: string,
+    exceptId: string | undefined,
+    tx: Prisma.TransactionClient
+  ) {
+    const names = await this._brandHubRepository.getProductNames(
+      organizationId,
+      exceptId,
+      tx
+    );
+    const key = name.toLowerCase();
+    if (names.some((product) => product.name.toLowerCase() === key)) {
+      this.refuse([
+        { path: 'name', message: 'A product with this name already exists.' },
+      ]);
+    }
+  }
+
+  private async loadProduct(
+    organizationId: string,
+    id: string,
+    tx: Prisma.TransactionClient
+  ) {
+    const product = await this._brandHubRepository.findProduct(
+      organizationId,
+      id,
+      tx
+    );
+    if (!product) {
+      throw new HttpException('Product not found', 404);
+    }
+
+    return product;
+  }
+
+  private async getProduct(organizationId: string, id: string) {
+    const product = await this._brandHubRepository.getProduct(
+      organizationId,
+      id
+    );
+    if (!product) {
+      throw new HttpException('Product not found', 404);
+    }
+
+    return this.toProduct(product);
+  }
+
+  async getProducts(organizationId: string) {
+    const products = await this._brandHubRepository.getProducts(organizationId);
+    return products.map((product) => this.toProduct(product));
+  }
+
+  async createProduct(
+    organizationId: string,
+    userId: string,
+    body: CreateProductDto
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    const fields = this.productFields(body);
+    const active = body.active ?? true;
+
+    const { id } = await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+
+        if (
+          (await this._brandHubRepository.countProducts(organizationId, tx)) >=
+          MAX_PRODUCTS
+        ) {
+          throw new HttpException(
+            `You can have at most ${MAX_PRODUCTS} products.`,
+            400
+          );
+        }
+
+        await this.assertUniqueName(organizationId, fields.name, undefined, tx);
+
+        if (active) {
+          this.assertWithinCap(
+            snapshot,
+            this.withProducts(snapshot, [
+              ...snapshot.products,
+              { id: '', ...fields, createdAt: new Date() },
+            ])
+          );
+        }
+
+        return this._brandHubRepository.createProduct(
+          organizationId,
+          userId,
+          { ...fields, active },
+          tx
+        );
+      }
+    );
+
+    return this.getProduct(organizationId, id);
+  }
+
+  // Changes the name, description and Value Proposition, never active
+  async updateProduct(
+    organizationId: string,
+    userId: string,
+    id: string,
+    body: ProductDto
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    const fields = this.productFields(body);
+
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        const product = await this.loadProduct(organizationId, id, tx);
+        await this.assertUniqueName(organizationId, fields.name, id, tx);
+
+        if (product.active) {
+          this.assertWithinCap(
+            snapshot,
+            this.withProducts(snapshot, [
+              ...snapshot.products.filter((item) => item.id !== id),
+              { id, ...fields, createdAt: product.createdAt },
+            ])
+          );
+        }
+
+        return this._brandHubRepository.updateProduct(
+          organizationId,
+          userId,
+          id,
+          fields,
+          tx
+        );
+      }
+    );
+
+    return this.getProduct(organizationId, id);
+  }
+
+  async setProductActive(
+    organizationId: string,
+    userId: string,
+    id: string,
+    active: boolean
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        const product = await this.loadProduct(organizationId, id, tx);
+        const others = snapshot.products.filter((item) => item.id !== id);
+
+        this.assertWithinCap(
+          snapshot,
+          this.withProducts(
+            snapshot,
+            active
+              ? [
+                  ...others,
+                  {
+                    id,
+                    name: product.name,
+                    description: product.description,
+                    valuePropositionMd: product.valuePropositionMd,
+                    createdAt: product.createdAt,
+                  },
+                ]
+              : others
+          )
+        );
+
+        return this._brandHubRepository.setProductActive(
+          organizationId,
+          userId,
+          id,
+          active,
+          tx
+        );
+      }
+    );
+
+    return this.getProduct(organizationId, id);
+  }
+
+  // Soft delete: the Product leaves every list and the export at once
+  async deleteProduct(organizationId: string, userId: string, id: string) {
+    await this.assertCanEdit(organizationId, userId);
+
+    return this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        await this.loadProduct(organizationId, id, tx);
+        this.assertWithinCap(
+          snapshot,
+          this.withProducts(
+            snapshot,
+            snapshot.products.filter((item) => item.id !== id)
+          )
+        );
+
+        return this._brandHubRepository.softDeleteProduct(
+          organizationId,
+          userId,
+          id,
+          tx
+        );
+      }
+    );
   }
 
   // The stored SVG of the public file route, or null when there is nothing to

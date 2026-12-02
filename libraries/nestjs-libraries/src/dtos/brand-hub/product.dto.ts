@@ -1,0 +1,94 @@
+import {
+  IsBoolean,
+  IsDefined,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Validate,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
+} from 'class-validator';
+import { Transform } from 'class-transformer';
+import { marked, Token } from 'marked';
+
+export const MAX_PRODUCTS = 50;
+
+const SINGLE_LINE = /^[^\r\n\u2028\u2029]*$/;
+
+const HAS_CONTENT = /[\p{L}\p{N}]/u;
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+// A Value Proposition names a pain when it holds more than headings: a list
+// item or any other block with a letter or a digit. The DTO check, exported so
+// the Products screen resolver can reuse it
+export const hasPain = (markdown: string) =>
+  marked.lexer(markdown || '').some((token: Token) => {
+    if (
+      token.type === 'heading' ||
+      token.type === 'space' ||
+      token.type === 'hr'
+    ) {
+      return false;
+    }
+
+    if (token.type === 'list') {
+      return token.items.some((item: { text: string }) =>
+        HAS_CONTENT.test(item.text)
+      );
+    }
+
+    return HAS_CONTENT.test(
+      'text' in token && typeof token.text === 'string' ? token.text : token.raw
+    );
+  });
+
+@ValidatorConstraint({ name: 'hasPain', async: false })
+export class HasPain implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    return typeof value === 'string' && hasPain(value);
+  }
+
+  defaultMessage() {
+    return 'Write at least one pain this product solves.';
+  }
+}
+
+export class ProductDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Name is required.' })
+  @MaxLength(100, { message: 'Use at most 100 characters.' })
+  @Matches(SINGLE_LINE, { message: 'Use one line for the name.' })
+  name: string;
+
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Use at most 500 characters.' })
+  @Matches(SINGLE_LINE, {
+    message: 'Write the description as one paragraph, with no line breaks.',
+  })
+  description?: string;
+
+  // stored as sent, never trimmed
+  @IsString()
+  @MaxLength(4000, { message: 'Use at most 4,000 characters.' })
+  @Validate(HasPain)
+  valueProposition: string;
+}
+
+export class CreateProductDto extends ProductDto {
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class ProductActiveDto {
+  @IsDefined()
+  @IsBoolean()
+  active: boolean;
+}

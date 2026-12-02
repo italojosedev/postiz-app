@@ -32,6 +32,7 @@ export const buildBrandHub = (prisma: PrismaService) => {
     new PrismaRepository<'brandDna'>(prisma),
     new PrismaRepository<'brandFile'>(prisma),
     new PrismaRepository<'organization'>(prisma),
+    new PrismaRepository<'product'>(prisma),
     new PrismaRepository<'userOrganization'>(prisma),
     new PrismaTransaction(prisma)
   );
@@ -109,6 +110,9 @@ export const createTwoOrgs = async (): Promise<TwoOrgs> => {
   const userIds: string[] = [];
 
   const cleanup = async () => {
+    await prisma.product.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
     await prisma.brandFile.deleteMany({
       where: { organizationId: { in: orgIds } },
     });

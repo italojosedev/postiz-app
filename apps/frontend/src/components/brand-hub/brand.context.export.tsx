@@ -87,8 +87,7 @@ const IncludedRow: FC<{
   label: string;
   value?: string;
   action?: { label: string; onClick: () => void };
-  muted?: string;
-}> = ({ label, value, action, muted }) => (
+}> = ({ label, value, action }) => (
   <div className="flex items-center gap-[12px] px-[16px] py-[12px] border-b border-newBorder last:border-b-0">
     <div className={clsx(value ? 'text-green-500' : 'text-textItemBlur')}>
       {value ? <CheckIcon /> : <EmptyCircleIcon />}
@@ -106,7 +105,6 @@ const IncludedRow: FC<{
         {action.label}
       </button>
     )}
-    {!!muted && <div className="text-[12px] text-textItemBlur">{muted}</div>}
   </div>
 );
 
@@ -126,7 +124,8 @@ export const BrandContextExport: FC<{
   const brandVoice = exportData?.included?.brandVoice ?? null;
   const positioning = exportData?.included?.positioning ?? null;
   const visualIdentity = exportData?.included?.visualIdentity ?? null;
-  const empty = !brandVoice && !positioning && !visualIdentity;
+  const products = exportData?.included?.products ?? null;
+  const empty = !brandVoice && !positioning && !visualIdentity && !products;
 
   const copyText = useCallback(
     (text: string, message: string) => () => {
@@ -328,7 +327,15 @@ export const BrandContextExport: FC<{
             />
             <IncludedRow
               label={t('brand_products', 'Products')}
-              muted={t('brand_export_not_available', 'Not available yet')}
+              value={
+                !products
+                  ? undefined
+                  : products.count === 1
+                  ? t('brand_export_product_one', '1 product')
+                  : t('brand_export_products', '{{count}} products', {
+                      count: products.count,
+                    })
+              }
             />
           </Card>
         </div>

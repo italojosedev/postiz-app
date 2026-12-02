@@ -1,7 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Param,
+  Patch,
+  Post,
   Put,
   UploadedFiles,
   UseInterceptors,
@@ -19,6 +23,11 @@ import {
   LOGO_KEYS,
   MAX_ELEMENTS,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
+import {
+  CreateProductDto,
+  ProductActiveDto,
+  ProductDto,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
 import { RequireLoadedOrg } from '@gitroom/backend/services/auth/loaded.org.guard';
 
 @ApiTags('Brand Hub')
@@ -99,5 +108,57 @@ export class BrandHubController {
       kit,
       files || []
     );
+  }
+
+  @Get('/products')
+  async getProducts(@GetOrgFromRequest() org: Organization) {
+    return this._brandHubService.getProducts(org.id);
+  }
+
+  @Post('/products')
+  @RequireLoadedOrg()
+  async createProduct(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: CreateProductDto
+  ) {
+    return this._brandHubService.createProduct(org.id, user.id, body);
+  }
+
+  @Put('/products/:id')
+  @RequireLoadedOrg()
+  async updateProduct(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: ProductDto
+  ) {
+    return this._brandHubService.updateProduct(org.id, user.id, id, body);
+  }
+
+  @Patch('/products/:id/active')
+  @RequireLoadedOrg()
+  async setProductActive(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: ProductActiveDto
+  ) {
+    return this._brandHubService.setProductActive(
+      org.id,
+      user.id,
+      id,
+      body.active
+    );
+  }
+
+  @Delete('/products/:id')
+  @RequireLoadedOrg()
+  async deleteProduct(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    return this._brandHubService.deleteProduct(org.id, user.id, id);
   }
 }

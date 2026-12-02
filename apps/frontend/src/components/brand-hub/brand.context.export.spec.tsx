@@ -52,6 +52,7 @@ const filled = () => ({
     brandVoice: { words: 2, chars: 16 },
     positioning: { words: 4, chars: 26 },
     visualIdentity: null as { lines: number } | null,
+    products: null as { count: number } | null,
   },
 });
 
@@ -64,6 +65,7 @@ const empty = () => ({
     brandVoice: null as { words: number; chars: number } | null,
     positioning: null as { words: number; chars: number } | null,
     visualIdentity: null as { lines: number } | null,
+    products: null as { count: number } | null,
   },
 });
 
@@ -125,7 +127,8 @@ describe('BrandContextExport', () => {
     expect(screen.getByText('4 words')).toBeTruthy();
     expect(screen.queryByText('Write it')).toBeNull();
     expect(screen.getByText('Set it up')).toBeTruthy();
-    expect(screen.getByText('Not available yet')).toBeTruthy();
+    expect(screen.queryByText('Not available yet')).toBeNull();
+    expect(screen.queryByText('Add one')).toBeNull();
 
     expect(screen.getByTestId('brand-export-meta').textContent).toBe(
       'brand-context.md · 1,234 characters · about 309 tokens (approximate)'
@@ -201,6 +204,36 @@ describe('BrandContextExport', () => {
     expect(onOpenTab).toHaveBeenLastCalledWith('positioning');
     fireEvent.click(screen.getByText('Set it up'));
     expect(onOpenTab).toHaveBeenLastCalledWith('visual-identity');
+    expect(screen.queryByText('Add one')).toBeNull();
+  });
+
+  it('is not empty when only Products are active', () => {
+    const markdown =
+      '# Acme: brand context\n\nGenerated 2026-12-02T10:00:00Z\n\n## Products\n\n### Postiz Cloud\n\n- Posting by hand.\n';
+    state.exportData = {
+      ...empty(),
+      markdown,
+      chars: 50,
+      tokensApprox: 13,
+      included: { ...empty().included, products: { count: 1 } },
+    };
+    renderExport();
+
+    expect(screen.queryByText('Nothing to export yet')).toBeNull();
+    expect(screen.getByText('1 product')).toBeTruthy();
+    expect(screen.queryByText('Add one')).toBeNull();
+    expect(button('Copy Markdown').disabled).toBe(false);
+  });
+
+  it('shows the count of Active Products', () => {
+    state.exportData = {
+      ...filled(),
+      included: { ...filled().included, products: { count: 3 } },
+    };
+    renderExport();
+
+    expect(screen.getByText('3 products')).toBeTruthy();
+    expect(screen.queryByText('Add one')).toBeNull();
   });
 
   it('is not empty when only the Visual Identity is filled', () => {

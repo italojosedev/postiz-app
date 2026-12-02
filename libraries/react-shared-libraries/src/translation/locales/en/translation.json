@@ -1050,7 +1050,6 @@
   "brand_export_included_empty": "Nothing yet. Fill in a section to add it to the file.",
   "brand_export_write_it": "Write it",
   "brand_export_set_it_up": "Set it up",
-  "brand_export_not_available": "Not available yet",
   "brand_export_meta": "brand-context.md · {{chars}} characters · about {{tokens}} tokens (approximate)",
   "brand_export_meta_empty": "brand-context.md · empty",
   "brand_export_copy_markdown": "Copy Markdown",
@@ -1131,5 +1130,7 @@
   "brand_weight_extra_bold": "Extra Bold",
   "brand_weight_black": "Black",
   "brand_export_value_one": "1 value",
-  "brand_kit_too_big": "This SVG is over 200 KB. Upload a smaller file."
+  "brand_kit_too_big": "This SVG is over 200 KB. Upload a smaller file.",
+  "brand_export_product_one": "1 product",
+  "brand_export_products": "{{count}} products"
 }

@@ -132,6 +132,7 @@ describe('BrandHubService', () => {
         new PrismaRepository<'brandDna'>(ctx.prisma),
         new PrismaRepository<'brandFile'>(ctx.prisma),
         new PrismaRepository<'organization'>(ctx.prisma),
+        new PrismaRepository<'product'>(ctx.prisma),
         new PrismaRepository<'userOrganization'>(ctx.prisma),
         transaction
       );

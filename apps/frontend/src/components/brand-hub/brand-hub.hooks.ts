@@ -65,6 +65,7 @@ export interface BrandExport {
     brandVoice: BrandPartSize | null;
     positioning: BrandPartSize | null;
     visualIdentity: { lines: number } | null;
+    products: { count: number } | null;
   };
 }
 

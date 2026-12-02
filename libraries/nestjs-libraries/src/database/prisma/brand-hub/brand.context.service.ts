@@ -122,10 +122,10 @@ const closeOpenBlock = (token?: Token) => {
   return '';
 };
 
-// User headings go two levels down (### at most ######), so no user text can
-// yield a # or ## line next to the fixed headings. Everything else is copied
-// from the lexer raw, as typed
-const demote = (markdown: string) => {
+// User headings go levels down (at most ######), so no user text can yield a
+// heading as high as the fixed ones around it. Everything else is copied from
+// the lexer raw, as typed
+const demote = (markdown: string, levels: number) => {
   const tokens = marked.lexer(markdown.replace(/\r\n?/g, '\n'));
   const body = tokens
     .map((token) => {
@@ -135,7 +135,7 @@ const demote = (markdown: string) => {
 
       const text = token.text.replace(/\n/g, ' ');
       return (
-        '#'.repeat(Math.min(token.depth + 2, 6)) +
+        '#'.repeat(Math.min(token.depth + levels, 6)) +
         (text ? ' ' + text : '') +
         (token.raw.match(/\n*$/)?.[0] || '')
       );
@@ -149,6 +149,20 @@ const demote = (markdown: string) => {
     closeOpenBlock(tokens.filter((token) => token.type !== 'space').pop())
   );
 };
+
+// The ### block of each Active Product: its name on one line, the description
+// that cannot start a heading, and the Value Proposition under it
+const productBlocks = (snapshot: BrandSnapshot) =>
+  snapshot.products.flatMap((product) => [
+    // a trailing run of # would be read as the closing sequence and dropped
+    `### ${product.name
+      .replace(/\r\n|[\r\n\u2028\u2029]/g, ' ')
+      .replace(/(^|[ \t])(#+)[ \t]*$/, '$1\\$2')}`,
+    ...(product.description
+      ? [demote(product.description.replace(/^([ \t]*)#/, '$1\\#'), 3)]
+      : []),
+    demote(product.valuePropositionMd, 3),
+  ]);
 
 @Injectable()
 export class BrandContextService {
@@ -166,16 +180,20 @@ export class BrandContextService {
     ];
 
     if (snapshot.brandVoiceMd !== null) {
-      blocks.push('## Brand Voice', demote(snapshot.brandVoiceMd));
+      blocks.push('## Brand Voice', demote(snapshot.brandVoiceMd, 2));
     }
 
     if (snapshot.positioningMd !== null) {
-      blocks.push('## Positioning', demote(snapshot.positioningMd));
+      blocks.push('## Positioning', demote(snapshot.positioningMd, 2));
     }
 
     const visualIdentity = visualIdentityLines(snapshot);
     if (visualIdentity.length) {
       blocks.push('## Visual Identity', visualIdentity.join('\n'));
+    }
+
+    if (snapshot.products.length) {
+      blocks.push('## Products', ...productBlocks(snapshot));
     }
 
     return blocks.join('\n\n') + '\n';
@@ -205,6 +223,9 @@ export class BrandContextService {
         brandVoice: partSize(snapshot.brandVoiceMd),
         positioning: partSize(snapshot.positioningMd),
         visualIdentity: visualIdentity ? { lines: visualIdentity } : null,
+        products: snapshot.products.length
+          ? { count: snapshot.products.length }
+          : null,
       },
     };
   }

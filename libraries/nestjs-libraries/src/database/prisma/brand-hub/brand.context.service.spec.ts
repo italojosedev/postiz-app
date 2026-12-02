@@ -34,6 +34,7 @@ const snapshot = (change: Partial<BrandSnapshot> = {}): BrandSnapshot => ({
   visualIdentity: null,
   logos: {},
   elements: [],
+  products: [],
   ...change,
 });
 
@@ -595,6 +596,7 @@ describe('BrandContextService with the database', () => {
         brandVoice: { words: 5, chars: 26 },
         positioning: null,
         visualIdentity: null,
+        products: null,
       },
     });
   });

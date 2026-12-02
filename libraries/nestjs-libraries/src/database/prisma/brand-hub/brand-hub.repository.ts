@@ -17,6 +17,26 @@ import {
 
 const saverSelect = { select: { name: true, lastName: true } };
 
+const productOrder = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+
+// What GET /brand-hub/products shows of a Product
+const productSelect = {
+  id: true,
+  name: true,
+  description: true,
+  valuePropositionMd: true,
+  active: true,
+  createdAt: true,
+  updatedAt: true,
+  updatedBy: saverSelect,
+};
+
+export interface ProductFields {
+  name: string;
+  description: string;
+  valuePropositionMd: string;
+}
+
 const VISUAL_IDENTITY_SLOTS = [
   ...Object.values(LOGO_SLOTS),
   BrandFileSlot.ELEMENT,
@@ -46,6 +66,7 @@ export class BrandHubRepository {
     private _brandDna: PrismaRepository<'brandDna'>,
     private _brandFile: PrismaRepository<'brandFile'>,
     private _organization: PrismaRepository<'organization'>,
+    private _product: PrismaRepository<'product'>,
     private _userOrganization: PrismaRepository<'userOrganization'>,
     private _transaction: PrismaTransaction
   ) {}
@@ -122,6 +143,18 @@ export class BrandHubRepository {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
+    const products = await (tx || this._product.model).product.findMany({
+      where: { organizationId, active: true, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        valuePropositionMd: true,
+        createdAt: true,
+      },
+      orderBy: productOrder,
+    });
+
     const kit = toKitFiles(
       files.map((file) => ({ ...file, svgToken: file.svgToken as string }))
     );
@@ -142,6 +175,7 @@ export class BrandHubRepository {
         name,
         svgToken,
       })),
+      products,
     };
   }
 
@@ -301,6 +335,120 @@ export class BrandHubRepository {
         ...(file.createdAt ? { createdAt: file.createdAt } : {}),
       },
       select: { id: true, svgToken: true },
+    });
+  }
+
+  // Non-deleted Products, Active or not, in the export order
+  getProducts(organizationId: string) {
+    return this._product.model.product.findMany({
+      where: { organizationId, deletedAt: null },
+      select: productSelect,
+      orderBy: productOrder,
+    });
+  }
+
+  getProduct(organizationId: string, id: string) {
+    return this._product.model.product.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      select: productSelect,
+    });
+  }
+
+  // A Product as the write lock sees it, to apply a change to the snapshot
+  findProduct(
+    organizationId: string,
+    id: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        valuePropositionMd: true,
+        active: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  countProducts(organizationId: string, tx: Prisma.TransactionClient) {
+    return tx.product.count({ where: { organizationId, deletedAt: null } });
+  }
+
+  // The names of the non-deleted Products, for the duplicate name check
+  getProductNames(
+    organizationId: string,
+    exceptId: string | undefined,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.findMany({
+      where: {
+        organizationId,
+        deletedAt: null,
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      select: { id: true, name: true },
+    });
+  }
+
+  createProduct(
+    organizationId: string,
+    userId: string,
+    product: ProductFields & { active: boolean },
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.create({
+      data: { organizationId, ...product, updatedById: userId },
+      select: { id: true },
+    });
+  }
+
+  // Never changes active: only setProductActive does
+  updateProduct(
+    organizationId: string,
+    userId: string,
+    id: string,
+    product: ProductFields,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.update({
+      where: { id_organizationId: { id, organizationId }, deletedAt: null },
+      data: {
+        name: product.name,
+        description: product.description,
+        valuePropositionMd: product.valuePropositionMd,
+        updatedById: userId,
+      },
+      select: { id: true },
+    });
+  }
+
+  setProductActive(
+    organizationId: string,
+    userId: string,
+    id: string,
+    active: boolean,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.update({
+      where: { id_organizationId: { id, organizationId }, deletedAt: null },
+      data: { active, updatedById: userId },
+      select: { id: true },
+    });
+  }
+
+  softDeleteProduct(
+    organizationId: string,
+    userId: string,
+    id: string,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.product.update({
+      where: { id_organizationId: { id, organizationId }, deletedAt: null },
+      data: { deletedAt: new Date(), updatedById: userId },
+      select: { id: true },
     });
   }
 

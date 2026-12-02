@@ -24,6 +24,15 @@ export interface BrandSnapshotFile {
   svgToken: string;
 }
 
+// An Active, non-deleted Product
+export interface BrandSnapshotProduct {
+  id: string;
+  name: string;
+  description: string;
+  valuePropositionMd: string;
+  createdAt: Date;
+}
+
 // The only in-memory shape of an organization's brand, built only by
 // BrandHubRepository.loadSnapshot
 export interface BrandSnapshot {
@@ -34,6 +43,8 @@ export interface BrandSnapshot {
   logos: Partial<Record<LogoKey, BrandSnapshotFile>>;
   // ordered createdAt, id
   elements: BrandSnapshotFile[];
+  // Active, non-deleted, ordered createdAt, id
+  products: BrandSnapshotProduct[];
 }
 
 // The BrandFile slot of each Logo Slot

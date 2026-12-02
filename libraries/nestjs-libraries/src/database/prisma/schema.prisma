@@ -48,6 +48,7 @@ model Organization {
   agentSettings       AgentSettings?
   brandDna            BrandDna?
   brandFiles          BrandFile[]
+  products            Product[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -124,6 +125,7 @@ model User {
   brandVoiceUpdates     BrandDna[]           @relation("brandVoiceUpdatedBy")
   positioningUpdates    BrandDna[]           @relation("positioningUpdatedBy")
   visualIdentityUpdates BrandDna[]           @relation("visualIdentityUpdatedBy")
+  productUpdates        Product[]            @relation("productUpdatedBy")
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -783,6 +785,26 @@ model BrandFile {
   organization   Organization  @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId])
+}
+
+model Product {
+  id                 String       @id @default(uuid())
+  organizationId     String
+  name               String
+  description        String       @default("")
+  valuePropositionMd String
+  active             Boolean      @default(true)
+  updatedById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  deletedAt          DateTime?
+  organization       Organization @relation(fields: [organizationId], references: [id])
+  updatedBy          User?        @relation("productUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([deletedAt])
+  @@index([updatedById])
 }
 
 model Errors {

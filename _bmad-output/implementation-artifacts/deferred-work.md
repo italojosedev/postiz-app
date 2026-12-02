@@ -98,3 +98,18 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-3-fill-in-the-visual-identity-screen.md`
   summary: The new `brand.visual.identity.spec.tsx` runs only through vitest by hand; no CI step runs it.
   evidence: Same root cause as the 2.1-3.2 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
+  summary: A Product description that starts with another block marker (`- `, `1. `, `> `, `---`, `<div`) exports as that block instead of a paragraph, and an indented Value Proposition after a list description nests inside it.
+  evidence: FR-21 only requires escaping a leading `#`, which is done; no user text can create a `#`/`##` line and open blocks are closed. Escaping every block start changes the export format and needs a decision.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
+  summary: `hasPain` counts letters in an HTML comment, a link reference definition or a blockquote holding only a heading, so such a Value Proposition passes "at least one pain".
+  evidence: Frozen decision of Story 4.1 (letters or digits in any non-heading block). Story 4.3 reuses `hasPain` in the resolver, so tightening it there keeps one rule.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
+  summary: The duplicate-name check compares `toLowerCase()`, which does not fold `ß`/`SS` or Turkish dotted I, so "STRASSE" and "straße" can both exist.
+  evidence: PRD asks for a case-insensitive comparison without defining folding; full Unicode case folding is a product decision.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
+  summary: The 300 ms p95 Export Endpoint target with 50 Active Products and full documents was not measured.
+  evidence: The epic asks for it in the PR; Story 4.2 adds assets, so measuring after 4.2 covers the full shape.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-manage-products-through-the-api.md`
+  summary: The new `brand.products.spec.ts` runs only through vitest by hand; no CI step runs it.
+  evidence: Same root cause as the 2.1-3.3 entries.

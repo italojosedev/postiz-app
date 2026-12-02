@@ -29,7 +29,7 @@ export class PublicContextController {
   @ApiOperation({
     summary: 'Export the brand context',
     description:
-      'Returns the brand context of the Organization that owns the API key or OAuth token (Brand Voice, Positioning and, later, products) as one Markdown file. Apps you authorize with OAuth can read it. Pass download=1 to receive it as brand-context.md.',
+      'Returns the brand context of the Organization that owns the API key or OAuth token (Brand Voice, Positioning, Visual Identity and Active Products) as one Markdown file. Apps you authorize with OAuth can read it. Pass download=1 to receive it as brand-context.md.',
   })
   async exportContext(
     @GetOrgFromRequest() org: Organization,
