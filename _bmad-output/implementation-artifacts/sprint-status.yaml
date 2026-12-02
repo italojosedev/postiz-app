@@ -70,7 +70,6 @@ development_status:
 
   epic-6: in-progress
   6-1-approve-destructive-agent-actions-in-the-chat: review
-  # BLOCKER before 6.2: Agent brand-block token budget undecided (PRD open question 2, owner architecture)
-  6-2-the-agent-writes-in-the-organization-s-voice: backlog
+  6-2-the-agent-writes-in-the-organization-s-voice: review
   6-3-fetch-the-brand-context-through-mcp: backlog
   epic-6-retrospective: optional

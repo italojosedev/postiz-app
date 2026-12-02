@@ -48,6 +48,7 @@ const instancesFor = (posts = postsService()) =>
 const loaderFor = (instances: Map<any, AgentToolInterface>) =>
   new LoadToolsService(
     { get: (p: any) => instances.get(p) } as unknown as ModuleRef,
+    {} as any,
     {} as any
   );
 

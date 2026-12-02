@@ -41,17 +41,41 @@ import { ExistingDataContextProvider } from '@gitroom/frontend/components/launch
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { AgentApproval } from '@gitroom/frontend/components/agents/agent.approval';
+import {
+  getLoadedOrg,
+  isLoadedOrgMismatchError,
+} from '@gitroom/helpers/utils/custom.fetch.func';
+import { useLoadedOrgChanged } from '@gitroom/frontend/components/layout/layout.context';
 
 export const AgentChat: FC = () => {
   const { backendUrl } = useVariables();
   const params = useParams<{ id: string }>();
   const { properties } = useContext(PropertiesContext);
   const t = useT();
+  const loadedOrgChanged = useLoadedOrgChanged();
+  const loadedOrg = getLoadedOrg();
+  // the Organization the page loaded with, never the one of the session
+  const headers = useMemo(
+    () =>
+      loadedOrg ? { 'x-loaded-org': loadedOrg } : ({} as Record<string, string>),
+    [loadedOrg]
+  );
+
+  // the backend refuses a tab that still shows another Organization
+  const onError = useCallback(
+    (event: { error?: unknown }) => {
+      if (isLoadedOrgMismatchError(event.error)) {
+        loadedOrgChanged();
+      }
+    },
+    [loadedOrgChanged]
+  );
 
   return (
     <CopilotKit
       {...(params.id === 'new' ? {} : { threadId: params.id })}
       credentials="include"
+      headers={headers}
       runtimeUrl={backendUrl + '/copilot/agent'}
       useSingleEndpoint={true}
       showDevConsole={false}
@@ -90,6 +114,7 @@ You can also use me as an MCP Server, check Settings >> Agents / Dev
             }}
             UserMessage={Message}
             Input={NewInput}
+            onError={onError}
           />
         </div>
       </div>

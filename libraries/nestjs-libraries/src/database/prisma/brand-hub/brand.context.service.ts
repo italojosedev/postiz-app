@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { marked, Token } from 'marked';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
@@ -14,10 +15,19 @@ export const EXPORT_CAP = 60000;
 
 const TITLE_MAX = 100;
 
-// The size of a context export: code points of the file without the title and
-// Generated lines
+// What the Agent's system prompt gets of the export (about 8,000 tokens)
+export const AGENT_BRAND_BUDGET = 32000;
+
+export const AGENT_BRAND_TRUNCATION_MARKER =
+  "[Brand context truncated: the sections after this point are over the Agent's size budget and were left out.]";
+
+// A context export without its title and Generated lines
+export const exportBody = (markdown: string) =>
+  markdown.split('\n\n').slice(2).join('\n\n');
+
+// The size of a context export: code points of its body
 export const exportBodySize = (markdown: string) =>
-  [...markdown.split('\n\n').slice(2).join('\n\n')].length;
+  [...exportBody(markdown)].length;
 
 // The public URL of a brand file. Never NEXT_PUBLIC_OVERRIDE_BACKEND_URL, so
 // the endpoint and the MCP tool give the same bytes
@@ -181,8 +191,54 @@ const productBlocks = (snapshot: BrandSnapshot) =>
       : []),
   ]);
 
+// An export over the budget keeps the title, the Generated line and the whole
+// ## sections that fit with the marker after them. Only the fixed headings are
+// ## at the top level (user headings are demoted), so a ## inside a code block
+// is never a cut point
+export const truncateForAgent = (markdown: string, budget: number) => {
+  if (exportBodySize(markdown) <= budget) {
+    return markdown;
+  }
+
+  const cuts: number[] = [];
+  let offset = 0;
+  // each token is found in the source: the lexer drops some, like a repeated
+  // link reference definition, so a running sum of raw lengths would drift
+  for (const token of marked.lexer(markdown)) {
+    const found = markdown.indexOf(token.raw, offset);
+    const at = found === -1 ? offset : found;
+    if (token.type === 'heading' && token.depth === 2) {
+      cuts.push(at);
+    }
+    offset = at + token.raw.length;
+  }
+
+  const cutAt = (at: number) =>
+    markdown.slice(0, at).trimEnd() +
+    '\n\n' +
+    AGENT_BRAND_TRUNCATION_MARKER +
+    '\n';
+
+  for (const at of cuts.reverse()) {
+    const kept = cutAt(at);
+    if (exportBodySize(kept) <= budget) {
+      return kept;
+    }
+  }
+
+  // the first section alone is over the budget: the title and Generated lines
+  return cutAt(markdown.split('\n\n').slice(0, 2).join('\n\n').length);
+};
+
+// The Agent block is closed by </brand_context>, so brand text can never open
+// or close one
+const neutralizeDelimiter = (markdown: string) =>
+  markdown.replace(/<(\s*\/?\s*brand_context)/gi, '&lt;$1');
+
 @Injectable()
 export class BrandContextService {
+  private readonly _logger = new Logger(BrandContextService.name);
+
   constructor(private _brandHubRepository: BrandHubRepository) {}
 
   // Pure: the same snapshot gives the same file, apart from the Generated line
@@ -245,5 +301,40 @@ export class BrandContextService {
           : null,
       },
     };
+  }
+
+  // The export the Agent gets in its system prompt, or null for an empty Brand
+  // Hub. Logs which brand version was injected, never the content
+  async buildForAgent(organizationId: string) {
+    const markdown = neutralizeDelimiter(await this.build(organizationId));
+    if (exportBodySize(markdown) === 0) {
+      return null;
+    }
+
+    const text = truncateForAgent(markdown, AGENT_BRAND_BUDGET);
+    const version = await this._brandHubRepository.loadBrandVersion(
+      organizationId
+    );
+    const iso = (date: Date | null) => (date ? date.toISOString() : 'none');
+
+    this._logger.log(
+      `Agent brand context org=${organizationId} brandVoiceUpdatedAt=${iso(
+        version.brandVoiceUpdatedAt
+      )} positioningUpdatedAt=${iso(
+        version.positioningUpdatedAt
+      )} visualIdentityUpdatedAt=${iso(
+        version.visualIdentityUpdatedAt
+      )} products=${
+        version.products
+          .map((product) => `${product.id}@${iso(product.updatedAt)}`)
+          .join(',') || 'none'
+      } sha256=${createHash('sha256')
+        .update(exportBody(text))
+        .digest('hex')} chars=${exportBodySize(text)} truncated=${
+        text !== markdown
+      }`
+    );
+
+    return text;
   }
 }

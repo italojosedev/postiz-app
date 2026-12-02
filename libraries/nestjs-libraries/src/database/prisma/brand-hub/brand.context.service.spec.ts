@@ -13,9 +13,12 @@ import { HttpException, ValidationPipe } from '@nestjs/common';
 import { Organization, User } from '@prisma/client';
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import {
+  AGENT_BRAND_BUDGET,
+  AGENT_BRAND_TRUNCATION_MARKER,
   BrandContextService,
   EXPORT_CAP,
   exportBodySize,
+  truncateForAgent,
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { BrandSnapshot } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 import { countWords } from '@gitroom/helpers/utils/count.length';
@@ -394,6 +397,66 @@ describe('size helpers', () => {
   it('counts words separated by any whitespace', () => {
     expect(countWords('')).toBe(0);
     expect(countWords('  one\ttwo\n\nthree  ')).toBe(3);
+  });
+});
+
+describe('truncateForAgent', () => {
+  const HEAD = '# Postiz: brand context\n\nGenerated 2026-11-29T23:58:12Z';
+  const voice = 'v'.repeat(100);
+  const positioning = 'p'.repeat(1000);
+  const full = render({ brandVoiceMd: voice, positioningMd: positioning });
+  const withVoice = `${HEAD}\n\n## Brand Voice\n\n${voice}`;
+
+  it('has a fixed budget and marker', () => {
+    expect(AGENT_BRAND_BUDGET).toBe(32000);
+    expect(AGENT_BRAND_TRUNCATION_MARKER).toBe(
+      "[Brand context truncated: the sections after this point are over the Agent's size budget and were left out.]"
+    );
+  });
+
+  it('keeps an export that fits unchanged', () => {
+    expect(truncateForAgent(full, exportBodySize(full))).toBe(full);
+    expect(truncateForAgent(full, AGENT_BRAND_BUDGET)).toBe(full);
+  });
+
+  it('cuts at the last ## section that fits with the marker', () => {
+    const cut = `${withVoice}\n\n${AGENT_BRAND_TRUNCATION_MARKER}\n`;
+    expect(truncateForAgent(full, exportBodySize(full) - 1)).toBe(cut);
+    expect(truncateForAgent(full, exportBodySize(cut))).toBe(cut);
+    expect(exportBodySize(cut)).toBeLessThan(exportBodySize(full));
+  });
+
+  it('keeps only the title, Generated and the marker when the first section is over the budget', () => {
+    const cut = `${HEAD}\n\n${AGENT_BRAND_TRUNCATION_MARKER}\n`;
+    expect(truncateForAgent(full, exportBodySize(withVoice))).toBe(cut);
+    expect(exportBodySize(cut)).toBe(
+      [...AGENT_BRAND_TRUNCATION_MARKER].length + 1
+    );
+  });
+
+  it('cuts at the right place after a repeated link reference definition', () => {
+    // the lexer drops the second [x]: definition from its tokens
+    const kept =
+      `${HEAD}\n\n## Brand Voice\n\n[x]: http://a\n\n` +
+      `## Positioning\n\n[x]: http://b\n\n${'b'.repeat(100)}`;
+    const markdown = `${kept}\n\n## Products\n\n${'c'.repeat(1000)}\n`;
+
+    expect(truncateForAgent(markdown, exportBodySize(markdown) - 1)).toBe(
+      `${kept}\n\n${AGENT_BRAND_TRUNCATION_MARKER}\n`
+    );
+  });
+
+  it('never cuts at a ## inside a code block', () => {
+    const fenced = '```\n## not a section\n' + 'c'.repeat(100) + '\n```';
+    const markdown = render({ brandVoiceMd: fenced, positioningMd: 'p'.repeat(1000) });
+    const budget = exportBodySize(markdown) - 1;
+
+    const cut = truncateForAgent(markdown, budget);
+    expect(cut).toContain('## not a section');
+    expect(cut).toContain('c'.repeat(100));
+    expect(cut).not.toContain('## Positioning');
+    expect(cut.endsWith(`\n\n${AGENT_BRAND_TRUNCATION_MARKER}\n`)).toBe(true);
+    expect(exportBodySize(cut)).toBeLessThanOrEqual(budget);
   });
 });
 

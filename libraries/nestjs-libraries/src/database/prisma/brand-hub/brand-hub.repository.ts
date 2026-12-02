@@ -222,6 +222,32 @@ export class BrandHubRepository {
     };
   }
 
+  // Which brand version an Agent run injected: when each part was saved and
+  // the Active Products with their last change. Never the content
+  async loadBrandVersion(organizationId: string) {
+    const brandDna = await this._brandDna.model.brandDna.findUnique({
+      where: { organizationId },
+      select: {
+        brandVoiceUpdatedAt: true,
+        positioningUpdatedAt: true,
+        visualIdentityUpdatedAt: true,
+      },
+    });
+
+    const products = await this._product.model.product.findMany({
+      where: { organizationId, active: true, deletedAt: null },
+      select: { id: true, updatedAt: true },
+      orderBy: productOrder,
+    });
+
+    return {
+      brandVoiceUpdatedAt: brandDna?.brandVoiceUpdatedAt ?? null,
+      positioningUpdatedAt: brandDna?.positioningUpdatedAt ?? null,
+      visualIdentityUpdatedAt: brandDna?.visualIdentityUpdatedAt ?? null,
+      products,
+    };
+  }
+
   getBrandDna(organizationId: string) {
     return this._brandDna.model.brandDna.findUnique({
       where: { organizationId },

@@ -24,6 +24,7 @@ import { Request, Response } from 'express';
 import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { RequireLoadedOrg } from '@gitroom/backend/services/auth/loaded.org.guard';
 
 export type ChannelsContext = {
   integrations: string;
@@ -84,8 +85,11 @@ export class CopilotController {
     return copilotRuntimeHandler(req, res);
   }
 
+  // the run injects the brand of the session's Organization, so a tab still
+  // showing another one must reload first
   @Post('/agent')
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
+  @RequireLoadedOrg()
   async agent(
     @Req() req: Request,
     @Res() res: Response,

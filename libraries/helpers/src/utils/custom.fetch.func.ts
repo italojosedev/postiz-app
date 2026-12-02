@@ -20,6 +20,19 @@ export const setLoadedOrg = (id?: string | null) => {
   loadedOrg = id;
 };
 
+// For requests that do not go through customFetch, like the Agent chat
+export const getLoadedOrg = () => loadedOrg;
+
+// The same refusal as isLoadedOrgMismatch, as the Agent chat gets it: an Error
+// with the HTTP status and the parsed body
+export const isLoadedOrgMismatchError = (error: unknown) => {
+  const { status, payload } = (error || {}) as {
+    status?: number;
+    payload?: { code?: string };
+  };
+  return status === 409 && payload?.code === 'loaded_org_mismatch';
+};
+
 // The backend refuses a stale tab with 409 and this code; other 409s, like the
 // OAuth one, go to their caller
 export const isLoadedOrgMismatch = async (response: Response) => {

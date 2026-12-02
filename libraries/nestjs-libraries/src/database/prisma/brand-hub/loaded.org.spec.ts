@@ -20,7 +20,9 @@ import {
 } from '@gitroom/backend/services/auth/loaded.org.guard';
 import {
   customFetch,
+  getLoadedOrg,
   isLoadedOrgMismatch,
+  isLoadedOrgMismatchError,
   setLoadedOrg,
 } from '@gitroom/helpers/utils/custom.fetch.func';
 import {
@@ -243,10 +245,12 @@ describe('x-loaded-org on the frontend fetch', () => {
 
   it('freezes the first Organization and sends it on every request', async () => {
     expect(await sentHeaders()).not.toHaveProperty('x-loaded-org');
+    expect(getLoadedOrg()).toBeUndefined();
 
     setLoadedOrg(undefined);
     setLoadedOrg('');
     expect(await sentHeaders()).not.toHaveProperty('x-loaded-org');
+    expect(getLoadedOrg()).toBeUndefined();
 
     setLoadedOrg('org-a');
     // a later /user/self (mutate) after another tab switched to B
@@ -254,6 +258,8 @@ describe('x-loaded-org on the frontend fetch', () => {
 
     expect((await sentHeaders())['x-loaded-org']).toBe('org-a');
     expect((await sentHeaders())['x-loaded-org']).toBe('org-a');
+    // what the Agent chat sends, it does not go through customFetch
+    expect(getLoadedOrg()).toBe('org-a');
   });
 
   it('hands a 409 without the mismatch code to the caller unchanged', async () => {
@@ -294,5 +300,30 @@ describe('x-loaded-org on the frontend fetch', () => {
     expect(
       await isLoadedOrgMismatch(json({ code: LOADED_ORG_MISMATCH_CODE }, 400))
     ).toBe(false);
+  });
+
+  // the Agent chat gets the refusal as an Error with the HTTP status and the
+  // parsed body
+  it('recognizes only the stale-tab 409 error of the Agent chat', () => {
+    const httpError = (status: number, payload: unknown) =>
+      Object.assign(new Error(`HTTP ${status}`), { status, payload });
+
+    expect(
+      isLoadedOrgMismatchError(
+        httpError(409, {
+          message: LOADED_ORG_MISMATCH_MESSAGE,
+          code: LOADED_ORG_MISMATCH_CODE,
+        })
+      )
+    ).toBe(true);
+    expect(isLoadedOrgMismatchError(httpError(409, { message: 'other' }))).toBe(
+      false
+    );
+    expect(isLoadedOrgMismatchError(httpError(409, 'not json'))).toBe(false);
+    expect(
+      isLoadedOrgMismatchError(httpError(400, { code: LOADED_ORG_MISMATCH_CODE }))
+    ).toBe(false);
+    expect(isLoadedOrgMismatchError(new Error('network'))).toBe(false);
+    expect(isLoadedOrgMismatchError(undefined)).toBe(false);
   });
 });

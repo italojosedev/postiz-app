@@ -161,3 +161,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-approve-destructive-agent-actions-in-the-chat.md`
   summary: The Agent page (`/agents/new`) crashes in the dev app on load with "Cannot read properties of undefined (reading 'length')" in `ThirdPartyMedia` (`third-party.media.tsx:178`, `!data.length` when SWR returns no data), and `POST /copilot/agent` never answers when the Organization has no OpenAI key (the controller returns without responding).
   evidence: Seen in the 6.1 Chrome check; both files are untouched since Oct 2026 and unrelated to the approval change. `/third-party` itself returns `[]` on 3000 and 3100. They blocked a browser run of the approval prompt.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-the-agent-writes-in-the-organization-s-voice.md`
+  summary: The Agent truncation keeps whole `##` sections up to the first that does not fit, so a long Brand Voice + Positioning drops the (small) Visual Identity and Products sections, and a Brand Voice alone over 32,000 characters leaves only the marker.
+  evidence: Owner rule is "truncate at the last `##` boundary"; skipping a section or trimming inside one would need a product decision (code-review finding). Brand Voice is capped at 20,000 characters, so the empty case needs heading-heavy text.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-the-agent-writes-in-the-organization-s-voice.md`
+  summary: The per-run brand version log reads `*UpdatedAt`/Product `updatedAt` in a second query and does not reflect logo, element or asset changes by itself; the SHA-256 of the injected body is the exact version.
+  evidence: Review and code-review findings; widening `BrandSnapshot` was avoided (frozen decision).
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-the-agent-writes-in-the-organization-s-voice.md`
+  summary: Tabs open on the previous frontend bundle send no `x-loaded-org`, so their Agent chat gets 409 (generic error, no Reload prompt) until reloaded after the deploy.
+  evidence: FR-27 refuses a missing id; mention in the PR / release notes.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-the-agent-writes-in-the-organization-s-voice.md`
+  summary: The new `brand.injection.spec.ts` and `agent.chat.spec.tsx` run only through vitest by hand; no CI step runs them.
+  evidence: Same root cause as the 2.1-6.1 entries.
