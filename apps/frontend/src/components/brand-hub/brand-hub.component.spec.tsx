@@ -51,12 +51,21 @@ vi.mock('@gitroom/frontend/components/brand-hub/brand.document.editor', () => ({
   ),
 }));
 
-vi.mock('@gitroom/frontend/components/brand-hub/brand.context.export', () => ({
-  BrandContextExport: ({
-    onOpenTab,
+vi.mock('@gitroom/frontend/components/brand-hub/brand.visual.identity', () => ({
+  BrandVisualIdentity: ({
+    onDirtyChange,
   }: {
-    onOpenTab: (tab: string) => void;
+    onDirtyChange: (dirty: boolean) => void;
   }) => (
+    <div>
+      <div data-testid="visual-identity">visual identity</div>
+      <button onClick={() => onDirtyChange(true)}>make kit dirty</button>
+    </div>
+  ),
+}));
+
+vi.mock('@gitroom/frontend/components/brand-hub/brand.context.export', () => ({
+  BrandContextExport: ({ onOpenTab }: { onOpenTab: (tab: string) => void }) => (
     <div>
       <div data-testid="context-export">export</div>
       <button onClick={() => onOpenTab('positioning')}>open positioning</button>
@@ -121,6 +130,29 @@ describe('BrandHubComponent', () => {
 
     expect(screen.queryByTestId('editor')).toBeNull();
     expect(screen.getByText('This section is not available yet.')).toBeTruthy();
+  });
+
+  it('renders the Visual Identity screen for its tab', () => {
+    state.search = 'tab=visual-identity';
+    renderHub();
+
+    expect(screen.getByTestId('visual-identity')).toBeTruthy();
+    expect(screen.queryByTestId('editor')).toBeNull();
+    expect(screen.queryByText('This section is not available yet.')).toBeNull();
+  });
+
+  it('asks before leaving a Visual Identity with unsaved changes', async () => {
+    state.deleteDialog = vi.fn(async () => false);
+    state.search = 'tab=visual-identity';
+    renderHub();
+    fireEvent.click(screen.getByText('make kit dirty'));
+
+    await act(async () => {
+      fireEvent.click(tab('Positioning'));
+    });
+
+    expect(state.deleteDialog).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('visual-identity')).toBeTruthy();
   });
 
   it('renders the export screen for the context-export tab', () => {

@@ -219,8 +219,21 @@ describe('BrandContextExport', () => {
     expect(screen.getByTestId('brand-export-preview').textContent).toBe(
       markdown
     );
+    expect(screen.getByText('1 value')).toBeTruthy();
+    expect(screen.queryByText('Set it up')).toBeNull();
     expect(button('Copy Markdown').disabled).toBe(false);
     expect(button('Download .md').disabled).toBe(false);
+  });
+
+  it('shows the value count of a filled Visual Identity', () => {
+    state.exportData = {
+      ...filled(),
+      included: { ...filled().included, visualIdentity: { lines: 12 } },
+    };
+    renderExport();
+
+    expect(screen.getByText('12 values')).toBeTruthy();
+    expect(screen.queryByText('Set it up')).toBeNull();
   });
 
   it('shows a warning when the clipboard refuses the copy', () => {

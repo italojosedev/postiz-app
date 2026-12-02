@@ -19,7 +19,6 @@ import { Button } from '@gitroom/react/form/button';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
-  BrandDna,
   useBrandDna,
   useBrandExport,
   useBrandPermissions,
@@ -168,7 +167,7 @@ const useSectionConfig = (section: BrandDocumentSection) => {
   return useMemo(() => {
     if (section === 'positioning') {
       return {
-        dataKey: 'positioning' as keyof BrandDna,
+        dataKey: 'positioning' as 'brandVoice' | 'positioning',
         endpoint: '/brand-hub/positioning',
         title: t('brand_positioning', 'Positioning'),
         subtitle: t(
@@ -214,7 +213,7 @@ const useSectionConfig = (section: BrandDocumentSection) => {
     }
 
     return {
-      dataKey: 'brandVoice' as keyof BrandDna,
+      dataKey: 'brandVoice' as 'brandVoice' | 'positioning',
       endpoint: '/brand-hub/brand-voice',
       title: t('brand_voice', 'Brand Voice'),
       subtitle: t(

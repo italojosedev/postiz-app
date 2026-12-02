@@ -86,3 +86,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-2-save-the-visual-identity-kit-through-the-api.md`
   summary: The new `brand.visual.identity.spec.ts` runs only through vitest by hand; no CI step runs it.
   evidence: Same root cause as the 2.1-3.1 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-fill-in-the-visual-identity-screen.md`
+  summary: The Typography sample loads stylesheets from `fonts.googleapis.com` at runtime, a third-party request the app did not make before; the links stay in `document.head` for the session.
+  evidence: Frozen decision of Story 3.3 (the catalog is Google Fonts and no CSP blocks it). Self-hosted or privacy-sensitive deployments may want local font files or a config switch; needs a human product/privacy decision.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-fill-in-the-visual-identity-screen.md`
+  summary: Server refusals on the Visual Identity screen show the server's English message under the field, so a Portuguese user sees mixed languages for checks only the server makes (SVG content, size above 1 MB, foreign element id).
+  evidence: The 400 body carries `{ path, message }` with English text. Translating needs an error code per entry from `BrandHubService.checkKit`, an API contract change.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-fill-in-the-visual-identity-screen.md`
+  summary: A Visual Identity draft is never re-based when SWR brings a newer kit, so a save from a tab opened before another editor's save drops that editor's new elements and colors.
+  evidence: Last-write-wins is the documented rule (story-notes 8) and the API has no version check; a `updatedAt` precondition (409) would need an API change and a human decision.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-fill-in-the-visual-identity-screen.md`
+  summary: The new `brand.visual.identity.spec.tsx` runs only through vitest by hand; no CI step runs it.
+  evidence: Same root cause as the 2.1-3.2 entries.

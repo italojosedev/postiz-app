@@ -54,7 +54,7 @@ development_status:
   3-1-accept-and-serve-brand-svgs-safely: review
   # BLOCKER before 3.2: font catalog undecided (PRD open question 3, owner UX)
   3-2-save-the-visual-identity-kit-through-the-api: review
-  3-3-fill-in-the-visual-identity-screen: backlog
+  3-3-fill-in-the-visual-identity-screen: review
   epic-3-retrospective: optional
 
   epic-4: backlog

@@ -308,10 +308,23 @@ export const BrandContextExport: FC<{
             />
             <IncludedRow
               label={t('brand_visual_identity', 'Visual Identity')}
-              action={{
-                label: t('brand_export_set_it_up', 'Set it up'),
-                onClick: () => onOpenTab('visual-identity'),
-              }}
+              value={
+                !visualIdentity
+                  ? undefined
+                  : visualIdentity.lines === 1
+                  ? t('brand_export_value_one', '1 value')
+                  : t('brand_export_values', '{{count}} values', {
+                      count: visualIdentity.lines,
+                    })
+              }
+              action={
+                visualIdentity
+                  ? undefined
+                  : {
+                      label: t('brand_export_set_it_up', 'Set it up'),
+                      onClick: () => onOpenTab('visual-identity'),
+                    }
+              }
             />
             <IncludedRow
               label={t('brand_products', 'Products')}
