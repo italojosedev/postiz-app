@@ -66,3 +66,21 @@ export class ThrottlerUserGuard extends ThrottlerGuard {
     return 'ip_' + (forwarded || req.ip || 'unknown');
   }
 }
+
+// route-level guard for public API endpoints, keyed by the Organization the
+// credential belongs to so every key and token of one Organization shares it
+@Injectable()
+export class ThrottlerOrgGuard extends ThrottlerGuard {
+  protected override async getTracker(
+    req: Record<string, any>
+  ): Promise<string> {
+    if (req.org?.id) {
+      return 'org_' + req.org.id;
+    }
+
+    const forwarded = String(req.headers?.['x-forwarded-for'] || '')
+      .split(',')[0]
+      .trim();
+    return 'ip_' + (forwarded || req.ip || 'unknown');
+  }
+}

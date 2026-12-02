@@ -44,7 +44,7 @@ development_status:
   epic-2: in-progress
   2-1-save-the-brand-voice-and-the-positioning-through-the-api: review
   2-2-build-the-context-export-and-enforce-its-size-cap: review
-  2-3-fetch-the-context-export-from-the-public-api: backlog
+  2-3-fetch-the-context-export-from-the-public-api: review
   2-4-refuse-writes-from-a-stale-tab: backlog
   2-5-edit-the-brand-voice-and-the-positioning-in-the-brand-hub: backlog
   2-6-see-and-copy-what-the-machines-receive: backlog

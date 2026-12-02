@@ -23,3 +23,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-2-build-the-context-export-and-enforce-its-size-cap.md`
   summary: The Context Export renderer and size cap specs run only through `pnpm test:brand-hub` by hand; no CI step runs them.
   evidence: No workflow in `.github/workflows` runs a test script; same root cause as the 2.1 entry.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-3-fetch-the-context-export-from-the-public-api.md`
+  summary: Publish a "Brand context" page on docs.postiz.com for `GET /public/v1/context/export` (auth, headers, `download=1`, 60/min limit) before the Brand Hub launches (NFR-B10).
+  evidence: The public API docs live outside this repository (README.md links to docs.postiz.com/public-api); the story ships only the consent line and the Swagger description.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-3-fetch-the-context-export-from-the-public-api.md`
+  summary: `pos_` OAuth tokens of soft-deleted Organizations still authenticate on every existing public route and MCP, because `findByAccessToken` does not filter `organization.deletedAt`.
+  evidence: `oauth.repository.ts:231-260` filters only `accessToken` and `revokedAt`; Story 2.3 closes it only for the export route to avoid changing existing routes.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-3-fetch-the-context-export-from-the-public-api.md`
+  summary: Failed credentials on the public API (including `/public/v1/context/export`) are not rate limited, because `PublicAuthMiddleware` rejects them before any route guard runs and the global guard only throttles `POST /public/v1/posts`.
+  evidence: `ThrottlerOrgGuard` runs after the middleware; pre-existing for every public route.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-3-fetch-the-context-export-from-the-public-api.md`
+  summary: `test:brand-hub` now also guards the shared `PublicAuthMiddleware` Bearer change, which raises the priority of running it in CI (see the 2.1/2.2 entries).
+  evidence: No workflow in `.github/workflows` runs vitest.

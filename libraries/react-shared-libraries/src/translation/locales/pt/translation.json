@@ -763,6 +763,7 @@
   "agent_access_unavailable": "O acesso ao agente não está disponível para o seu plano ou papel atual. Você pode configurá-lo mais tarde em Configurações > Agentes / Dev.",
   "sign_in_no_api_key": "Entrar com o Postiz (sem chave de API)",
   "oauth_sign_in_hint": "Seu agente abrirá uma janela do navegador para fazer login no Postiz.",
+  "oauth_scope_brand_context": "Ler o contexto da sua marca (voz, posicionamento e produtos)",
   "add_to_cursor": "Adicionar ao Cursor",
   "cli": "CLI",
   "other_agents": "Outros agentes",

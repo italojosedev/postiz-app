@@ -765,6 +765,7 @@
   "agent_access_unavailable": "Agent access is not available for your current plan or role. You can set it up later under Settings > Agents / Dev.",
   "sign_in_no_api_key": "Sign in with Postiz (no API key)",
   "oauth_sign_in_hint": "Your agent will open a browser window to sign in to Postiz.",
+  "oauth_scope_brand_context": "Read your brand context (voice, positioning and products)",
   "add_to_cursor": "Add to Cursor",
   "cli": "CLI",
   "other_agents": "Other agents",
