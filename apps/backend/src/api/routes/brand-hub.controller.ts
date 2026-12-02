@@ -6,6 +6,7 @@ import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.req
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { BrandDocumentDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.document.dto';
+import { RequireLoadedOrg } from '@gitroom/backend/services/auth/loaded.org.guard';
 
 @ApiTags('Brand Hub')
 @Controller('/brand-hub')
@@ -29,11 +30,13 @@ export class BrandHubController {
   }
 
   @Get('/export')
+  @RequireLoadedOrg()
   async getExport(@GetOrgFromRequest() org: Organization) {
     return this._brandContextService.getExportPayload(org.id);
   }
 
   @Put('/brand-voice')
+  @RequireLoadedOrg()
   async saveBrandVoice(
     @GetOrgFromRequest() org: Organization,
     @GetUserFromRequest() user: User,
@@ -43,6 +46,7 @@ export class BrandHubController {
   }
 
   @Put('/positioning')
+  @RequireLoadedOrg()
   async savePositioning(
     @GetOrgFromRequest() org: Organization,
     @GetUserFromRequest() user: User,

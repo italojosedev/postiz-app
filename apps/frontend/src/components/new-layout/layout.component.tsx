@@ -13,6 +13,7 @@ const ModeComponent = dynamic(
 import clsx from 'clsx';
 import dynamic from 'next/dynamic';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { setLoadedOrg } from '@gitroom/helpers/utils/custom.fetch.func';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { usePathname, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
@@ -70,6 +71,12 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
     refreshWhenOffline: false,
     refreshWhenHidden: false,
   });
+
+  // set during render, not in an effect: children run their effects (and
+  // fetch) before this component's, and a /user/self already in the SWR cache
+  // never fires onSuccess. Only the first id is kept, so a later mutate after
+  // another tab switched Organization never changes it
+  setLoadedOrg(user?.orgId);
 
   useEffect(() => {
     setSentryUser(

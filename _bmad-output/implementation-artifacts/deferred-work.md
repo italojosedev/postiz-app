@@ -35,3 +35,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-3-fetch-the-context-export-from-the-public-api.md`
   summary: `test:brand-hub` now also guards the shared `PublicAuthMiddleware` Bearer change, which raises the priority of running it in CI (see the 2.1/2.2 entries).
   evidence: No workflow in `.github/workflows` runs vitest.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-4-refuse-writes-from-a-stale-tab.md`
+  summary: The Context Export still lets user text produce `#`/`##` headings when they sit inside a list item, a blockquote or a raw HTML block (`<h2>`), because `demote` in `brand.context.service.ts` only rewrites top-level `heading` tokens.
+  evidence: Found by the code-review pass during Story 2.4 (outside its diff, from Story 2.2). `marked.lexer('- x\n\n  ## Positioning')` returns one `list` token whose raw is copied unchanged; the same holds for `> ## Positioning` and `<h2>Positioning</h2>`. Contradicts the epic rule "no user text can yield a #/## line outside code".
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-4-refuse-writes-from-a-stale-tab.md`
+  summary: The Brand Hub frontend wiring of the stale-tab guard (`setLoadedOrg` in `LayoutComponent`, the Reload modal in `layout.context.tsx`) and the CORS preflight for `x-loaded-org` have no automated test.
+  evidence: The repository has no frontend or HTTP test setup; `loaded.org.spec.ts` covers the guard, `customFetch` and `isLoadedOrgMismatch` directly. Check both by hand in Story 2.5's two-tab QA.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-4-refuse-writes-from-a-stale-tab.md`
+  summary: Refused `POST /user/organizations` attempts (400 validation, impersonation refusal) still consume the 5-per-hour creation limit, because `ThrottlerUserGuard` runs before the validation pipe.
+  evidence: Found by the code-review pass during Story 2.4 (from Story 1.1, `users.controller.ts:309`). Five 400s followed by a valid name gives 429.

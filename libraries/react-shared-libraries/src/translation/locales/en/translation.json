@@ -978,5 +978,8 @@
   "could_not_create_organization": "Could not create the organization",
   "organization_created_switch_failed": "The organization was created, but switching to it failed. Pick it in the organization menu.",
   "too_many_organizations_created": "You created too many organizations in the last hour. Try again later.",
-  "only_organization": "{{name}} is your only organization"
+  "only_organization": "{{name}} is your only organization",
+  "loaded_org_changed_title": "Organization changed",
+  "loaded_org_changed": "Your active organization changed. Reload to continue.",
+  "reload": "Reload"
 }

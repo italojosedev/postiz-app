@@ -1,11 +1,13 @@
 'use client';
 
-import { ReactNode, useCallback } from 'react';
+import { ReactNode, useCallback, useRef } from 'react';
 import { FetchWrapperComponent } from '@gitroom/helpers/utils/custom.fetch';
+import { isLoadedOrgMismatch } from '@gitroom/helpers/utils/custom.fetch.func';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useDecisionModal } from '@gitroom/frontend/components/layout/new-modal';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export default function LayoutContext(params: { children: ReactNode }) {
   if (params?.children) {
     // eslint-disable-next-line react/no-children-prop
@@ -26,6 +28,8 @@ function LayoutContextInner(params: { children: ReactNode }) {
   const returnUrl = useReturnUrl();
   const { backendUrl, isGeneral, isSecured } = useVariables();
   const decision = useDecisionModal();
+  const t = useT();
+  const loadedOrgModalOpen = useRef(false);
   const afterRequest = useCallback(
     async (url: string, options: RequestInit, response: Response) => {
       if (
@@ -107,6 +111,28 @@ function LayoutContextInner(params: { children: ReactNode }) {
         ) {
           window.open('/billing?finishTrial=true', '_blank');
           return false;
+        }
+        return false;
+      }
+
+      // another tab switched the Organization, only a reload can continue
+      if (await isLoadedOrgMismatch(response)) {
+        if (!loadedOrgModalOpen.current) {
+          loadedOrgModalOpen.current = true;
+          const reload = await decision.open({
+            title: t('loaded_org_changed_title', 'Organization changed'),
+            onlyApprove: true,
+            approveLabel: t('reload', 'Reload'),
+            description: t(
+              'loaded_org_changed',
+              'Your active organization changed. Reload to continue.'
+            ),
+          });
+          loadedOrgModalOpen.current = false;
+          // closing the modal keeps the page, so unsaved text can be copied
+          if (reload) {
+            window.location.reload();
+          }
         }
         return false;
       }

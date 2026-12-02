@@ -38,6 +38,20 @@ const copilotCors = () => ({
     'http://localhost:6274',
     ...(process.env.MAIN_URL ? [process.env.MAIN_URL] : []),
   ],
+  // kept aligned with allowedHeaders in main.ts; the runtime currently
+  // forwards only origin and credentials, the global CORS in main.ts answers
+  // the preflight
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'auth',
+    'showorg',
+    'impersonate',
+    'x-postiz-org',
+    'x-postiz-include-deleted',
+    'x-loaded-org',
+    'x-copilotkit-runtime-client-gql-version',
+  ],
   credentials: !process.env.NOT_SECURED,
 });
 
