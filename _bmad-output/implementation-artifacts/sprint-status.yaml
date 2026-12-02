@@ -71,5 +71,5 @@ development_status:
   epic-6: in-progress
   6-1-approve-destructive-agent-actions-in-the-chat: review
   6-2-the-agent-writes-in-the-organization-s-voice: review
-  6-3-fetch-the-brand-context-through-mcp: backlog
+  6-3-fetch-the-brand-context-through-mcp: review
   epic-6-retrospective: optional

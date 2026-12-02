@@ -14,7 +14,10 @@ import { Throttle } from '@nestjs/throttler';
 import { Organization } from '@prisma/client';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
-import { ThrottlerOrgGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import {
+  ORG_THROTTLE,
+  ThrottlerOrgGuard,
+} from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 
 @ApiTags('Public API')
 @Controller('/public/v1/context')
@@ -25,7 +28,7 @@ export class PublicContextController {
 
   @Get('/export')
   @UseGuards(ThrottlerOrgGuard)
-  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Throttle({ default: ORG_THROTTLE })
   @ApiOperation({
     summary: 'Export the brand context',
     description:
