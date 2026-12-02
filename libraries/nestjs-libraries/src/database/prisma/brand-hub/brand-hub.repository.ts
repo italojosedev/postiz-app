@@ -457,6 +457,34 @@ export class BrandHubRepository {
     return tx.brandFile.deleteMany({ where: { organizationId, productId } });
   }
 
+  // Hard-deletes every Brand Hub row of a deleted Organization, files before
+  // Products (BrandFile.product is Restrict), and returns the raster paths to
+  // remove from the upload provider after commit
+  async purgeOrganization(
+    organizationId: string,
+    tx: Prisma.TransactionClient
+  ) {
+    const rasters = await tx.brandFile.findMany({
+      where: { organizationId, storagePath: { not: null } },
+      select: { storagePath: true },
+    });
+    const files = await tx.brandFile.deleteMany({ where: { organizationId } });
+    const products = await tx.product.deleteMany({
+      where: { organizationId },
+    });
+    const grants = await tx.brandEditorGrant.deleteMany({
+      where: { organizationId },
+    });
+    await tx.brandDna.deleteMany({ where: { organizationId } });
+
+    return {
+      paths: rasters.map((file) => file.storagePath as string),
+      files: files.count,
+      products: products.count,
+      grants: grants.count,
+    };
+  }
+
   // Non-deleted Products, Active or not, in the export order
   getProducts(organizationId: string) {
     return this._product.model.product.findMany({

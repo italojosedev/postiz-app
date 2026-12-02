@@ -404,7 +404,8 @@ describe('Brand Editors', () => {
         organizationRepository,
         null as any,
         null as any,
-        null as any
+        null as any,
+        ctx.service
       );
 
       try {
@@ -456,7 +457,8 @@ describe('Brand Editors', () => {
           organizationRepository,
           { deleteIntegrationsForAccount: vi.fn() } as any,
           null as any,
-          { deleteSettings: vi.fn() } as any
+          { deleteSettings: vi.fn() } as any,
+          ctx.service
         );
         await usersService.deleteAccount(owner.id);
 

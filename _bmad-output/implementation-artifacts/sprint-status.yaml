@@ -65,7 +65,7 @@ development_status:
 
   epic-5: in-progress
   5-1-grant-and-revoke-brand-editor-rights: review
-  5-2-remove-brand-hub-data-when-an-account-is-deleted: backlog
+  5-2-remove-brand-hub-data-when-an-account-is-deleted: review
   epic-5-retrospective: optional
 
   epic-6: backlog

@@ -143,3 +143,9 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-1-grant-and-revoke-brand-editor-rights.md`
   summary: The new `brand.editors.spec.ts` and `brand.editors.spec.tsx` run only through vitest by hand; no CI step runs them.
   evidence: Same root cause as the 2.1-4.3 entries.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-remove-brand-hub-data-when-an-account-is-deleted.md`
+  summary: A failed account-deletion purge is only logged and never retried, and Organizations soft-deleted before Story 5.2 keep their Brand Hub rows and raster files (raster public URLs stay reachable; SVGs already 404).
+  evidence: Intent accepts log-and-continue; a sweep of Organizations with `deletedAt` set and remaining `BrandFile` rows touches historical production data and needs a human decision.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-remove-brand-hub-data-when-an-account-is-deleted.md`
+  summary: The new `brand.purge.spec.ts` runs only through vitest by hand; no CI step runs it.
+  evidence: Same root cause as the 2.1-5.1 entries.

@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { BrandFileSlot, Prisma, Role } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { Readable } from 'stream';
+import { chunk } from 'lodash';
 import { plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
 import {
@@ -156,6 +157,14 @@ type CheckedAsset = { name: string; kind: AssetKind | null } & (
 interface SavedAssets {
   created: Map<number, { id: string; url: string }>;
   overLimit: number[];
+}
+
+// What purgeOrganization deleted: the raster paths to remove after commit
+interface PurgedOrganization {
+  paths: string[];
+  files: number;
+  products: number;
+  grants: number;
 }
 
 type ProductRow = {
@@ -1133,23 +1142,60 @@ export class BrandHubService {
     return { id };
   }
 
-  // Removes rasters from the upload provider. A failure is only logged, with
-  // ids and the action, never the file
+  // Account deletion: hard-deletes the Organization's Brand DNA, Products,
+  // files and editor grants, then removes its rasters after commit. Called
+  // from UsersService.deleteAccount, so it never throws: a failure is logged
+  // and the account deletion goes on
+  async purgeOrganization(organizationId: string) {
+    let purged: PurgedOrganization;
+    try {
+      purged = await this._brandHubRepository.withOrgWriteLock(
+        organizationId,
+        (tx) => this._brandHubRepository.purgeOrganization(organizationId, tx)
+      );
+    } catch (err) {
+      console.error(
+        `Brand Hub could not purge the organization (organization ${organizationId}, purge organization):`,
+        (err as Error)?.message
+      );
+      return;
+    }
+
+    await this.removeRasters(
+      organizationId,
+      null,
+      'purge organization',
+      purged.paths
+    );
+    this._logger.log(
+      `Brand Hub purged (organization ${organizationId}): ${purged.files} files, ${purged.products} products, ${purged.grants} grants, ${purged.paths.length} rasters`
+    );
+  }
+
+  // Removes rasters from the upload provider, 10 at a time: a purge can hold
+  // 50 Products x 20 assets. A failure is only logged, with ids and the
+  // action, never the file
   private async removeRasters(
     organizationId: string,
-    productId: string,
+    productId: string | null,
     action: string,
     paths: string[]
   ) {
-    for (const path of paths) {
-      try {
-        await this.storage.removeFile(path);
-      } catch (err) {
-        console.error(
-          `Brand Hub could not remove a product file (organization ${organizationId}, product ${productId}, ${action}):`,
-          (err as Error)?.message
-        );
-      }
+    for (const batch of chunk(paths, 10)) {
+      await Promise.all(
+        batch.map(async (path) => {
+          try {
+            await this.storage.removeFile(path);
+          } catch (err) {
+            console.error(
+              productId
+                ? `Brand Hub could not remove a product file (organization ${organizationId}, product ${productId}, ${action}):`
+                : `Brand Hub could not remove a file (organization ${organizationId}, ${action}):`,
+              (err as Error)?.message
+            );
+          }
+        })
+      );
     }
   }
 
