@@ -20,6 +20,7 @@ export class IntegrationTriggerTool implements AgentToolInterface {
     private _refreshIntegrationService: RefreshIntegrationService
   ) {}
   name = 'triggerTool';
+  destructive = true;
 
   run() {
     return createTool({

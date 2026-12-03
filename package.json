@@ -37,10 +37,11 @@
     "docker-build": "./var/docker/docker-build.sh",
     "docker-create": "./var/docker/docker-create.sh",
     "postinstall": "pnpm run prisma-generate",
-    "test": "jest --coverage --detectOpenHandles --reporters=default --reporters=jest-junit"
+    "test": "jest --coverage --detectOpenHandles --reporters=default --reporters=jest-junit",
+    "test:brand-hub": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@ag-ui/mastra": "^1.1.4",
+    "@ag-ui/mastra": "^1.1.6",
     "@ai-sdk/openai": "^2.0.52",
     "@atproto/api": "^0.15.15",
     "@aws-sdk/client-kms": "^3.1003.0",
@@ -167,6 +168,7 @@
     "json-to-graphql-query": "^2.2.5",
     "jsonwebtoken": "^9.0.2",
     "lodash": "^4.18.1",
+    "marked": "16.4.2",
     "mime": "^3.0.0",
     "mime-types": "^2.1.35",
     "multer": "^2.5.0",

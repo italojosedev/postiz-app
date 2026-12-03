@@ -34,6 +34,8 @@ import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
 import { WebhookController } from '@gitroom/backend/api/routes/webhooks.controller';
 import { SignatureController } from '@gitroom/backend/api/routes/signature.controller';
+import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
+import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
 import { SetsController } from '@gitroom/backend/api/routes/sets.controller';
 import { ThirdPartyController } from '@gitroom/backend/api/routes/third-party.controller';
@@ -70,6 +72,7 @@ const authenticatedController = [
   CopilotController,
   WebhookController,
   SignatureController,
+  BrandHubController,
   AutopostController,
   SetsController,
   ThirdPartyController,
@@ -87,6 +90,7 @@ const authenticatedController = [
         OAuthController,
         MediaWidgetController,
         ClippingWidgetController,
+        BrandFilesController,
       ]
     : [
         RootController,
@@ -100,6 +104,7 @@ const authenticatedController = [
         OAuthController,
         MediaWidgetController,
         ClippingWidgetController,
+        BrandFilesController,
         ...authenticatedController,
       ],
   providers: [

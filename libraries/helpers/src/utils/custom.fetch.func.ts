@@ -7,6 +7,45 @@ export interface Params {
     response: Response
   ) => Promise<boolean>;
 }
+// The Organization this tab loaded with. The showorg cookie is shared by every
+// tab, so the backend compares this value with the session's Organization and
+// refuses writes from a tab that still shows another one. Switching
+// Organization reloads the page, which is the only way to reset it
+let loadedOrg: string | undefined;
+
+export const setLoadedOrg = (id?: string | null) => {
+  if (loadedOrg || !id) {
+    return;
+  }
+  loadedOrg = id;
+};
+
+// For requests that do not go through customFetch, like the Agent chat
+export const getLoadedOrg = () => loadedOrg;
+
+// The same refusal as isLoadedOrgMismatch, as the Agent chat gets it: an Error
+// with the HTTP status and the parsed body
+export const isLoadedOrgMismatchError = (error: unknown) => {
+  const { status, payload } = (error || {}) as {
+    status?: number;
+    payload?: { code?: string };
+  };
+  return status === 409 && payload?.code === 'loaded_org_mismatch';
+};
+
+// The backend refuses a stale tab with 409 and this code; other 409s, like the
+// OAuth one, go to their caller
+export const isLoadedOrgMismatch = async (response: Response) => {
+  if (response.status !== 409) {
+    return false;
+  }
+  const { code } = await response
+    .clone()
+    .json()
+    .catch(() => ({}));
+  return code === 'loaded_org_mismatch';
+};
+
 export const customFetch = (
   params: Params,
   auth?: string,
@@ -52,6 +91,7 @@ export const customFetch = (
           : authNonSecuredOrg
           ? { showorg: authNonSecuredOrg }
           : {}),
+        ...(loadedOrg ? { 'x-loaded-org': loadedOrg } : {}),
         ...(options.body instanceof FormData
           ? {}
           : { 'Content-Type': 'application/json' }),

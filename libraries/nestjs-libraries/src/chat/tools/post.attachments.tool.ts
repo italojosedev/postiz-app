@@ -14,6 +14,7 @@ import {
 export class PostAttachmentsTool implements AgentToolInterface {
   constructor(private _postsService: PostsService) {}
   name = 'postAttachmentsTool';
+  destructive = true;
   optionalOnSelfHosted = true;
 
   run() {

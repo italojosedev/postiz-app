@@ -11,5 +11,8 @@ export interface AgentToolInterface {
   // a self-hosted instance without it can still connect through the cloud
   // relay, calling it there asks to update the instance
   optionalOnSelfHosted?: boolean;
+  // deletes, changes or publishes data, so the in-app agent needs the human's
+  // approval in the chat before calling it (MCP direct calls are not gated)
+  destructive?: boolean;
   run(): ToolReturn;
 }
