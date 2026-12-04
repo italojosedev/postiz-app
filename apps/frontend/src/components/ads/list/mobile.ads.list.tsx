@@ -1,0 +1,236 @@
+'use client';
+
+import { FC, useState } from 'react';
+import clsx from 'clsx';
+import { useRouter } from 'next/navigation';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import {
+  AdFilterStatus,
+  useAdCampaigns,
+  useAdCounts,
+  useAdOrganizations,
+} from '@gitroom/frontend/components/ads/ads.hooks';
+import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
+import {
+  adTabCount,
+  adTabs,
+  useAdTabLabels,
+} from '@gitroom/frontend/components/ads/list/ads.rail';
+import {
+  CampaignMadeBy,
+  PlatformIcons,
+  VersionChip,
+} from '@gitroom/frontend/components/ads/list/ads.table';
+import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
+
+const OrganizationFilter: FC<{
+  orgIds: string[] | null;
+  onChange: (orgIds: string[] | null) => void;
+}> = ({ orgIds, onChange }) => {
+  const t = useT();
+  const { data } = useAdOrganizations();
+  const [open, setOpen] = useState(false);
+  const all = t('ads_all_organizations', 'All organizations');
+  const current = data?.find((org) => org.id === orgIds?.[0])?.name || all;
+
+  const pick = (value: string[] | null) => {
+    onChange(value);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="h-[30px] px-3 rounded-full bg-newBgColorInner border border-newTableBorder text-[13px] text-newTextColor flex items-center gap-[6px]"
+      >
+        {current}
+        <ChevronDownIcon size={14} rotated={open} />
+      </button>
+      {open && (
+        <div className="absolute z-30 mt-[6px] min-w-[180px] rounded-[10px] border border-newTableBorder bg-newBgColorInner py-1 text-[13px] text-newTextColor">
+          {[{ id: null, name: all }, ...(data || [])].map((org) => (
+            <button
+              key={org.id || 'all'}
+              type="button"
+              className="block w-full text-start px-3 py-[8px]"
+              onClick={() => pick(org.id ? [org.id] : null)}
+            >
+              {org.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MoreMenu: FC = () => {
+  const t = useT();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label={t('ads_more', 'More')}
+        onClick={() => setOpen(!open)}
+        className="w-[36px] h-[36px] rounded-full bg-btnSimple text-newTextColor text-[18px] leading-none"
+      >
+        ⋯
+      </button>
+      {open && (
+        <div className="absolute end-0 z-30 mt-[6px] min-w-[180px] rounded-[10px] border border-newTableBorder bg-newBgColorInner py-1 text-[13px] text-newTextColor">
+          <button
+            type="button"
+            className="block w-full text-start px-3 py-[8px]"
+            onClick={() => router.push('/ads/limits')}
+          >
+            {t('ads_spending_limits', 'Spending limits')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const MobileAdsList: FC = () => {
+  const t = useT();
+  const router = useRouter();
+  const labels = useAdTabLabels();
+  const [tab, setTab] = useState<AdFilterStatus>('ALL');
+  const [orgIds, setOrgIds] = useState<string[] | null>(null);
+  const { data: counts } = useAdCounts(orgIds, null);
+  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy: null });
+  const { data: approved } = useAdCampaigns({
+    status: 'APPROVED',
+    orgIds,
+    madeBy: null,
+  });
+  const rows = data || [];
+  const none = t('ads_none', '—');
+  const variants = (approved || []).reduce(
+    (sum, c) => sum + c.variants.length,
+    0
+  );
+
+  const tiles = [
+    { label: t('ads_tile_spend', 'Spend'), value: none },
+    { label: t('ads_tile_roas', 'ROAS'), value: none },
+    { label: t('ads_tile_purchases', 'Purchases'), value: none },
+    { label: t('ads_tile_variants', 'Active variants'), value: variants },
+  ];
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-[12px] p-[16px] text-newTextColor">
+      <div className="flex items-center justify-between gap-[8px]">
+        <span className="flex items-center gap-[8px]">
+          <img src="/logo.svg" alt="" className="w-[28px] h-[28px]" />
+          <b className="text-[18px] font-semibold">{t('ads', 'Ads')}</b>
+        </span>
+        <span className="flex items-center gap-[8px]">
+          <OrganizationFilter orgIds={orgIds} onChange={setOrgIds} />
+          <MoreMenu />
+          <button
+            type="button"
+            aria-label={t('ads_new_campaign', 'New campaign')}
+            onClick={() => router.push('/ads/new')}
+            className="w-[36px] h-[36px] rounded-full bg-btnPrimary text-white text-[22px] leading-none"
+          >
+            +
+          </button>
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-[10px]">
+        {tiles.map((tile) => (
+          <div
+            key={tile.label}
+            className="rounded-[12px] border border-newTableBorder bg-newBgColorInner px-[14px] py-[10px] flex flex-col gap-[2px]"
+          >
+            <span className="text-[12px] text-textItemBlur">{tile.label}</span>
+            <b className="text-[24px] font-semibold">{tile.value}</b>
+          </div>
+        ))}
+      </div>
+      <span className="text-[12px] text-textItemBlur">
+        {t(
+          'ads_results_caption',
+          'Results appear once an ad account is connected'
+        )}
+      </span>
+      <div className="flex gap-[4px] overflow-x-auto rounded-full border border-newTableBorder bg-newBgColorInner p-[4px]">
+        {adTabs.map((status) => (
+          <button
+            key={status}
+            type="button"
+            onClick={() => setTab(status)}
+            className={clsx(
+              'shrink-0 h-[32px] px-[14px] rounded-full text-[13px] whitespace-nowrap',
+              tab === status
+                ? 'bg-white text-black font-semibold'
+                : 'text-textItemBlur'
+            )}
+          >
+            {labels[status]} {adTabCount(counts, status)}
+          </button>
+        ))}
+      </div>
+      {counts && adTabCount(counts, 'ALL') === 0 ? (
+        <div className="flex flex-col items-start gap-[12px] py-[16px]">
+          <b className="text-[16px] font-semibold">
+            {t('ads_no_campaigns', 'No campaigns yet')}
+          </b>
+        </div>
+      ) : (
+        rows.map((campaign) => (
+          <button
+            key={campaign.id}
+            type="button"
+            onClick={() => router.push(`/ads/${campaign.id}`)}
+            className="rounded-[14px] border border-newTableBorder bg-newBgColorInner p-[14px] flex flex-col gap-[10px] text-start"
+          >
+            <span className="flex items-center justify-between gap-[8px]">
+              <span className="flex items-center gap-[8px] min-w-0">
+                <b className="text-[16px] font-semibold truncate">
+                  {campaign.name}
+                </b>
+                <VersionChip version={campaign.version} />
+              </span>
+              <AdStatus
+                status={campaign.status}
+                hasPendingChanges={campaign.hasPendingChanges}
+              />
+            </span>
+            <span className="flex items-center justify-between gap-[8px]">
+              <span className="flex items-center gap-[8px] min-w-0 text-[13px] text-textItemBlur">
+                <span className="truncate">{campaign.organization.name}</span>
+                <CampaignMadeBy campaign={campaign} />
+              </span>
+              <PlatformIcons platforms={campaign.platforms} />
+            </span>
+            <span className="grid grid-cols-3 gap-[8px] border-t border-newTableBorder pt-[10px] text-[12px] text-textItemBlur">
+              <span className="flex flex-col">
+                {t('ads_daily', 'Daily')}
+                <b className="text-[15px] text-newTextColor">
+                  {formatAdMoney(campaign.dailyBudgetCents, campaign.currency, {
+                    whole: true,
+                  })}
+                </b>
+              </span>
+              <span className="flex flex-col">
+                {t('ads_column_spend', 'Spend')}
+                <b className="text-[15px] text-newTextColor">{none}</b>
+              </span>
+              <span className="flex flex-col">
+                {t('ads_column_roas', 'ROAS')}
+                <b className="text-[15px] text-newTextColor">{none}</b>
+              </span>
+            </span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+};
