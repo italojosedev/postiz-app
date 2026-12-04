@@ -535,8 +535,16 @@ export class AdsService {
 
   async discardChanges(userId: string, id: string) {
     const orgIds = await this._allowedOrgIds(userId);
-    this._assertRunning((await this._find(orgIds, id)).status, 'changed');
-    await this._adsRepository.discardPending(id);
+    const campaign = await this._find(orgIds, id);
+    this._assertRunning(campaign.status, 'changed');
+
+    const done = await this._adsRepository.discardPending(id, {
+      from: RUNNING,
+      expectedUpdatedAt: campaign.updatedAt,
+    });
+    if (!done) {
+      throw new ConflictException('The campaign changed, open it again.');
+    }
 
     return this._view(orgIds, id);
   }

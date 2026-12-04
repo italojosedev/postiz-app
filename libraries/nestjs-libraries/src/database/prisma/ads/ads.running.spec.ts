@@ -514,4 +514,68 @@ describe('AdsService running edit', () => {
       status: 404,
     });
   });
+
+  it('discardChanges returns 409 when the campaign ended meanwhile', async () => {
+    const id = await approved();
+    const campaign = await service.get(ctx.a.admin, id);
+    await service.saveRunning(
+      ctx.a.admin,
+      id,
+      same(campaign, { dailyBudgetCents: 4000 })
+    );
+    // the status is read, then the campaign ends before the discard is written
+    const find = ctx.repository.findOne.bind(ctx.repository);
+    vi.spyOn(ctx.repository, 'findOne').mockImplementationOnce(
+      async (orgIds, campaignId) => {
+        const row = await find(orgIds, campaignId);
+        await service.end(ctx.a.admin, id);
+
+        return row;
+      }
+    );
+
+    await expect(service.discardChanges(ctx.a.admin, id)).rejects.toMatchObject(
+      { status: 409 }
+    );
+    const after = await service.get(ctx.a.admin, id);
+    expect(after.pendingDailyBudgetCents).toBe(4000);
+  });
+
+  it('a pending copy removed and a new copy added in the same save both work', async () => {
+    const id = await approved();
+    const campaign = await service.get(ctx.a.admin, id);
+    const first = await service.saveRunning(
+      ctx.a.admin,
+      id,
+      same(campaign, { copies: withNewCopy(campaign) })
+    );
+    const dropped = first.campaign.copies.find(({ pending }) => pending)!;
+
+    const result = await service.saveRunning(
+      ctx.a.admin,
+      id,
+      same(campaign, {
+        copies: [
+          ...same(campaign).copies,
+          { name: 'Four', text: 'Run further', enabled: true },
+        ],
+      })
+    );
+
+    const added = result.campaign.copies.find(({ name }) => name === 'Four')!;
+    expect(result.pending.sort()).toEqual(
+      [`copy_new:${added.id}`, `copy_removed:${dropped.id}`].sort()
+    );
+    expect(result.campaign.copies.map(({ id: copy }) => copy)).toContain(
+      added.id
+    );
+    expect(result.campaign.copies.map(({ id: copy }) => copy)).not.toContain(
+      dropped.id
+    );
+    const row = await ctx.prisma.adCopy.findUniqueOrThrow({
+      where: { id: dropped.id },
+      select: { deletedAt: true },
+    });
+    expect(row.deletedAt).not.toBeNull();
+  });
 });

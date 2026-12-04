@@ -38,6 +38,7 @@ export const buildAds = (prisma: PrismaService) =>
   new AdsRepository(
     new PrismaRepository<'adCampaign'>(prisma),
     new PrismaRepository<'userOrganization'>(prisma),
+    new PrismaRepository<'user'>(prisma),
     new PrismaRepository<'organization'>(prisma),
     new PrismaRepository<'media'>(prisma),
     new PrismaTransaction(prisma)
@@ -129,7 +130,9 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
       data: {
         organizationId: orgId,
         name: `ads-${makeId(8)}`,
-        path: `https://fixture.test/${makeId(8)}.${type === 'image' ? 'png' : 'mp4'}`,
+        path: `https://fixture.test/${makeId(8)}.${
+          type === 'image' ? 'png' : 'mp4'
+        }`,
         type,
       },
       select: { id: true },
@@ -138,10 +141,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return id;
   };
 
-  const seedCampaign = async (
-    orgId: string,
-    overrides: SeedOverrides = {}
-  ) => {
+  const seedCampaign = async (orgId: string, overrides: SeedOverrides = {}) => {
     const { id } = await prisma.adCampaign.create({
       data: {
         organizationId: orgId,

@@ -111,6 +111,7 @@ export class AdsRepository {
   constructor(
     private _campaign: PrismaRepository<'adCampaign'>,
     private _userOrganization: PrismaRepository<'userOrganization'>,
+    private _user: PrismaRepository<'user'>,
     private _organization: PrismaRepository<'organization'>,
     private _media: PrismaRepository<'media'>,
     private _transaction: PrismaTransaction
@@ -660,9 +661,31 @@ export class AdsRepository {
     });
   }
 
-  // The running edit was discarded: what waited is dropped
-  discardPending(id: string) {
+  // The running edit was discarded: what waited is dropped. With a guard, only
+  // while the status is one of guard.from and the campaign is as it was read:
+  // false means somebody changed it first and nothing was written
+  discardPending(
+    id: string,
+    guard?: { from: AdCampaignStatus[]; expectedUpdatedAt: Date }
+  ) {
     return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          ...(guard
+            ? {
+                status: { in: guard.from },
+                updatedAt: guard.expectedUpdatedAt,
+              }
+            : {}),
+        },
+        data: { pendingDailyBudgetCents: null },
+      });
+      if (count === 0) {
+        return false;
+      }
+
       await tx.adCopy.updateMany({
         where: { adCampaignId: id, pending: true, deletedAt: null },
         data: { deletedAt: new Date() },
@@ -671,11 +694,8 @@ export class AdsRepository {
         where: { adCampaignId: id, pending: true, deletedAt: null },
         data: { deletedAt: new Date() },
       });
-      await tx.adCampaign.update({
-        where: { id },
-        data: { pendingDailyBudgetCents: null },
-        select: { id: true },
-      });
+
+      return true;
     });
   }
 
@@ -761,7 +781,7 @@ export class AdsRepository {
 
   // The names behind authorId and editedByIds
   userNames(ids: string[]) {
-    return this._userOrganization.model.user.findMany({
+    return this._user.model.user.findMany({
       where: { id: { in: ids } },
       select: { id: true, name: true },
     });
