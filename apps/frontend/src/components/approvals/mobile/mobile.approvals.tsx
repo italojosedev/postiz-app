@@ -25,16 +25,15 @@ import {
   SwipeDirection,
   useSwipe,
 } from '@gitroom/frontend/components/approvals/mobile/use.swipe';
+import {
+  RoundButtons,
+  roundActions,
+} from '@gitroom/frontend/components/approvals/mobile/round.buttons';
 import { PassSheet } from '@gitroom/frontend/components/approvals/mobile/pass.sheet';
 import { ReworkSheet } from '@gitroom/frontend/components/approvals/mobile/rework.sheet';
 import { DetailsSheet } from '@gitroom/frontend/components/approvals/mobile/details.sheet';
 import { MobileSummary } from '@gitroom/frontend/components/approvals/mobile/mobile.summary';
-import {
-  CheckmarkIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CloseIcon,
-} from '@gitroom/frontend/components/ui/icons';
+import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
 
 type Sheet = 'pass' | 'rework' | 'details';
 
@@ -43,62 +42,6 @@ interface ToastState {
   title: string;
   body: string;
 }
-
-// The classes are written in full so Tailwind finds them
-const actions = [
-  {
-    dir: 'left' as const,
-    ring: 'border-[#f97066] text-[#f97066]',
-    fill: 'bg-[#f97066] text-white',
-    stamp: 'border-[#f97066] text-[#f97066]',
-    size: 64,
-  },
-  {
-    dir: 'down' as const,
-    ring: 'border-[#ffac30] text-[#ffac30]',
-    fill: 'bg-[#ffac30] text-white',
-    stamp: 'border-[#ffac30] text-[#ffac30]',
-    size: 52,
-  },
-  {
-    dir: 'up' as const,
-    ring: 'border-newTableTextFocused text-newTableTextFocused',
-    fill: 'bg-newTableTextFocused text-white',
-    stamp: 'border-newTableTextFocused text-newTableTextFocused',
-    size: 52,
-  },
-  {
-    dir: 'right' as const,
-    ring: 'border-[#32d583] text-[#32d583]',
-    fill: 'bg-[#32d583] text-white',
-    stamp: 'border-[#32d583] text-[#32d583]',
-    size: 64,
-  },
-];
-
-const ActionIcon: FC<{ dir: SwipeDirection }> = ({ dir }) => {
-  if (dir === 'left') {
-    return <CloseIcon size={24} />;
-  }
-  if (dir === 'right') {
-    return <CheckmarkIcon width={22} height={16} />;
-  }
-  return (
-    <span className="flex flex-col items-center -space-y-[10px]">
-      {dir === 'up' ? (
-        <>
-          <ChevronUpIcon size={22} />
-          <ChevronUpIcon size={22} />
-        </>
-      ) : (
-        <>
-          <ChevronDownIcon size={22} />
-          <ChevronDownIcon size={22} />
-        </>
-      )}
-    </span>
-  );
-};
 
 const OrganizationFilter: FC<{
   orgIds: string[] | null;
@@ -373,7 +316,7 @@ export const MobileApprovals: FC = () => {
                   <span
                     className={clsx(
                       'absolute left-1/2 top-[20%] -translate-x-1/2 -rotate-[8deg] px-3 py-1 rounded-[8px] border-[3px] bg-black/50 text-[28px] font-bold tracking-wider pointer-events-none',
-                      actions.find((a) => a.dir === stamp)?.stamp
+                      roundActions.find((a) => a.dir === stamp)?.stamp
                     )}
                   >
                     {stamps[stamp]}
@@ -452,34 +395,14 @@ export const MobileApprovals: FC = () => {
               </div>
             </div>
           ) : (
-            <div className="flex items-end justify-between px-[4px]">
-              {actions.map((action) => {
-                const active = stamp === action.dir;
-                const size = action.size + (active ? 12 : 0);
-                return (
-                  <button
-                    key={action.dir}
-                    type="button"
-                    disabled={busy || !top}
-                    onClick={() => decide(action.dir)}
-                    className="flex flex-col items-center gap-[6px] text-[12px] text-textItemBlur disabled:opacity-60"
-                  >
-                    <span
-                      style={{ width: size, height: size }}
-                      className={clsx(
-                        'rounded-full border-2 flex items-center justify-center transition-all',
-                        active ? action.fill : action.ring
-                      )}
-                    >
-                      <ActionIcon dir={action.dir} />
-                    </span>
-                    <span className={clsx(active && action.ring)}>
-                      {active ? releases[action.dir] : names[action.dir]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <RoundButtons
+              onDecide={decide}
+              labels={names}
+              releases={releases}
+              active={stamp}
+              disabled={busy || !top}
+              showLabels
+            />
           )}
         </>
       )}

@@ -138,6 +138,8 @@ describe('mobile sheets', () => {
       const counter = screen.getByTestId(`campaign-counter-${label}`);
       expect(counter.textContent).toBe(`${label}1`);
     }
+    expect(screen.getByText('ALYA · $100 · 45 min')).toBeTruthy();
+    expect(screen.getByText('ALYA · $50 · 45 min')).toBeTruthy();
     expect(screen.getByText('ALYA · Budget is too high')).toBeTruthy();
     expect(screen.getByText('ALYA · version 2 is being prepared')).toBeTruthy();
     fireEvent.click(screen.getByText('Open the calendar'));

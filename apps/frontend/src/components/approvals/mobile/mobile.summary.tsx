@@ -49,7 +49,9 @@ export const MobileSummary: FC<{ orgIds: string[] | null }> = ({ orgIds }) => {
         c.passReason ? passReasonLabel(t, c.passReason) : ''
       }`;
     }
-    return `${c.organization.name} · ${formatMoney(c.budgetCents)} · ${formatRender(
+    // The boost doubles the budget, derived from the status
+    const budget = c.status === 'BOOSTED' ? c.budgetCents * 2 : c.budgetCents;
+    return `${c.organization.name} · ${formatMoney(budget)} · ${formatRender(
       t,
       c.renderMinutes
     )}`;

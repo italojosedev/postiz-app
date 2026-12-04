@@ -1,7 +1,6 @@
 'use client';
 
 import { FC } from 'react';
-import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { capitalize } from 'lodash';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -15,12 +14,7 @@ import {
 } from '@gitroom/frontend/components/approvals/campaign.format';
 import { SwipeDirection } from '@gitroom/frontend/components/approvals/mobile/use.swipe';
 import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
-import {
-  CheckmarkIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CloseIcon,
-} from '@gitroom/frontend/components/ui/icons';
+import { RoundButtons } from '@gitroom/frontend/components/approvals/mobile/round.buttons';
 
 const Section: FC<{ title: string; children: React.ReactNode }> = ({
   title,
@@ -31,33 +25,6 @@ const Section: FC<{ title: string; children: React.ReactNode }> = ({
     {children}
   </div>
 );
-
-// The classes are written in full so Tailwind finds them
-const buttons = [
-  { dir: 'left' as const, ring: 'border-[#f97066] text-[#f97066]' },
-  { dir: 'down' as const, ring: 'border-[#ffac30] text-[#ffac30]' },
-  {
-    dir: 'up' as const,
-    ring: 'border-newTableTextFocused text-newTableTextFocused',
-  },
-  { dir: 'right' as const, ring: 'border-[#32d583] text-[#32d583]' },
-];
-
-const ButtonIcon: FC<{ dir: SwipeDirection }> = ({ dir }) => {
-  if (dir === 'left') {
-    return <CloseIcon size={24} />;
-  }
-  if (dir === 'right') {
-    return <CheckmarkIcon width={22} height={16} />;
-  }
-  const Chevron = dir === 'up' ? ChevronUpIcon : ChevronDownIcon;
-  return (
-    <span className="flex flex-col items-center -space-y-[10px]">
-      <Chevron size={22} />
-      <Chevron size={22} />
-    </span>
-  );
-};
 
 export const DetailsSheet: FC<{
   campaign: CampaignView;
@@ -159,21 +126,8 @@ export const DetailsSheet: FC<{
           </div>
         </Section>
       </div>
-      <div className="sticky bottom-0 flex items-center justify-between px-[8px] py-[16px] bg-newBgColorInner">
-        {buttons.map((button) => (
-          <button
-            key={button.dir}
-            type="button"
-            aria-label={names[button.dir]}
-            onClick={() => onDecide(button.dir)}
-            className={clsx(
-              'w-[64px] h-[64px] rounded-full border-2 flex items-center justify-center',
-              button.ring
-            )}
-          >
-            <ButtonIcon dir={button.dir} />
-          </button>
-        ))}
+      <div className="sticky bottom-0 py-[16px] bg-newBgColorInner">
+        <RoundButtons onDecide={onDecide} labels={names} />
       </div>
     </BottomSheet>
   );
