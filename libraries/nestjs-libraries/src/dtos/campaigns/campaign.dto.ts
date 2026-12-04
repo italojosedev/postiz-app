@@ -1,5 +1,6 @@
 import {
   ArrayMaxSize,
+  ArrayUnique,
   ArrayMinSize,
   IsArray,
   IsDateString,
@@ -14,8 +15,13 @@ import {
   Matches,
   MaxLength,
   Min,
+  Validate,
   ValidateNested,
 } from 'class-validator';
+import {
+  ValidUrlExtension,
+  ValidUrlPath,
+} from '@gitroom/helpers/utils/valid.url.path';
 import { Transform, Type } from 'class-transformer';
 import { CampaignPassReason, CampaignStatus } from '@prisma/client';
 
@@ -72,6 +78,8 @@ export class CampaignVersionDto {
 
   @IsOptional()
   @IsUrl()
+  @Validate(ValidUrlPath)
+  @Validate(ValidUrlExtension)
   imageUrl?: string;
 
   @IsInt()
@@ -91,6 +99,9 @@ export class CampaignVersionDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(20)
+  @ArrayUnique((channel: CampaignChannelDto) => channel.integrationId, {
+    message: 'Use each channel only once.',
+  })
   @ValidateNested({ each: true })
   @Type(() => CampaignChannelDto)
   channels: CampaignChannelDto[];

@@ -197,6 +197,7 @@ export class CampaignsService {
     return this._decide(userId, id, {
       status: CampaignStatus.PASSED,
       passReason: body.reason,
+      failure: Prisma.DbNull,
     });
   }
 
@@ -204,6 +205,7 @@ export class CampaignsService {
     return this._decide(userId, id, {
       status: CampaignStatus.REWORKING,
       reworkNote: body.note,
+      failure: Prisma.DbNull,
     });
   }
 
@@ -407,6 +409,7 @@ export class CampaignsService {
       status: CampaignStatus;
       passReason?: CampaignPassReason;
       reworkNote?: string;
+      failure?: typeof Prisma.DbNull;
     }
   ) {
     const orgIds = await this._allowedOrgIds(userId);
@@ -543,7 +546,11 @@ export class CampaignsService {
           }
         ),
         changes: (version.changes as unknown as CampaignChange[]) ?? [],
-        reworkNote: row.reworkNote,
+        // addVersion clears the campaign's note, so a v2 reads it from its version
+        reworkNote:
+          row.status === CampaignStatus.REWORKING
+            ? row.reworkNote
+            : version.reworkNote,
         passReason: row.passReason,
         decidedAt: row.decidedAt?.toISOString() ?? null,
         failure: row.failure as unknown as CampaignFailure | null,

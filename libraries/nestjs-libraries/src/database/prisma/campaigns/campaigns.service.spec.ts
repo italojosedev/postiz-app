@@ -116,6 +116,7 @@ describe('CampaignsService', () => {
       where: { campaignId_version: { campaignId: id, version: 2 } },
     });
     expect(stored?.reworkNote).toBe('Cheaper');
+    expect(view.reworkNote).toBe('Cheaper');
   });
 
   it('addVersion on AWAITING is 409', async () => {
@@ -301,11 +302,16 @@ describe('CampaignsService', () => {
   });
 
   it('pass and rework work from FAILED', async () => {
+    const failure = { at: new Date().toISOString(), channels: [] };
     const failedPass = await ctx.seedCampaign(ctx.a.id, {
       status: CampaignStatus.FAILED,
     });
     const failedRework = await ctx.seedCampaign(ctx.a.id, {
       status: CampaignStatus.FAILED,
+    });
+    await ctx.prisma.campaign.updateMany({
+      where: { id: { in: [failedPass, failedRework] } },
+      data: { failure },
     });
 
     expect(
@@ -319,6 +325,10 @@ describe('CampaignsService', () => {
       (await service.rework(ctx.a.admin, failedRework, { note: 'Retry' }))
         .status
     ).toBe(CampaignStatus.REWORKING);
+    for (const id of [failedPass, failedRework]) {
+      const row = await ctx.prisma.campaign.findUnique({ where: { id } });
+      expect(row?.failure).toBeNull();
+    }
   });
 
   it('addVersion is 409 when the campaign is versioned meanwhile', async () => {
@@ -369,6 +379,52 @@ describe('CampaignsService', () => {
       );
 
       expect(errors.map(({ property }) => property)).toEqual(['channels']);
+    });
+
+    it('CampaignVersionDto rejects duplicate integrationIds', async () => {
+      const [channel] = version().channels;
+      const errors = await validate(
+        plainToInstance(CampaignVersionDto, {
+          ...version(),
+          channels: [channel, { ...channel, time: '10:00' }],
+        })
+      );
+
+      expect(errors.map(({ property }) => property)).toEqual(['channels']);
+    });
+
+    it('CampaignVersionDto rejects an image url with a bad extension', async () => {
+      const errors = await validate(
+        plainToInstance(CampaignVersionDto, {
+          ...version(),
+          imageUrl: 'https://example.com/file.exe',
+        })
+      );
+
+      expect(errors.map(({ property }) => property)).toEqual(['imageUrl']);
+    });
+
+    it('CampaignVersionDto rejects an image url outside RESTRICT_UPLOAD_DOMAINS', async () => {
+      process.env.RESTRICT_UPLOAD_DOMAINS = 'cdn.postiz.test';
+      try {
+        const errors = await validate(
+          plainToInstance(CampaignVersionDto, {
+            ...version(),
+            imageUrl: 'https://example.com/pic.png',
+          })
+        );
+        const ok = await validate(
+          plainToInstance(CampaignVersionDto, {
+            ...version(),
+            imageUrl: 'https://cdn.postiz.test/pic.png',
+          })
+        );
+
+        expect(errors.map(({ property }) => property)).toEqual(['imageUrl']);
+        expect(ok).toEqual([]);
+      } finally {
+        delete process.env.RESTRICT_UPLOAD_DOMAINS;
+      }
     });
   });
 });
