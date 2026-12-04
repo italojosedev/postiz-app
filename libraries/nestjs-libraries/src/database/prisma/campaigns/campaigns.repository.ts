@@ -174,11 +174,11 @@ export class CampaignsRepository {
   async transition(
     id: string,
     from: CampaignStatus[],
-    data: Prisma.CampaignUpdateInput
+    data: Prisma.CampaignUncheckedUpdateManyInput
   ) {
     const { count } = await this._campaign.model.campaign.updateMany({
       where: { id, status: { in: from } },
-      data: data as Prisma.CampaignUpdateManyMutationInput,
+      data,
     });
 
     return count > 0;

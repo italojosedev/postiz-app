@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CampaignStatus } from '@prisma/client';
+import { CampaignPassReason, CampaignStatus } from '@prisma/client';
 import {
   CampaignOrgs,
   createCampaignOrgs,
@@ -92,6 +92,28 @@ describe('CampaignsRepository', () => {
 
     const row = await ctx.repository.findOne([ctx.a.id], id);
     expect(row?.status).toBe(CampaignStatus.PASSED);
+  });
+
+  it('transition writes the decider, the decision time and the pass reason', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+    const decidedAt = new Date('2031-04-01T08:00:00Z');
+
+    expect(
+      await ctx.repository.transition(id, [CampaignStatus.AWAITING], {
+        status: CampaignStatus.PASSED,
+        decidedById: ctx.a.admin,
+        decidedAt,
+        passReason: CampaignPassReason.BUDGET_TOO_HIGH,
+      })
+    ).toBe(true);
+
+    const row = await ctx.prisma.campaign.findUnique({ where: { id } });
+    expect(row).toMatchObject({
+      status: CampaignStatus.PASSED,
+      decidedById: ctx.a.admin,
+      decidedAt,
+      passReason: CampaignPassReason.BUDGET_TOO_HIGH,
+    });
   });
 
   it("findOne returns null for another org's campaign id", async () => {
