@@ -1235,5 +1235,6 @@
   "campaign_could_not_approve": "Could not approve this campaign",
   "campaign_failed_invalid": "The post for {{channel}} of {{org}} is not valid, so it cannot be scheduled.",
   "campaign_failed_disconnected": "The {{channel}} channel of {{org}} is disconnected, so its post cannot be scheduled.",
-  "campaign_failed_nothing": "Nothing was scheduled and no budget was spent. The card is back in your queue."
+  "campaign_failed_nothing": "Nothing was scheduled and no budget was spent. The card is back in your queue.",
+  "campaign_all_caught_up": "All caught up"
 }
