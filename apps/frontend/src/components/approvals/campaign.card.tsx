@@ -14,7 +14,7 @@ import {
   whatGetsMade,
 } from '@gitroom/frontend/components/approvals/campaign.format';
 
-const CampaignChanges: FC<{ campaign: CampaignView }> = ({ campaign }) => {
+export const CampaignChanges: FC<{ campaign: CampaignView }> = ({ campaign }) => {
   const t = useT();
   const [note, setNote] = useState(false);
 

@@ -1263,5 +1263,22 @@
   "campaign_pass_title": "Why are you passing?",
   "campaign_rework_send": "Send for rework",
   "campaign_rework_cancel": "Cancel, put the card back",
-  "campaign_rework_title": "What should be changed?"
+  "campaign_rework_title": "What should be changed?",
+  "campaign_status_failed": "Failed",
+  "campaign_organizations": "Organizations",
+  "campaign_not_scheduled": "Not scheduled",
+  "campaign_column_campaign": "Campaign",
+  "campaign_column_budget": "Budget",
+  "campaign_column_render": "Render",
+  "campaign_column_problem": "Problem",
+  "campaign_of_left": "of {{amount}} left",
+  "campaign_problem_disconnected": "Channel disconnected",
+  "campaign_problem_invalid": "Post is not valid",
+  "campaign_problem_held_back": "Held back",
+  "campaign_failed_desktop": "You approved it at {{time}}, but nothing was scheduled and no budget was spent.",
+  "campaign_reconnect": "Reconnect {{channel}}",
+  "campaign_already_decided": "This campaign was already decided.",
+  "campaign_passed_toast": "Passed · {{org}} {{name}}",
+  "campaign_arrow_hint": "Arrow keys decide the selected campaign",
+  "campaign_none_here": "No campaigns here."
 }

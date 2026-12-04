@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+
+const t: any = (_key: string, value: string, vars: any = {}) =>
+  value.replace(/{{(\w+)}}/g, (_m, name) => String(vars[name]));
+
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => t,
+}));
+
+const decisions = vi.hoisted(() => ({
+  approve: vi.fn(),
+  boost: vi.fn(),
+  pass: vi.fn(),
+  rework: vi.fn(),
+}));
+const mutate = vi.hoisted(() => vi.fn());
+const push = vi.hoisted(() => vi.fn());
+const show = vi.hoisted(() => vi.fn());
+const openModal = vi.hoisted(() => vi.fn());
+const useCampaigns = vi.hoisted(() => vi.fn());
+const state = vi.hoisted(() => ({ rows: [] as any[] }));
+
+vi.mock('swr', () => ({ useSWRConfig: () => ({ mutate }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show }),
+}));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => ({ openModal }),
+}));
+vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
+  useProviderNames: () => ({ data: { x: 'X', facebook: 'Meta' } }),
+  useApprovalOrganizations: () => ({
+    data: [
+      { id: 'o1', name: 'ALYA' },
+      { id: 'o2', name: 'Gamelo' },
+    ],
+  }),
+  useCampaigns,
+  useCampaignCounts: () => ({
+    data: {
+      AWAITING: 2,
+      REWORKING: 1,
+      APPROVED: 12,
+      BOOSTED: 2,
+      PASSED: 4,
+      FAILED: 1,
+    },
+  }),
+  useCampaignDecision: () => decisions,
+}));
+
+import { DesktopApprovals } from '@gitroom/frontend/components/approvals/desktop/desktop.approvals';
+
+const channel = (id: string, name: string, provider: string) => ({
+  integrationId: id,
+  kind: 'POST' as const,
+  time: '10:00',
+  name,
+  picture: null as string | null,
+  providerIdentifier: provider,
+  scheduledAt: '2026-12-01T10:00:00',
+});
+
+const campaign = (over: any = {}) => ({
+  id: 'c1',
+  organization: { id: 'o1', name: 'ALYA' },
+  name: 'Holiday Drop',
+  status: 'AWAITING',
+  publishDate: '2026-12-01T10:00:00',
+  version: 1,
+  copy: 'Copy of the drop',
+  imagePrompt: null,
+  imageUrl: null,
+  budgetCents: 5000,
+  videoSeconds: null,
+  renderMinutes: 45,
+  channels: [channel('i1', 'Acme X', 'x'), channel('i2', 'Acme Meta', 'facebook')],
+  changes: [],
+  reworkNote: null,
+  passReason: null,
+  decidedAt: null,
+  failure: null,
+  remainingCents: 12000,
+  renderPosition: null,
+  ...over,
+});
+
+const two = () => [
+  campaign(),
+  campaign({ id: 'c2', name: 'City services', organization: { id: 'o2', name: 'Gamelo' } }),
+];
+
+beforeEach(() => {
+  state.rows = two();
+  useCampaigns.mockImplementation(() => ({ data: state.rows }));
+  decisions.approve.mockResolvedValue({
+    ok: true,
+    campaign: campaign({ status: 'APPROVED' }),
+  });
+  mutate.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('DesktopApprovals', () => {
+  it('tabs show counts and switch the status filter', () => {
+    render(<DesktopApprovals />);
+    expect(useCampaigns).toHaveBeenLastCalledWith(['AWAITING'], null);
+    expect(screen.getByText('12')).toBeTruthy();
+    fireEvent.click(screen.getByText('Boosted'));
+    expect(useCampaigns).toHaveBeenLastCalledWith(['BOOSTED'], null);
+    expect(screen.queryByText('Arrow keys decide the selected campaign')).toBeNull();
+  });
+
+  it('unchecking an organization removes it from the hook filter', () => {
+    render(<DesktopApprovals />);
+    fireEvent.click(screen.getByLabelText('ALYA'));
+    expect(useCampaigns).toHaveBeenLastCalledWith(['AWAITING'], ['o2']);
+    fireEvent.click(screen.getByLabelText('Gamelo'));
+    expect(useCampaigns).toHaveBeenLastCalledWith(['AWAITING'], []);
+  });
+
+  it('ArrowRight approves the selected campaign and selects the next', async () => {
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(decisions.approve).toHaveBeenCalledWith('c1', undefined));
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith('Approved · ALYA Holiday Drop', 'success')
+    );
+    expect(mutate).toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined));
+  });
+
+  it('ArrowLeft opens the pass modal', () => {
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(openModal).toHaveBeenCalledTimes(1);
+    expect(decisions.pass).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys do nothing while typing in an input', () => {
+    render(<DesktopApprovals />);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    fireEvent.keyDown(input, { key: 'ArrowRight' });
+    expect(decisions.approve).not.toHaveBeenCalled();
+    input.remove();
+  });
+
+  it('a FAILED campaign shows Approve without X and Reconnect X', () => {
+    state.rows = [
+      campaign({
+        status: 'FAILED',
+        decidedAt: '2026-12-01T09:42:00',
+        failure: {
+          at: '2026-12-01T09:42:00',
+          channels: [
+            { integrationId: 'i1', problem: 'DISCONNECTED' },
+            { integrationId: 'i2', problem: 'HELD_BACK' },
+          ],
+        },
+      }),
+    ];
+    render(<DesktopApprovals />);
+    fireEvent.click(screen.getByText('Approve without X'));
+    expect(decisions.approve).toHaveBeenCalledWith('c1', ['i1']);
+    fireEvent.click(screen.getByText('Reconnect X'));
+    expect(push).toHaveBeenCalledWith('/launches');
+    expect(screen.getByText('Channel disconnected')).toBeTruthy();
+    expect(screen.getByText('Held back')).toBeTruthy();
+  });
+});
