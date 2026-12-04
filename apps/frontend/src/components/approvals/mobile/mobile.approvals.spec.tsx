@@ -115,6 +115,7 @@ const drag = (dx: number, dy: number) => {
     clientX: 100 + dx,
     clientY: 100 + dy,
     pointerId: 1,
+    buttons: 1,
   });
   fireEvent.pointerUp(card, {
     clientX: 100 + dx,
@@ -293,5 +294,73 @@ describe('MobileApprovals', () => {
     await waitFor(() =>
       expect(screen.queryByText('Approved, but the video is not queued')).toBeNull()
     );
+  });
+
+  it('a move without a pressed button drops the gesture', async () => {
+    render(<MobileApprovals />);
+    const card = screen.getByTestId('campaign-deck-card');
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 100, pointerId: 1, buttons: 1 });
+    fireEvent.pointerMove(card, { clientX: 130, clientY: 100, pointerId: 1, buttons: 1 });
+    fireEvent.pointerMove(card, { clientX: 260, clientY: 100, pointerId: 1, buttons: 0 });
+    fireEvent.pointerUp(card, { clientX: 260, clientY: 100, pointerId: 1 });
+    await act(async () => {});
+    expect(decisions.approve).not.toHaveBeenCalled();
+    expect(card.style.transform).toContain('translate(0px, 0px)');
+  });
+
+  it('ignores the pointers of a second finger', async () => {
+    render(<MobileApprovals />);
+    const card = screen.getByTestId('campaign-deck-card');
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(card, { clientX: 300, clientY: 100, pointerId: 2, buttons: 1 });
+    fireEvent.pointerUp(card, { clientX: 300, clientY: 100, pointerId: 2 });
+    await act(async () => {});
+    expect(decisions.approve).not.toHaveBeenCalled();
+    fireEvent.pointerMove(card, { clientX: 220, clientY: 100, pointerId: 1, buttons: 1 });
+    fireEvent.pointerUp(card, { clientX: 220, clientY: 100, pointerId: 1 });
+    await waitFor(() => expect(decisions.approve).toHaveBeenCalled());
+  });
+
+  it('Approve without X counts only the scheduled posts in the toast', async () => {
+    state.rows = [
+      campaign({
+        status: 'FAILED',
+        failure: {
+          at: '2026-12-01T09:00:00Z',
+          channels: [{ integrationId: 'i1', problem: 'DISCONNECTED' }],
+        },
+      }),
+    ];
+    render(<MobileApprovals />);
+    fireEvent.click(screen.getByText('Approve without X'));
+    expect(
+      await screen.findByText('1 post is on the calendar for Tue, Dec 1.')
+    ).toBeTruthy();
+  });
+
+  it('a deleted channel is named Disconnected channel and has no icon', () => {
+    state.rows = [
+      campaign({
+        status: 'FAILED',
+        channels: [{ ...channel('i1', 'Disconnected channel', ''), providerIdentifier: '' }],
+        failure: {
+          at: '2026-12-01T09:00:00Z',
+          channels: [{ integrationId: 'i1', problem: 'DISCONNECTED' }],
+        },
+      }),
+    ];
+    const { container } = render(<MobileApprovals />);
+    expect(screen.getByText('Approve without Disconnected channel')).toBeTruthy();
+    expect(container.querySelector('img[src="/icons/platforms/.png"]')).toBeNull();
+  });
+
+  it('the boost preview hides the queue position before approval', () => {
+    state.rows = [campaign({ videoSeconds: 30 })];
+    render(<MobileApprovals />);
+    const card = screen.getByTestId('campaign-deck-card');
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(card, { clientX: 100, clientY: 20, pointerId: 1, buttons: 1 });
+    expect(screen.getByText('First in queue')).toBeTruthy();
+    expect(screen.queryByText(/^#.* in queue$/)).toBeNull();
   });
 });

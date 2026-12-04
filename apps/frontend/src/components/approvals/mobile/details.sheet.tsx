@@ -2,7 +2,6 @@
 
 import { FC } from 'react';
 import dayjs from 'dayjs';
-import { capitalize } from 'lodash';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   CampaignView,
@@ -11,6 +10,7 @@ import {
 import {
   formatMoney,
   formatRender,
+  providerLabel,
 } from '@gitroom/frontend/components/approvals/campaign.format';
 import { SwipeDirection } from '@gitroom/frontend/components/approvals/mobile/use.swipe';
 import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
@@ -79,15 +79,20 @@ export const DetailsSheet: FC<{
                 className="flex items-center gap-[12px]"
               >
                 <span className="w-[28px] h-[28px] rounded-[8px] bg-newColColor flex items-center justify-center">
-                  <img
-                    src={`/icons/platforms/${channel.providerIdentifier}.png`}
-                    alt={channel.name}
-                    className="w-[14px] h-[14px]"
-                  />
+                  {!!channel.providerIdentifier && (
+                    <img
+                      src={`/icons/platforms/${channel.providerIdentifier}.png`}
+                      alt={channel.name}
+                      className="w-[14px] h-[14px]"
+                    />
+                  )}
                 </span>
                 <span className="flex-1">
-                  {providerNames?.[channel.providerIdentifier] ||
-                    capitalize(channel.providerIdentifier)}
+                  {providerLabel(
+                    t,
+                    providerNames || {},
+                    channel.providerIdentifier
+                  )}
                 </span>
                 <span className="text-textItemBlur">
                   {`${kinds[channel.kind]} · ${dayjs(channel.scheduledAt).format(

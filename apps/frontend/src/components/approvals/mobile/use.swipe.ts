@@ -24,7 +24,7 @@ export const useSwipe = (
   onRelease: (dir: SwipeDirection) => void,
   disabled = false
 ) => {
-  const origin = useRef<{ x: number; y: number } | null>(null);
+  const origin = useRef<{ x: number; y: number; id: number } | null>(null);
   const last = useRef({ dx: 0, dy: 0 });
   const [delta, setDelta] = useState({ dx: 0, dy: 0 });
   const [dragging, setDragging] = useState(false);
@@ -41,11 +41,15 @@ export const useSwipe = (
       if (disabled) {
         return;
       }
-      origin.current = { x: e.clientX, y: e.clientY };
+      origin.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
-      if (!origin.current) {
+      if (!origin.current || e.pointerId !== origin.current.id) {
         return;
+      }
+      // the button was released outside the card, so no pointerup came
+      if (e.buttons === 0) {
+        return reset();
       }
       const dx = e.clientX - origin.current.x;
       const dy = e.clientY - origin.current.y;
@@ -59,8 +63,8 @@ export const useSwipe = (
       last.current = { dx, dy };
       setDelta({ dx, dy });
     },
-    onPointerUp: () => {
-      if (!origin.current) {
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      if (!origin.current || e.pointerId !== origin.current.id) {
         return;
       }
       const { dx, dy } = last.current;

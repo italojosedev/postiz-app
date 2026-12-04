@@ -1,9 +1,8 @@
 'use client';
 
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
-import { capitalize } from 'lodash';
 import { useSWRConfig } from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
@@ -17,7 +16,10 @@ import {
   useRenderWaitingCampaigns,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import { CampaignCard } from '@gitroom/frontend/components/approvals/campaign.card';
-import { formatMoney } from '@gitroom/frontend/components/approvals/campaign.format';
+import {
+  formatMoney,
+  providerLabel,
+} from '@gitroom/frontend/components/approvals/campaign.format';
 import {
   ApprovalToast,
   ApprovalToastTone,
@@ -136,14 +138,14 @@ export const MobileApprovals: FC = () => {
     const identifier = c.channels.find(
       (channel) => channel.integrationId === integrationId
     )?.providerIdentifier;
-    return identifier
-      ? providerNames?.[identifier] || capitalize(identifier)
-      : '';
+    return providerLabel(t, providerNames || {}, identifier ?? '');
   };
   const blocked = top?.failure?.channels.filter(
     (channel) =>
       channel.problem === 'DISCONNECTED' || channel.problem === 'INVALID_POST'
   );
+
+  const closeToast = useCallback(() => setToast(null), []);
 
   const show = (tone: ApprovalToastTone, title: string, body: string) =>
     setToast({ tone, title, body });
@@ -186,12 +188,19 @@ export const MobileApprovals: FC = () => {
     }
   };
 
-  const approvedToast = (decided: CampaignView) => {
+  // excluded channels were not scheduled, so they are not counted
+  const approvedToast = (decided: CampaignView, excluded: string[] = []) => {
+    const scheduled = {
+      ...decided,
+      channels: decided.channels.filter(
+        ({ integrationId }) => !excluded.includes(integrationId)
+      ),
+    };
     if (decided.renderWaiting) {
-      setWorkerToast(decided);
+      setWorkerToast(scheduled);
       return;
     }
-    const count = decided.channels.length;
+    const count = scheduled.channels.length;
     const date = dayjs(decided.publishDate).format('ddd, MMM D');
     const calendar =
       count === 1
@@ -242,7 +251,9 @@ export const MobileApprovals: FC = () => {
   };
 
   const approve = (campaign: CampaignView, exclude?: string[]) =>
-    settle(campaign, decisions.approve(campaign.id, exclude), approvedToast);
+    settle(campaign, decisions.approve(campaign.id, exclude), (decided) =>
+      approvedToast(decided, exclude)
+    );
 
   const decide = (dir: SwipeDirection) => {
     if (!top || busy) {
@@ -371,16 +382,15 @@ export const MobileApprovals: FC = () => {
                   <div className="flex justify-between">
                     <span>{t('campaign_video_render', 'Video render')}</span>
                     <span>
-                      <s className="text-textItemBlur me-1">
-                        {t(
-                          'campaign_position_in_queue',
-                          '#{{position}} in queue',
-                          {
-                            position:
-                              top.renderPosition ?? t('campaign_next', 'next'),
-                          }
-                        )}
-                      </s>
+                      {top.renderPosition !== null && (
+                        <s className="text-textItemBlur me-1">
+                          {t(
+                            'campaign_position_in_queue',
+                            '#{{position}} in queue',
+                            { position: top.renderPosition }
+                          )}
+                        </s>
+                      )}
                       <b className="text-newTableTextFocused">
                         {t('campaign_first_in_queue', 'First in queue')}
                       </b>
@@ -467,7 +477,7 @@ export const MobileApprovals: FC = () => {
             <ApprovalToast
               tone={toast.tone}
               title={toast.title}
-              onClose={() => setToast(null)}
+              onClose={closeToast}
             >
               {toast.body}
             </ApprovalToast>
