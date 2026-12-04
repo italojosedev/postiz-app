@@ -4,24 +4,8 @@ import { FC } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useCampaigns } from '@gitroom/frontend/components/approvals/approvals.hooks';
+import { MobileApprovals } from '@gitroom/frontend/components/approvals/mobile/mobile.approvals';
 import { CampaignCard } from '@gitroom/frontend/components/approvals/campaign.card';
-
-// Placeholder until the mobile deck lands
-const MobileApprovals: FC = () => {
-  const t = useT();
-  const { data } = useCampaigns(['AWAITING', 'FAILED'], null);
-  const first = data?.[0];
-  return (
-    <div className="flex-1 p-[16px]">
-      {first && (
-        <CampaignCard
-          campaign={first}
-          statusLabel={t('campaign_awaiting', 'Awaiting approval')}
-        />
-      )}
-    </div>
-  );
-};
 
 // Placeholder until the desktop queue lands
 const DesktopApprovals: FC = () => {
