@@ -161,6 +161,7 @@ export class MediaRepository {
         alt: true,
         thumbnailTimestamp: true,
         createdAt: true,
+        type: true,
       },
       skip: pageNum * 18,
       take: 18,

@@ -1,0 +1,146 @@
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { User } from '@prisma/client';
+import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import {
+  AdDraftDto,
+  AdLandingDto,
+  AdLimitsDto,
+  AdListQueryDto,
+  AdMediaQueryDto,
+  AdRunningEditDto,
+} from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+
+// An absent or empty filter means every organization the user administers
+const orgIdsOf = (orgs?: string) => (orgs ? orgs.split(',') : undefined);
+
+@ApiTags('Ads')
+@Controller('/ads')
+export class AdsController {
+  constructor(private _adsService: AdsService) {}
+
+  @Get('/organizations')
+  async organizations(@GetUserFromRequest() user: User) {
+    return this._adsService.organizations(user.id);
+  }
+
+  @Get('/counts')
+  async counts(
+    @GetUserFromRequest() user: User,
+    @Query('orgs') orgs?: string,
+    @Query('madeBy') madeBy?: 'AI' | 'HUMAN'
+  ) {
+    return this._adsService.counts(user.id, orgIdsOf(orgs), madeBy);
+  }
+
+  @Get('/limits')
+  async limits(@GetUserFromRequest() user: User, @Query('orgs') orgs?: string) {
+    return this._adsService.limits(user.id, orgIdsOf(orgs));
+  }
+
+  @Put('/limits')
+  async saveLimits(
+    @GetUserFromRequest() user: User,
+    @Body() body: AdLimitsDto
+  ) {
+    return this._adsService.saveLimits(user.id, body);
+  }
+
+  @Get('/media')
+  async media(
+    @GetUserFromRequest() user: User,
+    @Query() query: AdMediaQueryDto
+  ) {
+    return this._adsService.media(user.id, query.org, query.page || 1);
+  }
+
+  @Post('/check-landing')
+  async checkLanding(@Body() body: AdLandingDto) {
+    return this._adsService.checkLanding(body.url);
+  }
+
+  @Get('/')
+  async list(@GetUserFromRequest() user: User, @Query() query: AdListQueryDto) {
+    return this._adsService.list(user.id, query);
+  }
+
+  @Post('/')
+  async create(@GetUserFromRequest() user: User, @Body() body: AdDraftDto) {
+    return this._adsService.create(user.id, body);
+  }
+
+  @Get('/:id')
+  async get(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.get(user.id, id);
+  }
+
+  @Get('/:id/checks')
+  async checks(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.campaignChecks(user.id, id);
+  }
+
+  @Put('/:id')
+  async update(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdDraftDto
+  ) {
+    return this._adsService.update(user.id, id, body);
+  }
+
+  @Put('/:id/running')
+  async saveRunning(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdRunningEditDto
+  ) {
+    return this._adsService.saveRunning(user.id, id, body);
+  }
+
+  @Post('/:id/send')
+  async send(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.send(user.id, id);
+  }
+
+  @Post('/:id/approve')
+  async approve(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.approve(user.id, id);
+  }
+
+  @Post('/:id/back-to-draft')
+  async backToDraft(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.backToDraft(user.id, id);
+  }
+
+  @Post('/:id/pause')
+  async pause(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.pause(user.id, id);
+  }
+
+  @Post('/:id/resume')
+  async resume(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.resume(user.id, id);
+  }
+
+  @Post('/:id/end')
+  async end(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.end(user.id, id);
+  }
+
+  @Post('/:id/changes/approve')
+  async approveChanges(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    return this._adsService.approveChanges(user.id, id);
+  }
+
+  @Post('/:id/changes/discard')
+  async discardChanges(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    return this._adsService.discardChanges(user.id, id);
+  }
+}

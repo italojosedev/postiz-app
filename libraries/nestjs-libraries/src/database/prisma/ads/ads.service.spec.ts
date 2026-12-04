@@ -8,6 +8,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
@@ -22,7 +23,10 @@ import {
   createAdsOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { AdDraftDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+
+const media = { getMedia: vi.fn() };
 
 describe('AdsService', () => {
   let ctx: AdsOrgs;
@@ -32,7 +36,7 @@ describe('AdsService', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    service = new AdsService(ctx.repository);
+    service = new AdsService(ctx.repository, media as unknown as MediaService);
     imageA = await ctx.seedMedia(ctx.a.id, 'image');
     imageB = await ctx.seedMedia(ctx.b.id, 'image');
   });
@@ -446,6 +450,44 @@ describe('AdsService', () => {
       });
       expect(fetchSpy).not.toHaveBeenCalled();
     });
+  });
+
+  it('media returns only the org files mapped to the five fields and 404s for a non-admin', async () => {
+    media.getMedia.mockResolvedValue({
+      pages: 2,
+      results: [
+        {
+          id: 'm1',
+          name: 'a.png',
+          originalName: 'secret.png',
+          path: 'https://fixture.test/a.png',
+          type: 'image',
+          thumbnail: null,
+          alt: 'alt',
+          createdAt: new Date(),
+        },
+      ],
+    });
+
+    expect(await service.media(ctx.a.admin, ctx.a.id, 3)).toEqual({
+      pages: 2,
+      results: [
+        {
+          id: 'm1',
+          name: 'a.png',
+          path: 'https://fixture.test/a.png',
+          type: 'image',
+          thumbnail: null,
+        },
+      ],
+    });
+    expect(media.getMedia).toHaveBeenCalledWith(ctx.a.id, 3);
+
+    media.getMedia.mockClear();
+    await expect(service.media(ctx.a.admin, ctx.b.id, 1)).rejects.toThrow(
+      NotFoundException
+    );
+    expect(media.getMedia).not.toHaveBeenCalled();
   });
 });
 

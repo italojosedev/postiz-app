@@ -213,6 +213,18 @@ export class AdListQueryDto {
   madeBy?: 'AI' | 'HUMAN';
 }
 
+export class AdMediaQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  org: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+}
+
 export class AdLandingDto {
   @IsString()
   @IsNotEmpty()

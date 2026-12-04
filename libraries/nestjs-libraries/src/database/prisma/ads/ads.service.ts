@@ -26,6 +26,7 @@ import {
   AdListQueryDto,
   AdRunningEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
 // One minimum for every currency: 5.00 a day per platform
@@ -152,7 +153,10 @@ const rankOf = (status: AdCampaignStatus) => {
 
 @Injectable()
 export class AdsService {
-  constructor(private _adsRepository: AdsRepository) {}
+  constructor(
+    private _adsRepository: AdsRepository,
+    private _mediaService: MediaService
+  ) {}
 
   organizations(userId: string) {
     return this._adsRepository.adminOrgs(userId);
@@ -191,6 +195,29 @@ export class AdsService {
 
   async get(userId: string, id: string) {
     return this._view(await this._allowedOrgIds(userId), id);
+  }
+
+  // The files an administrator can pick for the campaigns of an organization
+  async media(userId: string, orgId: string, page: number) {
+    await this._adminOrg(userId, orgId);
+    const { pages, results } = await this._mediaService.getMedia(orgId, page);
+
+    return {
+      pages,
+      results: results.map(({ id, name, path, type, thumbnail }) => ({
+        id,
+        name,
+        path,
+        type,
+        thumbnail,
+      })),
+    };
+  }
+
+  async campaignChecks(userId: string, id: string): Promise<AdCheck[]> {
+    const view = await this._view(await this._allowedOrgIds(userId), id);
+
+    return this.checks(view, true);
   }
 
   async create(userId: string, body: AdDraftDto) {
