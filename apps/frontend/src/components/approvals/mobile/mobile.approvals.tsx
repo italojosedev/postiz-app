@@ -243,6 +243,7 @@ export const MobileApprovals: FC = () => {
     const calendar =
       count === 1
         ? t('campaign_on_calendar_one', '1 post is on the calendar for {{date}}.', {
+            count,
             date,
           })
         : t(
@@ -301,7 +302,8 @@ export const MobileApprovals: FC = () => {
     return settle(top, decisions.rework(top.id, note), (decided) =>
       show(
         'warning',
-        t('campaign_rework_toast', 'Sent for rework · {{name}}', {
+        t('campaign_rework_toast', 'Sent for rework · {{org}} {{name}}', {
+          org: decided.organization.name,
           name: decided.name,
         }),
         t(
@@ -532,20 +534,21 @@ const failureText = (
     channel: bad ? label(campaign, bad.integrationId) : '',
     org: campaign.organization.name,
   };
-  const reason =
-    bad?.problem === 'INVALID_POST'
-      ? t(
-          'campaign_failed_invalid',
-          'The post for {{channel}} of {{org}} is not valid, so it cannot be scheduled.',
-          vars
-        )
-      : t(
-          'campaign_failed_disconnected',
-          'The {{channel}} channel of {{org}} is disconnected, so its post cannot be scheduled.',
-          vars
-        );
+  const reason = !bad
+    ? ''
+    : bad.problem === 'INVALID_POST'
+    ? t(
+        'campaign_failed_invalid',
+        'The post for {{channel}} of {{org}} is not valid, so it cannot be scheduled.',
+        vars
+      )
+    : t(
+        'campaign_failed_disconnected',
+        'The {{channel}} channel of {{org}} is disconnected, so its post cannot be scheduled.',
+        vars
+      );
   return `${reason} ${t(
     'campaign_failed_nothing',
     'Nothing was scheduled and no budget was spent. The card is back in your queue.'
-  )}`;
+  )}`.trim();
 };

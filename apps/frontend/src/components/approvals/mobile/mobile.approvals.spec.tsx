@@ -192,6 +192,26 @@ describe('MobileApprovals', () => {
       expect(screen.getByText('Skip for now')).toBeTruthy();
     });
 
+    it('a failure without a disconnected channel names no channel', async () => {
+      state.rows = [
+        campaign({
+          status: 'FAILED',
+          failure: {
+            at: '2026-12-01T09:00:00Z',
+            channels: [{ integrationId: 'i1', problem: 'HELD_BACK' }],
+          },
+        }),
+      ];
+      render(<MobileApprovals />);
+      expect(
+        screen.getByText(
+          'Nothing was scheduled and no budget was spent. The card is back in your queue.'
+        )
+      ).toBeTruthy();
+      expect(screen.queryByText(/Approve without/)).toBeNull();
+      expect(screen.queryByText(/disconnected/)).toBeNull();
+    });
+
     it("Approve without X calls approve with X's integration id", async () => {
       state.rows = [failed()];
       render(<MobileApprovals />);
