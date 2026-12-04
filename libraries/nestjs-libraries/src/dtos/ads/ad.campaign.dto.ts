@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsDefined,
   IsEnum,
   IsIn,
@@ -158,6 +159,41 @@ export class AdDraftDto {
   @ValidateNested({ each: true })
   @Type(() => AdAssetDto)
   assets: AdAssetDto[];
+}
+
+export class AdRunningCopyDto extends AdCopyDto {
+  @IsBoolean()
+  enabled: boolean;
+}
+
+export class AdRunningAssetDto extends AdAssetDto {
+  @IsBoolean()
+  enabled: boolean;
+}
+
+// What can change in a campaign that was approved: no objective, no landing page
+export class AdRunningEditDto {
+  @IsInt()
+  @Min(0)
+  @Max(MAX_DAILY_BUDGET_CENTS)
+  dailyBudgetCents: number;
+
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_COPIES)
+  @ValidateNested({ each: true })
+  @Type(() => AdRunningCopyDto)
+  copies: AdRunningCopyDto[];
+
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_ASSETS)
+  @ValidateNested({ each: true })
+  @Type(() => AdRunningAssetDto)
+  assets: AdRunningAssetDto[];
+
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => AdAudienceDto)
+  audience: AdAudienceDto;
 }
 
 export class AdListQueryDto {

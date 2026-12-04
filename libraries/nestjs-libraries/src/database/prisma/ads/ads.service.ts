@@ -18,11 +18,13 @@ import {
   AdCampaignRow,
   AdDraftInput,
   AdsRepository,
+  AdRunningInput,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import {
   AdDraftDto,
   AdLimitsDto,
   AdListQueryDto,
+  AdRunningEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
@@ -111,6 +113,22 @@ export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
   | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null };
+
+// What a running edit changed, as short keys the screen translates:
+//   copy_off:<id> copy_on:<id> asset_off:<id> asset_on:<id>
+//   copy_edit:<id> budget_down audience   (applied right away)
+//   budget_up copy_new:<id> asset_new:<id>
+//   copy_removed:<id> asset_removed:<id>   (wait for approveChanges)
+export interface AdRunningResult {
+  campaign: AdCampaignView;
+  applied: string[];
+  pending: string[];
+}
+
+const RUNNING: AdCampaignStatus[] = [
+  AdCampaignStatus.APPROVED,
+  AdCampaignStatus.PAUSED,
+];
 
 const EDITABLE: AdCampaignStatus[] = [
   AdCampaignStatus.DRAFT,
@@ -289,6 +307,238 @@ export class AdsService {
       { status: AdCampaignStatus.ENDED, endedAt: new Date() },
       'ended'
     );
+  }
+
+  // Toggles, the audience and a lower budget apply right away. A higher budget
+  // and new copies or assets wait for approveChanges
+  async saveRunning(
+    userId: string,
+    id: string,
+    body: AdRunningEditDto
+  ): Promise<AdRunningResult> {
+    const orgIds = await this._allowedOrgIds(userId);
+    const campaign = await this._find(orgIds, id);
+    this._assertRunning(campaign.status, 'edited');
+
+    const [view] = await this._toViews([campaign]);
+    const minimum =
+      MIN_DAILY_PER_PLATFORM_CENTS * Math.max(view.platforms.length, 1);
+    if (body.dailyBudgetCents < minimum) {
+      throw new BadRequestException(
+        `The daily budget cannot be below ${minimum} cents.`
+      );
+    }
+    await this._checkMedia(campaign.organizationId, body.assets);
+
+    const applied: string[] = [];
+    const pending: string[] = [];
+    const copyIds = new Set(view.copies.map((copy) => copy.id));
+    const assetIds = new Set(view.assets.map((asset) => asset.id));
+    // an id of another campaign is a new row, like in a draft
+    const oldCopies = body.copies.filter(
+      ({ id: copy }) => copy && copyIds.has(copy)
+    );
+    const oldAssets = body.assets.filter(
+      ({ id: asset }) => asset && assetIds.has(asset)
+    );
+    const sentCopies = new Set(oldCopies.map((copy) => copy.id));
+    const sentAssets = new Set(oldAssets.map((asset) => asset.id));
+
+    // pending ones can be removed, the ones that ran can only be switched off
+    if (
+      view.copies.some(
+        ({ id: copy, pending }) => !pending && !sentCopies.has(copy)
+      ) ||
+      view.assets.some(
+        ({ id: asset, pending }) => !pending && !sentAssets.has(asset)
+      )
+    ) {
+      throw new BadRequestException('Switch it off instead.');
+    }
+
+    const copies = oldCopies.map((copy) => {
+      const current = view.copies.find(({ id: copyId }) => copyId === copy.id)!;
+      if (current.locked && copy.text !== current.text) {
+        throw new BadRequestException(
+          'Text that already ran cannot be rewritten; add a new copy instead.'
+        );
+      }
+      if (!current.pending) {
+        if (current.enabled !== copy.enabled) {
+          applied.push(
+            `${copy.enabled ? 'copy_on' : 'copy_off'}:${current.id}`
+          );
+        } else if (current.name !== copy.name || current.text !== copy.text) {
+          applied.push(`copy_edit:${current.id}`);
+        }
+      }
+
+      return {
+        id: current.id,
+        name: copy.name,
+        text: copy.text,
+        enabled: copy.enabled,
+      };
+    });
+    const assets = oldAssets.map((asset) => {
+      const current = view.assets.find(
+        ({ id: assetId }) => assetId === asset.id
+      )!;
+      if (current.mediaId !== asset.mediaId) {
+        throw new BadRequestException(
+          'A file cannot be swapped; add a new asset instead.'
+        );
+      }
+      if (!current.pending && current.enabled !== asset.enabled) {
+        applied.push(
+          `${asset.enabled ? 'asset_on' : 'asset_off'}:${current.id}`
+        );
+      }
+
+      return { id: current.id, enabled: asset.enabled };
+    });
+
+    // what is waiting does not run yet, so it does not count
+    const running = (
+      rows: { id: string; enabled: boolean }[],
+      pendingIds: Set<string>
+    ) =>
+      rows.some(({ id: rowId, enabled }) => enabled && !pendingIds.has(rowId));
+    if (
+      !running(
+        copies,
+        new Set(view.copies.filter((c) => c.pending).map((c) => c.id))
+      ) ||
+      !running(
+        assets,
+        new Set(view.assets.filter((a) => a.pending).map((a) => a.id))
+      )
+    ) {
+      throw new BadRequestException(
+        'At least one copy and one asset must stay on.'
+      );
+    }
+
+    // equal to the budget cancels a pending increase
+    let dailyBudgetCents = view.dailyBudgetCents;
+    let pendingDailyBudgetCents: number | null = null;
+    if (body.dailyBudgetCents < view.dailyBudgetCents) {
+      dailyBudgetCents = body.dailyBudgetCents;
+      applied.push('budget_down');
+    } else if (body.dailyBudgetCents > view.dailyBudgetCents) {
+      pendingDailyBudgetCents = body.dailyBudgetCents;
+      pending.push('budget_up');
+    }
+
+    const audience: AdAudience = {
+      ageMin: body.audience.ageMin ?? null,
+      ageMax: body.audience.ageMax ?? null,
+      interests: body.audience.interests.map(({ label }) => ({ label })),
+    };
+    // jsonb does not keep the order of the keys, so the parts are compared
+    const { ageMin, ageMax, interests } = view.audience;
+    if (
+      audience.ageMin !== ageMin ||
+      audience.ageMax !== ageMax ||
+      audience.interests.map(({ label }) => label).join('\n') !==
+        interests.map(({ label }) => label).join('\n')
+    ) {
+      applied.push('audience');
+    }
+
+    const removedCopyIds = view.copies
+      .filter(({ id: copy, pending }) => pending && !sentCopies.has(copy))
+      .map(({ id: copy }) => copy);
+    const removedAssetIds = view.assets
+      .filter(({ id: asset, pending }) => pending && !sentAssets.has(asset))
+      .map(({ id: asset }) => asset);
+    const newCopies = body.copies.filter(
+      ({ id: copy }) => !copy || !copyIds.has(copy)
+    );
+    const newAssets = body.assets.filter(
+      ({ id: asset }) => !asset || !assetIds.has(asset)
+    );
+
+    const input: AdRunningInput = {
+      dailyBudgetCents,
+      pendingDailyBudgetCents,
+      audience,
+      copies,
+      assets,
+      removedCopyIds,
+      removedAssetIds,
+      newCopies: newCopies.map(({ name, text, enabled }) => ({
+        name,
+        text,
+        enabled,
+      })),
+      newAssets: newAssets.map(({ mediaId, enabled }) => ({
+        mediaId,
+        enabled,
+      })),
+    };
+    const created = await this._adsRepository.saveRunning(
+      id,
+      userId,
+      RUNNING,
+      campaign.updatedAt,
+      input
+    );
+    if (!created) {
+      throw new ConflictException('The campaign changed, open it again.');
+    }
+
+    pending.push(
+      ...created.copyIds.map((copy) => `copy_new:${copy}`),
+      ...created.assetIds.map((asset) => `asset_new:${asset}`),
+      ...removedCopyIds.map((copy) => `copy_removed:${copy}`),
+      ...removedAssetIds.map((asset) => `asset_removed:${asset}`)
+    );
+
+    return { campaign: await this._view(orgIds, id), applied, pending };
+  }
+
+  // The limit is checked against the budget that will run; an APPROVED
+  // campaign is already in the committed amount, a PAUSED one is not
+  async approveChanges(userId: string, id: string): Promise<AdDecision> {
+    const orgIds = await this._allowedOrgIds(userId);
+    const campaign = await this._find(orgIds, id);
+    this._assertRunning(campaign.status, 'approved');
+
+    const dailyCents =
+      campaign.pendingDailyBudgetCents ?? campaign.dailyBudgetCents;
+    const [limit] = await this.limits(userId, [campaign.organizationId]);
+    const { fits, maxDailyCents } = this.fits(
+      limit,
+      dailyCents,
+      campaign.status === AdCampaignStatus.APPROVED
+        ? campaign.dailyBudgetCents
+        : 0
+    );
+    if (!fits) {
+      return { ok: false, reason: 'OVER_LIMIT', maxDailyCents };
+    }
+
+    const done = await this._adsRepository.approveChanges(
+      id,
+      RUNNING,
+      dailyCents,
+      campaign.version,
+      campaign.updatedAt
+    );
+    if (!done) {
+      throw new ConflictException('The campaign changed, open it again.');
+    }
+
+    return { ok: true, campaign: await this._view(orgIds, id) };
+  }
+
+  async discardChanges(userId: string, id: string) {
+    const orgIds = await this._allowedOrgIds(userId);
+    this._assertRunning((await this._find(orgIds, id)).status, 'changed');
+    await this._adsRepository.discardPending(id);
+
+    return this._view(orgIds, id);
   }
 
   async limits(userId: string, orgIds?: string[]): Promise<AdLimitView[]> {
@@ -554,6 +804,14 @@ export class AdsService {
     }
 
     return { ok: true, campaign: await this._view(orgIds, id) };
+  }
+
+  private _assertRunning(status: AdCampaignStatus, what: string) {
+    if (!RUNNING.includes(status)) {
+      throw new ConflictException(
+        `The campaign is ${status}, only an approved or paused campaign can be ${what}.`
+      );
+    }
   }
 
   private _isHttps(url: string) {

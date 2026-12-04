@@ -66,6 +66,19 @@ const rowInclude = {
   variants: { orderBy: { code: 'asc' as const } },
 } satisfies Prisma.AdCampaignInclude;
 
+// Everything a running edit writes: right away, in one transaction
+export type AdRunningInput = {
+  dailyBudgetCents: number;
+  pendingDailyBudgetCents: number | null;
+  audience: AdAudience;
+  copies: { id: string; name: string; text: string; enabled: boolean }[];
+  assets: { id: string; enabled: boolean }[];
+  removedCopyIds: string[];
+  removedAssetIds: string[];
+  newCopies: { name: string; text: string; enabled: boolean }[];
+  newAssets: { mediaId: string; enabled: boolean }[];
+};
+
 export type AdCampaignRow = Prisma.AdCampaignGetPayload<{
   include: typeof rowInclude;
 }>;
@@ -477,14 +490,7 @@ export class AdsRepository {
         where: { id },
         select: { pendingDailyBudgetCents: true },
       });
-      await tx.adCopy.updateMany({
-        where: { adCampaignId: id, pending: true, deletedAt: null },
-        data: { pending: false },
-      });
-      await tx.adAsset.updateMany({
-        where: { adCampaignId: id, pending: true, deletedAt: null },
-        data: { pending: false },
-      });
+      await this._promote(tx, id);
       await tx.adCampaign.update({
         where: { id },
         data: {
@@ -495,6 +501,162 @@ export class AdsRepository {
         },
         select: { id: true },
       });
+    });
+  }
+
+  // The claim (on the snapshot whose limit was checked), what waited, and the
+  // variants of the new copies and assets in one transaction. false means
+  // somebody changed the campaign first
+  approveChanges(
+    id: string,
+    from: AdCampaignStatus[],
+    dailyBudgetCents: number,
+    version: number,
+    expectedUpdatedAt: Date
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: { in: from },
+          deletedAt: null,
+          updatedAt: expectedUpdatedAt,
+        },
+        data: { dailyBudgetCents, pendingDailyBudgetCents: null },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await this._promote(tx, id);
+      await this._variants(tx, id, version);
+
+      return true;
+    });
+  }
+
+  private async _promote(tx: Prisma.TransactionClient, id: string) {
+    await tx.adCopy.updateMany({
+      where: { adCampaignId: id, pending: true, deletedAt: null },
+      data: { pending: false },
+    });
+    await tx.adAsset.updateMany({
+      where: { adCampaignId: id, pending: true, deletedAt: null },
+      data: { pending: false },
+    });
+  }
+
+  // The edit of a running campaign: toggles, texts, budget, audience, removed
+  // pending items and new pending items, all or nothing. Guarded on the status
+  // and on the snapshot that was validated: false means somebody changed it
+  // first and nothing was written, otherwise the ids of the new rows
+  saveRunning(
+    id: string,
+    userId: string,
+    from: AdCampaignStatus[],
+    expectedUpdatedAt: Date,
+    data: AdRunningInput
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: { in: from },
+          deletedAt: null,
+          updatedAt: expectedUpdatedAt,
+        },
+        data: {
+          dailyBudgetCents: data.dailyBudgetCents,
+          pendingDailyBudgetCents: data.pendingDailyBudgetCents,
+          audience: data.audience as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      for (const copy of data.copies) {
+        await tx.adCopy.updateMany({
+          where: { id: copy.id, adCampaignId: id },
+          data: { name: copy.name, text: copy.text, enabled: copy.enabled },
+        });
+      }
+      for (const asset of data.assets) {
+        await tx.adAsset.updateMany({
+          where: { id: asset.id, adCampaignId: id },
+          data: { enabled: asset.enabled },
+        });
+      }
+
+      // only what still waits can be removed
+      await tx.adCopy.updateMany({
+        where: {
+          id: { in: data.removedCopyIds },
+          adCampaignId: id,
+          pending: true,
+        },
+        data: { deletedAt: new Date() },
+      });
+      await tx.adAsset.updateMany({
+        where: {
+          id: { in: data.removedAssetIds },
+          adCampaignId: id,
+          pending: true,
+        },
+        data: { deletedAt: new Date() },
+      });
+
+      const { organizationId } = await tx.adCampaign.findUniqueOrThrow({
+        where: { id },
+        select: { organizationId: true },
+      });
+      const media = await this.mediaKinds(tx, organizationId, data.newAssets);
+
+      const lastCopy = await tx.adCopy.aggregate({
+        where: { adCampaignId: id, deletedAt: null },
+        _max: { position: true },
+      });
+      const copyIds: string[] = [];
+      for (const [index, copy] of data.newCopies.entries()) {
+        const { id: copyId } = await tx.adCopy.create({
+          data: {
+            adCampaignId: id,
+            position: (lastCopy._max.position ?? -1) + 1 + index,
+            name: copy.name,
+            text: copy.text,
+            enabled: copy.enabled,
+            pending: true,
+            author: AdAuthor.HUMAN,
+            authorId: userId,
+          },
+          select: { id: true },
+        });
+        copyIds.push(copyId);
+      }
+
+      const lastAsset = await tx.adAsset.aggregate({
+        where: { adCampaignId: id, deletedAt: null },
+        _max: { position: true },
+      });
+      const assetIds: string[] = [];
+      for (const [index, asset] of data.newAssets.entries()) {
+        const position = (lastAsset._max.position ?? -1) + 1 + index;
+        const { id: assetId } = await tx.adAsset.create({
+          data: {
+            adCampaignId: id,
+            position,
+            mediaId: asset.mediaId,
+            kind: media[asset.mediaId],
+            label: assetLabel(media[asset.mediaId], position),
+            enabled: asset.enabled,
+            pending: true,
+          },
+          select: { id: true },
+        });
+        assetIds.push(assetId);
+      }
+
+      return { copyIds, assetIds };
     });
   }
 
