@@ -16,6 +16,7 @@ const useAdCounts = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({
   rows: [] as any[],
   counts: undefined as any,
+  total: undefined as any,
   mobile: false,
 }));
 
@@ -93,7 +94,10 @@ beforeEach(() => {
         ? state.rows.filter((c) => c.status === 'APPROVED')
         : state.rows,
   }));
-  useAdCounts.mockImplementation(() => ({ data: state.counts }));
+  state.total = counts();
+  useAdCounts.mockImplementation((orgIds: any, madeBy: any) => ({
+    data: orgIds === null && madeBy === null ? state.total : state.counts,
+  }));
 });
 
 afterEach(() => {
@@ -104,13 +108,13 @@ afterEach(() => {
 describe('AdsList desktop', () => {
   it('tabs pass the status filter', () => {
     render(<AdsList />);
-    expect(useAdCampaigns).toHaveBeenCalledWith({
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
       status: 'ALL',
       orgIds: null,
       madeBy: null,
     });
     fireEvent.click(screen.getByText('Paused'));
-    expect(useAdCampaigns).toHaveBeenCalledWith({
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
       status: 'PAUSED',
       orgIds: null,
       madeBy: null,
@@ -120,7 +124,7 @@ describe('AdsList desktop', () => {
   it('unchecking an organization removes it from the filter', () => {
     render(<AdsList />);
     fireEvent.click(screen.getByLabelText('ALYA'));
-    expect(useAdCampaigns).toHaveBeenCalledWith({
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
       status: 'ALL',
       orgIds: ['o2'],
       madeBy: null,
@@ -131,14 +135,14 @@ describe('AdsList desktop', () => {
   it('People unchecked filters madeBy AI', () => {
     render(<AdsList />);
     fireEvent.click(screen.getByLabelText('People'));
-    expect(useAdCampaigns).toHaveBeenCalledWith({
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
       status: 'ALL',
       orgIds: null,
       madeBy: 'AI',
     });
     fireEvent.click(screen.getByLabelText('People'));
     fireEvent.click(screen.getByLabelText('AI agent'));
-    expect(useAdCampaigns).toHaveBeenCalledWith({
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
       status: 'ALL',
       orgIds: null,
       madeBy: 'HUMAN',
@@ -163,16 +167,58 @@ describe('AdsList desktop', () => {
 
   it('no campaigns at all shows the empty state', () => {
     state.rows = [];
-    state.counts = counts({
+    state.total = counts({
       DRAFT: 0,
       AWAITING_APPROVAL: 0,
       APPROVED: 0,
       PAUSED: 0,
     });
+    state.counts = state.total;
     render(<AdsList />);
     expect(screen.getByText('No campaigns yet')).toBeTruthy();
     fireEvent.click(screen.getAllByText('New campaign')[0]);
     expect(push).toHaveBeenCalledWith('/ads/new');
+  });
+});
+
+describe('AdsList empty states', () => {
+  const zero = () =>
+    counts({ DRAFT: 0, AWAITING_APPROVAL: 0, APPROVED: 0, PAUSED: 0 });
+
+  it('unchecking every organization keeps the tiles and shows the filtered-empty message', () => {
+    state.counts = zero();
+    render(<AdsList />);
+    fireEvent.click(screen.getByLabelText('ALYA'));
+    fireEvent.click(screen.getByLabelText('Gamelo'));
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+    expect(screen.getByTestId('tile-variants')).toBeTruthy();
+    expect(screen.getByText('No campaigns in All campaigns.')).toBeTruthy();
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'ALL',
+      orgIds: [],
+      madeBy: null,
+    });
+  });
+
+  it('No campaigns yet only when the unfiltered total is zero', () => {
+    state.rows = [];
+    state.counts = zero();
+    state.total = counts();
+    const { unmount } = render(<AdsList />);
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+    unmount();
+    state.total = zero();
+    render(<AdsList />);
+    expect(screen.getByText('No campaigns yet')).toBeTruthy();
+  });
+
+  it('mobile shows the filtered-empty message when a tab has no rows', () => {
+    state.mobile = true;
+    render(<AdsList />);
+    state.rows = [];
+    fireEvent.click(screen.getByText(/^Paused/));
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+    expect(screen.getByText('No campaigns in Paused.')).toBeTruthy();
   });
 });
 

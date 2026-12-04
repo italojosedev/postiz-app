@@ -102,13 +102,15 @@ export const MobileAdsList: FC = () => {
   const labels = useAdTabLabels();
   const [tab, setTab] = useState<AdFilterStatus>('ALL');
   const [orgIds, setOrgIds] = useState<string[] | null>(null);
+  // "No campaigns yet" is about the whole account, never about the filters
+  const { data: total } = useAdCounts(null, null);
   const { data: counts } = useAdCounts(orgIds, null);
-  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy: null });
   const { data: approved } = useAdCampaigns({
     status: 'APPROVED',
     orgIds,
     madeBy: null,
   });
+  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy: null });
   const rows = data || [];
   const none = t('ads_none', '—');
   const variants = (approved || []).reduce(
@@ -177,12 +179,18 @@ export const MobileAdsList: FC = () => {
           </button>
         ))}
       </div>
-      {counts && adTabCount(counts, 'ALL') === 0 ? (
+      {total && adTabCount(total, 'ALL') === 0 ? (
         <div className="flex flex-col items-start gap-[12px] py-[16px]">
           <b className="text-[16px] font-semibold">
             {t('ads_no_campaigns', 'No campaigns yet')}
           </b>
         </div>
+      ) : data && !rows.length ? (
+        <span className="text-[14px] text-textItemBlur">
+          {t('ads_none_here', 'No campaigns in {{tab}}.', {
+            tab: labels[tab],
+          })}
+        </span>
       ) : (
         rows.map((campaign) => (
           <button

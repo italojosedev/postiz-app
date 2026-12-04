@@ -1345,7 +1345,7 @@
   "ads_tile_roas": "ROAS",
   "ads_tile_variants": "Active variants",
   "ads_results_caption": "Results appear once an ad account is connected",
-  "ads_none_here": "No campaigns here.",
+  "ads_none_here": "No campaigns in {{tab}}.",
   "ads_all_organizations": "All organizations",
   "ads_more": "More",
   "ads_daily": "Daily"

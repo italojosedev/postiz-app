@@ -60,15 +60,17 @@ const DesktopAdsList: FC = () => {
       : null;
   const nothing = (!!orgIds && !orgIds.length) || uncheckedMadeBy.length === 2;
 
+  // "No campaigns yet" is about the whole account, never about the filters
+  const { data: total } = useAdCounts(null, null);
   const { data: counts } = useAdCounts(orgIds, madeBy);
-  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy });
   const { data: approved } = useAdCampaigns({
     status: 'APPROVED',
     orgIds,
     madeBy,
   });
+  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy });
   const rows = nothing ? [] : data || [];
-  const empty = !!counts && adTabCount(counts, 'ALL') === 0;
+  const empty = !!total && adTabCount(total, 'ALL') === 0;
   const none = t('ads_none', '—');
 
   const toggleOrganization = (id: string) =>
@@ -153,7 +155,9 @@ const DesktopAdsList: FC = () => {
               />
             ) : (
               <span className="text-[14px] text-textItemBlur">
-                {t('ads_none_here', 'No campaigns here.')} ({labels[tab]})
+                {t('ads_none_here', 'No campaigns in {{tab}}.', {
+                  tab: labels[tab],
+                })}
               </span>
             )}
           </>
