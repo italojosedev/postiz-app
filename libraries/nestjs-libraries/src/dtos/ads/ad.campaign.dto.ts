@@ -20,7 +20,12 @@ import {
   ValidationArguments,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
-import { AdCampaignStatus, AdObjective, AdPlatform } from '@prisma/client';
+import {
+  AdCampaignStatus,
+  AdCurrency,
+  AdObjective,
+  AdPlatform,
+} from '@prisma/client';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -33,6 +38,8 @@ export const MAX_AD_COPIES = 10;
 export const MAX_AD_ASSETS = 10;
 export const MAX_AD_INTERESTS = 20;
 export const MAX_DAILY_BUDGET_CENTS = 10_000_000;
+export const MAX_MONTHLY_LIMIT_CENTS = 2_000_000_000;
+export const MAX_AD_LIMIT_ROWS = 100;
 
 // The maximum age may not be below the minimum age
 @ValidatorConstraint({ name: 'ageMaxFromMin', async: false })
@@ -175,4 +182,30 @@ export class AdLandingDto {
   @IsNotEmpty()
   @MaxLength(2000)
   url: string;
+}
+
+export class AdLimitRowDto {
+  @IsString()
+  @IsNotEmpty()
+  organizationId: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_MONTHLY_LIMIT_CENTS)
+  limitCents: number | null;
+
+  @IsIn([70, 80, 90])
+  warnPercent: number;
+
+  @IsEnum(AdCurrency)
+  currency: AdCurrency;
+}
+
+export class AdLimitsDto {
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_LIMIT_ROWS)
+  @ValidateNested({ each: true })
+  @Type(() => AdLimitRowDto)
+  rows: AdLimitRowDto[];
 }

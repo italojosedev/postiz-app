@@ -369,67 +369,105 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // Conditional claim and the variants of the version in one transaction, so a
+  // failure cannot leave an approved campaign without variants. false means
+  // somebody changed it first
+  approve(
+    id: string,
+    from: AdCampaignStatus[],
+    data: Prisma.AdCampaignUncheckedUpdateManyInput,
+    version: number,
+    expectedUpdatedAt?: Date
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: { in: from },
+          deletedAt: null,
+          ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+        },
+        data,
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await this._variants(tx, id, version);
+
+      return true;
+    });
+  }
+
   // One variant per enabled, non-pending copy x asset that has none yet. Codes
   // continue the sequence of the version: v-07 after v-06, v2-01 for version 2
   createVariants(id: string, version: number) {
-    return this._transaction.model.$transaction(async (tx) => {
-      const [copies, assets, variants] = await Promise.all([
-        tx.adCopy.findMany({
-          where: {
-            adCampaignId: id,
-            enabled: true,
-            pending: false,
-            deletedAt: null,
-          },
-          orderBy: { position: 'asc' },
-          select: { id: true },
-        }),
-        tx.adAsset.findMany({
-          where: {
-            adCampaignId: id,
-            enabled: true,
-            pending: false,
-            deletedAt: null,
-          },
-          orderBy: { position: 'asc' },
-          select: { id: true },
-        }),
-        tx.adVariant.findMany({
-          where: { adCampaignId: id },
-          select: { code: true, copyId: true, assetId: true, version: true },
-        }),
-      ]);
+    return this._transaction.model.$transaction((tx) =>
+      this._variants(tx, id, version)
+    );
+  }
 
-      const prefix = version === 1 ? 'v-' : `v${version}-`;
-      const taken = new Set(
-        variants.map(({ copyId, assetId }) => `${copyId}:${assetId}`)
+  private async _variants(
+    tx: Prisma.TransactionClient,
+    id: string,
+    version: number
+  ) {
+    const [copies, assets, variants] = await Promise.all([
+      tx.adCopy.findMany({
+        where: {
+          adCampaignId: id,
+          enabled: true,
+          pending: false,
+          deletedAt: null,
+        },
+        orderBy: { position: 'asc' },
+        select: { id: true },
+      }),
+      tx.adAsset.findMany({
+        where: {
+          adCampaignId: id,
+          enabled: true,
+          pending: false,
+          deletedAt: null,
+        },
+        orderBy: { position: 'asc' },
+        select: { id: true },
+      }),
+      tx.adVariant.findMany({
+        where: { adCampaignId: id },
+        select: { code: true, copyId: true, assetId: true, version: true },
+      }),
+    ]);
+
+    const prefix = version === 1 ? 'v-' : `v${version}-`;
+    const taken = new Set(
+      variants.map(({ copyId, assetId }) => `${copyId}:${assetId}`)
+    );
+    let last = variants
+      .filter(({ code }) => code.startsWith(prefix))
+      .reduce(
+        (max, { code }) => Math.max(max, Number(code.slice(prefix.length))),
+        0
       );
-      let last = variants
-        .filter(({ code }) => code.startsWith(prefix))
-        .reduce(
-          (max, { code }) => Math.max(max, Number(code.slice(prefix.length))),
-          0
-        );
 
-      const data: Prisma.AdVariantCreateManyInput[] = [];
-      for (const copy of copies) {
-        for (const asset of assets) {
-          if (taken.has(`${copy.id}:${asset.id}`)) {
-            continue;
-          }
-          last += 1;
-          data.push({
-            adCampaignId: id,
-            version,
-            code: `${prefix}${String(last).padStart(2, '0')}`,
-            copyId: copy.id,
-            assetId: asset.id,
-          });
+    const data: Prisma.AdVariantCreateManyInput[] = [];
+    for (const copy of copies) {
+      for (const asset of assets) {
+        if (taken.has(`${copy.id}:${asset.id}`)) {
+          continue;
         }
+        last += 1;
+        data.push({
+          adCampaignId: id,
+          version,
+          code: `${prefix}${String(last).padStart(2, '0')}`,
+          copyId: copy.id,
+          assetId: asset.id,
+        });
       }
+    }
 
-      await tx.adVariant.createMany({ data });
-    });
+    await tx.adVariant.createMany({ data });
   }
 
   // The running edit was approved: what waited becomes part of the campaign
