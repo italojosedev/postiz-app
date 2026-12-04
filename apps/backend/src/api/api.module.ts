@@ -35,6 +35,7 @@ import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.
 import { WebhookController } from '@gitroom/backend/api/routes/webhooks.controller';
 import { SignatureController } from '@gitroom/backend/api/routes/signature.controller';
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
+import { CampaignsController } from '@gitroom/backend/api/routes/campaigns.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
 import { SetsController } from '@gitroom/backend/api/routes/sets.controller';
@@ -73,6 +74,7 @@ const authenticatedController = [
   WebhookController,
   SignatureController,
   BrandHubController,
+  CampaignsController,
   AutopostController,
   SetsController,
   ThirdPartyController,
