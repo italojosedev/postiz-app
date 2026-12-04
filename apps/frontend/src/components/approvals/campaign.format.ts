@@ -2,7 +2,7 @@ import { capitalize } from 'lodash';
 import type { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type { CampaignView } from '@gitroom/frontend/components/approvals/approvals.hooks';
 
-type Translate = ReturnType<typeof useT>;
+export type Translate = ReturnType<typeof useT>;
 
 export const formatMoney = (cents: number) => {
   const value = cents / 100;
