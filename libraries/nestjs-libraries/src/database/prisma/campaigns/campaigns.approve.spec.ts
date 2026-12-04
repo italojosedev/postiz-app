@@ -24,7 +24,11 @@ import {
 describe('CampaignsService approve', () => {
   let ctx: CampaignOrgs;
   let service: CampaignsService;
-  const posts = { validatePosts: vi.fn(), createPost: vi.fn() };
+  const posts = {
+    validatePosts: vi.fn(),
+    createPost: vi.fn(),
+    deletePost: vi.fn(),
+  };
 
   beforeAll(async () => {
     ctx = await createCampaignOrgs();
@@ -38,6 +42,7 @@ describe('CampaignsService approve', () => {
   beforeEach(() => {
     posts.validatePosts.mockReset();
     posts.createPost.mockReset();
+    posts.deletePost.mockReset();
     posts.validatePosts.mockImplementation(async (_org, list) =>
       list.map((post: any) => ({
         id: post.integration.id,
@@ -48,7 +53,9 @@ describe('CampaignsService approve', () => {
         settingsError: '',
       }))
     );
-    posts.createPost.mockResolvedValue([]);
+    posts.createPost.mockImplementation(async (_org, body) =>
+      body.posts.map(() => ({ postId: 'p', integration: 'i' }))
+    );
   });
 
   const seed = (overrides: Parameters<CampaignOrgs['seedCampaign']>[1] = {}) =>
@@ -297,6 +304,56 @@ describe('CampaignsService approve', () => {
       { integrationId: ctx.integrations.a.x, problem: 'HELD_BACK' },
       { integrationId: ctx.integrations.a.meta, problem: 'HELD_BACK' },
     ]);
+  });
+
+  describe('rollback', () => {
+    const rolledBack = async (id: string) => {
+      const logged = vi
+        .spyOn((service as any)._logger, 'error')
+        .mockImplementation(() => undefined);
+      await expect(
+        service.approve(ctx.a.admin, id, {}, false)
+      ).rejects.toBeInstanceOf(BadGatewayException);
+      logged.mockRestore();
+
+      const row = await state(id);
+      expect(row.status).toBe(CampaignStatus.FAILED);
+      expect(row.postGroup).toBeNull();
+      expect((row.failure as any).channels).toEqual([
+        { integrationId: ctx.integrations.a.x, problem: 'HELD_BACK' },
+        { integrationId: ctx.integrations.a.meta, problem: 'HELD_BACK' },
+      ]);
+    };
+
+    it('a partial createPost failure deletes the posts of the group', async () => {
+      const id = await seed();
+      let group = '';
+      posts.createPost.mockImplementation(async (_org, body) => {
+        group = body.posts[0].group;
+        throw new Error('second channel failed');
+      });
+
+      await rolledBack(id);
+
+      expect(posts.deletePost).toHaveBeenCalledWith(ctx.a.id, group);
+    });
+
+    it('a short createPost result is a failure', async () => {
+      const id = await seed();
+      posts.createPost.mockResolvedValue([]);
+
+      await rolledBack(id);
+
+      expect(posts.deletePost).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failing cleanup still ends FAILED with 502', async () => {
+      const id = await seed();
+      posts.createPost.mockRejectedValue(new Error('boom'));
+      posts.deletePost.mockRejectedValue(new Error('cleanup failed'));
+
+      await rolledBack(id);
+    });
   });
 
   it('a USER of the org gets 404', async () => {

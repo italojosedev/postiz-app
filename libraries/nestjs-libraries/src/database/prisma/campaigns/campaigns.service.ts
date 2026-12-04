@@ -273,7 +273,7 @@ export class CampaignsService {
     }
 
     try {
-      await this._postsService.createPost(
+      const created = await this._postsService.createPost(
         campaign.organizationId,
         {
           type: 'schedule',
@@ -284,8 +284,22 @@ export class CampaignsService {
         },
         'WEB'
       );
+      if (created.length !== posts.length) {
+        throw new Error(
+          `Scheduled ${created.length} of ${posts.length} posts.`
+        );
+      }
     } catch (err) {
       this._logger.error(`Campaign ${id} could not be scheduled`, err);
+      // posts created before the failure would still publish
+      try {
+        await this._postsService.deletePost(campaign.organizationId, group);
+      } catch (cleanup) {
+        this._logger.error(
+          `Campaign ${id} posts could not be removed`,
+          cleanup
+        );
+      }
       await this._campaignsRepository.transition(
         id,
         [CampaignStatus.APPROVED, CampaignStatus.BOOSTED],
