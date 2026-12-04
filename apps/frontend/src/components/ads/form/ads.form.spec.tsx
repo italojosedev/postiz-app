@@ -1,0 +1,266 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+
+const t: any = (_key: string, value: string, vars: any = {}) =>
+  value.replace(/{{(\w+)}}/g, (_m, name) => String(vars[name]));
+
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => t,
+}));
+
+const push = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
+const confirm = vi.hoisted(() => vi.fn());
+const actions = vi.hoisted(() => ({
+  create: vi.fn(),
+  update: vi.fn(),
+  send: vi.fn(),
+  checkLanding: vi.fn(),
+}));
+const state = vi.hoisted(() => ({ mobile: false }));
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }) }));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show: toast }),
+}));
+vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
+  deleteDialog: confirm,
+}));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => ({ openModal: vi.fn(), closeCurrent: vi.fn() }),
+}));
+vi.mock('@gitroom/frontend/components/layout/user.context', () => ({
+  useUser: () => ({ id: 'u1', name: 'Lena Park' }),
+}));
+vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
+  useIsMobile: () => state.mobile,
+  useAdOrganizations: () => ({
+    data: [
+      { id: 'o1', name: 'ALYA', adsCurrency: 'USD' },
+      { id: 'o2', name: 'Gamelo', adsCurrency: 'BRL' },
+    ],
+  }),
+  useAdLimits: () => ({ data: undefined as any }),
+  useAdMedia: () => ({ data: undefined as any }),
+  useAdActions: () => actions,
+}));
+
+import { AdsForm } from '@gitroom/frontend/components/ads/form/ads.form';
+
+const copy = (id: string, text = 'Short text', author = 'HUMAN') => ({
+  id,
+  name: `Copy ${id}`,
+  text,
+  author,
+  authorName: author === 'AI' ? null : 'Lena Park',
+  originalAiText: null as any,
+  enabled: true,
+  pending: false,
+  locked: false,
+});
+
+const asset = (id: string) => ({
+  id,
+  label: id,
+  mediaId: `m-${id}`,
+  name: `${id}.png`,
+  path: `/${id}.png`,
+  thumbnail: null as any,
+  kind: 'IMAGE',
+  enabled: true,
+  pending: false,
+});
+
+const campaign = (over: any = {}): any => ({
+  id: 'c1',
+  organization: { id: 'o1', name: 'ALYA' },
+  currency: 'USD',
+  name: 'Holiday Drop',
+  objective: 'SALES',
+  status: 'DRAFT',
+  trackingKey: 'holiday-drop',
+  landingUrl: 'https://alya.dev/shop',
+  platforms: ['META'],
+  audience: { ageMin: null, ageMax: null, interests: [] },
+  dailyBudgetCents: 2500,
+  version: 1,
+  createdByAi: false,
+  createdBy: { id: 'u1', name: 'Lena Park' },
+  copies: [copy('a'), copy('b'), copy('c', 'x', 'AI')],
+  assets: [asset('i1'), asset('i2')],
+  variants: [],
+  ...over,
+});
+
+beforeEach(() => {
+  state.mobile = false;
+  actions.checkLanding.mockResolvedValue({
+    ok: true,
+    data: { ok: true, status: 200 },
+  });
+  actions.create.mockResolvedValue({ ok: true, data: campaign() });
+  actions.update.mockResolvedValue({ ok: true, data: campaign() });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('AdsForm', () => {
+  it('variants counter shows 3 × 2 = 6', () => {
+    render(<AdsForm campaign={campaign()} />);
+    expect(screen.getByText('3 copies × 2 assets = 6 variants')).toBeTruthy();
+  });
+
+  it('per variant shows $4.17 for $25.00 over 6', () => {
+    render(<AdsForm campaign={campaign()} />);
+    expect(screen.getByText('$4.17 a day')).toBeTruthy();
+  });
+
+  it('Send with errors shows the banner with 4 things and keeps the page', async () => {
+    actions.create.mockResolvedValue({
+      ok: true,
+      data: campaign({ id: 'new1' }),
+    });
+    actions.send.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: campaign({ id: 'new1' }),
+        checks: [
+          { key: 'name', ok: false, blocking: true },
+          {
+            key: 'budget',
+            ok: false,
+            blocking: true,
+            params: { min: 1000, platforms: 2, currency: 'USD' },
+          },
+          {
+            key: 'landing',
+            ok: false,
+            blocking: true,
+            params: { status: 404 },
+          },
+          { key: 'variants', ok: false, blocking: true },
+        ],
+      },
+    });
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Send for approval'));
+    expect(
+      await screen.findByText(
+        '4 things to fix before this can be sent for approval'
+      )
+    ).toBeTruthy();
+    expect(screen.getAllByText('Give the campaign a name.').length).toBe(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(actions.send).toHaveBeenCalledWith('new1');
+  });
+
+  it('Save draft with an empty name saves', async () => {
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(actions.create).toHaveBeenCalledTimes(1));
+    expect(actions.create.mock.calls[0][0]).toMatchObject({
+      organizationId: 'o1',
+      name: '',
+      dailyBudgetCents: 0,
+    });
+    expect(actions.send).not.toHaveBeenCalled();
+  });
+
+  it('changing the organization clears picked assets after confirm', async () => {
+    confirm.mockResolvedValue(true);
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.change(screen.getByLabelText('Organization'), {
+      target: { value: 'o2' },
+    });
+    await waitFor(() =>
+      expect(screen.getByText('3 copies × 0 assets = 0 variants')).toBeTruthy()
+    );
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the organization and assets when the confirm is declined', async () => {
+    confirm.mockResolvedValue(false);
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.change(screen.getByLabelText('Organization'), {
+      target: { value: 'o2' },
+    });
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(screen.getByText('3 copies × 2 assets = 6 variants')).toBeTruthy();
+  });
+
+  it('budget input accepts "25,00" for a BRL org', async () => {
+    render(
+      <AdsForm
+        campaign={campaign({
+          organization: { id: 'o2', name: 'Gamelo' },
+          currency: 'BRL',
+          dailyBudgetCents: 0,
+        })}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Daily budget, all platforms'), {
+      target: { value: '25,00' },
+    });
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1));
+    expect(actions.update.mock.calls[0][1]).toMatchObject({
+      organizationId: 'o2',
+      dailyBudgetCents: 2500,
+    });
+  });
+
+  it('a budget that is not an amount shows a field error and does not save', () => {
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.change(screen.getByLabelText('Daily budget, all platforms'), {
+      target: { value: 'abc' },
+    });
+    fireEvent.click(screen.getByText('Save draft'));
+    expect(screen.getByText('Enter an amount, like 25.00.')).toBeTruthy();
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it('the Google warning appears for a 95-character copy with Google checked', () => {
+    render(
+      <AdsForm
+        campaign={campaign({
+          platforms: ['GOOGLE_ADS'],
+          copies: [copy('a', 'x'.repeat(95))],
+        })}
+      />
+    );
+    expect(
+      screen.getByText(
+        'Google Ads: 1 copy is over 90 characters and will be left out for Google.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('a 409 on save shows a toast and does not send', async () => {
+    actions.update.mockResolvedValue({ ok: false, status: 409 });
+    render(<AdsForm campaign={campaign({ status: 'AWAITING_APPROVAL' })} />);
+    fireEvent.click(screen.getByText('Send for approval'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(toast.mock.calls[0][0]).toBe('The campaign changed, open it again.');
+    expect(actions.send).not.toHaveBeenCalled();
+  });
+
+  it('mobile renders the same form with a sticky footer', () => {
+    state.mobile = true;
+    render(<AdsForm campaign={campaign()} />);
+    expect(screen.getByText('3 copies × 2 assets = 6 variants')).toBeTruthy();
+    expect(screen.getByTestId('ads-form-footer')).toBeTruthy();
+  });
+});
