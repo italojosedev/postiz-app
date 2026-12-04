@@ -92,6 +92,21 @@ export const useApprovalOrganizations = () => {
   return useSWR<ApprovalOrganization[]>('campaigns-organizations', load);
 };
 
+// Provider identifier -> display name, from the list the Add Channel grid uses
+export const useProviderNames = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    const { social = [] } = await (await fetch('/integrations')).json();
+    return Object.fromEntries(
+      social.map((p: { identifier: string; name: string }) => [
+        p.identifier,
+        p.name,
+      ])
+    );
+  }, []);
+  return useSWR<Record<string, string>>('campaigns-provider-names', load);
+};
+
 export const useCampaigns = (
   statuses: CampaignStatus[],
   orgIds: string[] | null

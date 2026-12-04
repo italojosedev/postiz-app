@@ -1,31 +1,60 @@
+import { capitalize } from 'lodash';
+import type { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type { CampaignView } from '@gitroom/frontend/components/approvals/approvals.hooks';
+
+type Translate = ReturnType<typeof useT>;
 
 export const formatMoney = (cents: number) => {
   const value = cents / 100;
   return `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
 };
 
-export const formatRender = (minutes: number | null) => {
+export const formatRender = (t: Translate, minutes: number | null) => {
   if (minutes === null) {
-    return 'No video';
+    return t('campaign_no_video', 'No video');
   }
   if (minutes < 60) {
-    return `${minutes} min`;
+    return t('campaign_render_minutes', '{{minutes}} min', { minutes });
   }
-  const rest = minutes % 60;
-  return rest ? `${Math.floor(minutes / 60)} h ${rest}` : `${minutes / 60} h`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60
+    ? t('campaign_render_hours_minutes', '{{hours}} h {{minutes}}', {
+        hours,
+        minutes: minutes % 60,
+      })
+    : t('campaign_render_hours', '{{hours}} h', { hours });
 };
 
-export const whatGetsMade = (c: CampaignView) => {
-  const parts = [`${c.channels.length} post${c.channels.length === 1 ? '' : 's'}`];
+export const whatGetsMade = (t: Translate, c: CampaignView) => {
+  const parts = [
+    c.channels.length === 1
+      ? t('campaign_posts_one', '1 post')
+      : t('campaign_posts', '{{count}} posts', { count: c.channels.length }),
+  ];
   if (c.imagePrompt || c.imageUrl) {
-    parts.push('1 image');
+    parts.push(t('campaign_image_one', '1 image'));
   }
   if (c.videoSeconds) {
-    parts.push(`1 video, ${c.videoSeconds} s`);
+    parts.push(
+      t('campaign_video_one', '1 video, {{seconds}} s', {
+        seconds: c.videoSeconds,
+      })
+    );
   }
   return parts.join(' · ');
 };
 
-export const channelLabels = (c: CampaignView) =>
-  Array.from(new Set(c.channels.map((channel) => channel.name))).join(' · ');
+// providerNames: provider identifier -> display name, see useProviderNames
+export const channelLabels = (
+  c: CampaignView,
+  providerNames: Record<string, string>
+) =>
+  Array.from(
+    new Set(
+      c.channels.map(
+        (channel) =>
+          providerNames[channel.providerIdentifier] ||
+          capitalize(channel.providerIdentifier)
+      )
+    )
+  ).join(' · ');

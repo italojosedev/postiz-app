@@ -3,7 +3,10 @@
 import { FC, useState } from 'react';
 import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-import type { CampaignView } from '@gitroom/frontend/components/approvals/approvals.hooks';
+import {
+  CampaignView,
+  useProviderNames,
+} from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
   channelLabels,
   formatMoney,
@@ -16,12 +19,14 @@ const CampaignChanges: FC<{ campaign: CampaignView }> = ({ campaign }) => {
   const [note, setNote] = useState(false);
 
   return (
-    <div className="absolute left-3 right-3 bottom-3 rounded-[8px] border border-amber-400 bg-black/70 px-3 py-2 text-[12px] text-white flex flex-col gap-[2px]">
-      <div className="flex justify-between gap-2 font-semibold text-amber-400">
+    <div className="absolute left-3 right-3 bottom-3 rounded-[8px] border border-[#ffac30] bg-black/70 px-3 py-2 text-[12px] text-white flex flex-col gap-[2px]">
+      <div className="flex justify-between gap-2 font-semibold text-[#ffac30]">
         <span>
-          {t('campaign_changed_from', 'Changed from version')}{' '}
-          {campaign.version - 1}
-          {t('campaign_changed_after_note', ', after your note')}
+          {t(
+            'campaign_changed_from',
+            'Changed from version {{n}}, after your note',
+            { n: campaign.version - 1 }
+          )}
         </span>
         {!!campaign.reworkNote && (
           <button
@@ -55,12 +60,13 @@ export const CampaignCard: FC<{
   const t = useT();
   const status =
     campaign.version > 1
-      ? `${t('campaign_version', 'Version')} ${campaign.version}`
+      ? t('campaign_version', 'Version {{n}}', { n: campaign.version })
       : statusLabel;
+  const { data: providerNames } = useProviderNames();
   const remaining = campaign.remainingCents;
 
   return (
-    <article className="w-full h-full flex flex-col bg-newBgColorInner border border-newTableBorder rounded-[20px] overflow-hidden text-textColor">
+    <article className="w-full h-full flex flex-col bg-newBgColorInner border border-newTableBorder rounded-[20px] overflow-hidden text-newTextColor">
       <div className="relative flex-1 min-h-[200px] bg-newColColor">
         {!!campaign.imageUrl && (
           <img
@@ -90,14 +96,16 @@ export const CampaignCard: FC<{
             </b>
             {remaining !== null &&
               (remaining < 0 ? (
-                <i className="block not-italic text-[11px] text-red-400">
-                  {formatMoney(-remaining)}{' '}
-                  {t('campaign_over_limit', "over this month's limit")}
+                <i className="block not-italic text-[11px] text-[#f97066]">
+                  {t('campaign_over_limit', "{{amount}} over this month's limit", {
+                    amount: formatMoney(-remaining),
+                  })}
                 </i>
               ) : (
                 <i className="block not-italic text-[11px] text-textItemBlur">
-                  {t('campaign_of', 'of')} {formatMoney(remaining)}{' '}
-                  {t('campaign_left_this_month', 'left this month')}
+                  {t('campaign_left_this_month', 'of {{amount}} left this month', {
+                    amount: formatMoney(remaining),
+                  })}
                 </i>
               ))}
           </div>
@@ -106,9 +114,7 @@ export const CampaignCard: FC<{
               {t('campaign_render_time', 'Local render time')}
             </small>
             <b className="block text-[26px] leading-[32px] font-semibold">
-              {campaign.renderMinutes === null
-                ? t('campaign_no_video', 'No video')
-                : formatRender(campaign.renderMinutes)}
+              {formatRender(t, campaign.renderMinutes)}
             </b>
           </div>
         </div>
@@ -126,7 +132,7 @@ export const CampaignCard: FC<{
             </span>
           ))}
           <span className="ms-1 text-[13px] text-textItemBlur">
-            {channelLabels(campaign)}
+            {channelLabels(campaign, providerNames || {})}
           </span>
         </div>
         <p className="text-[15px] leading-[1.5] overflow-hidden [display:-webkit-box] [-webkit-line-clamp:4] [-webkit-box-orient:vertical]">
@@ -136,13 +142,13 @@ export const CampaignCard: FC<{
           <small className="text-[12px] text-textItemBlur">
             {t('campaign_what_gets_made', 'What gets made')}
           </small>
-          <span>{whatGetsMade(campaign)}</span>
+          <span>{whatGetsMade(t, campaign)}</span>
         </div>
         <div className="flex items-center justify-between text-[13px] text-textItemBlur">
           <span>{dayjs(campaign.publishDate).format('ddd, MMM D · h:mm A')}</span>
           <button
             type="button"
-            className="text-textColor font-semibold underline"
+            className="text-newTextColor font-semibold underline"
             onClick={onDetails}
           >
             {t('campaign_details', 'Details')}

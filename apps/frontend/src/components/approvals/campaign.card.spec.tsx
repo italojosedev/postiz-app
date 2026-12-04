@@ -3,10 +3,17 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const t = (_key: string, value: string) => value;
+const t: any = (_key: string, value: string, vars: any = {}) =>
+  value.replace(/{{(\w+)}}/g, (_m, name) => String(vars[name]));
 
 vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => t,
+}));
+
+vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
+  useProviderNames: () => ({
+    data: { x: 'X', facebook: 'Meta', listmonk: 'E-mail' },
+  }),
 }));
 
 import {
@@ -42,9 +49,9 @@ const campaign = (over: Partial<CampaignView> = {}): CampaignView => ({
   videoSeconds: 20,
   renderMinutes: 45,
   channels: [
-    channel('i1', 'X', 'POST_AND_AD', 'x'),
-    channel('i2', 'Meta', 'POST', 'facebook'),
-    channel('i3', 'E-mail', 'NEWSLETTER', 'listmonk'),
+    channel('i1', 'Acme Official', 'POST_AND_AD', 'x'),
+    channel('i2', 'Acme Store Page', 'POST', 'facebook'),
+    channel('i3', 'Acme Newsletter', 'NEWSLETTER', 'listmonk'),
   ],
   changes: [],
   reworkNote: null,
@@ -63,23 +70,28 @@ describe('campaign.format', () => {
   });
 
   it('formats the render time', () => {
-    expect(formatRender(null)).toBe('No video');
-    expect(formatRender(45)).toBe('45 min');
-    expect(formatRender(120)).toBe('2 h');
-    expect(formatRender(70)).toBe('1 h 10');
+    expect(formatRender(t, null)).toBe('No video');
+    expect(formatRender(t, 45)).toBe('45 min');
+    expect(formatRender(t, 120)).toBe('2 h');
+    expect(formatRender(t, 70)).toBe('1 h 10');
   });
 
   it('says what gets made', () => {
-    expect(whatGetsMade(campaign())).toBe('3 posts · 1 image · 1 video, 20 s');
+    expect(whatGetsMade(t, campaign())).toBe(
+      '3 posts · 1 image · 1 video, 20 s'
+    );
     expect(
       whatGetsMade(
+        t,
         campaign({ imagePrompt: null, imageUrl: null, videoSeconds: null })
       )
     ).toBe('3 posts');
   });
 
-  it('lists the channels', () => {
-    expect(channelLabels(campaign())).toBe('X · Meta · E-mail');
+  it('lists the platforms, not the account names', () => {
+    const names = { x: 'X', facebook: 'Meta', listmonk: 'E-mail' };
+    expect(channelLabels(campaign(), names)).toBe('X · Meta · E-mail');
+    expect(channelLabels(campaign(), {})).toBe('X · Facebook · Listmonk');
   });
 });
 
