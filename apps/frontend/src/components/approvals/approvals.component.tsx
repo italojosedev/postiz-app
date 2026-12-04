@@ -6,6 +6,10 @@ import { MobileApprovals } from '@gitroom/frontend/components/approvals/mobile/m
 import { DesktopApprovals } from '@gitroom/frontend/components/approvals/desktop/desktop.approvals';
 
 export const ApprovalsComponent: FC = () => {
-  const mobile = useMediaQuery('(max-width: 1025px)');
+  const query = '(max-width: 1025px)';
+  // read synchronously, so a phone never mounts the desktop queue first
+  const mobile = useMediaQuery(query, window.matchMedia(query).matches, {
+    getInitialValueInEffect: false,
+  });
   return mobile ? <MobileApprovals /> : <DesktopApprovals />;
 };

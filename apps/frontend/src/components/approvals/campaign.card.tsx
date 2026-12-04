@@ -124,15 +124,17 @@ export const CampaignCard: FC<{
               key={channel.integrationId}
               className="w-[28px] h-[28px] rounded-[8px] bg-newColColor flex items-center justify-center"
             >
-              <img
-                src={`/icons/platforms/${channel.providerIdentifier}.png`}
-                alt={channel.name}
-                className="w-[14px] h-[14px]"
-              />
+              {!!channel.providerIdentifier && (
+                <img
+                  src={`/icons/platforms/${channel.providerIdentifier}.png`}
+                  alt={channel.name}
+                  className="w-[14px] h-[14px]"
+                />
+              )}
             </span>
           ))}
           <span className="ms-1 text-[13px] text-textItemBlur">
-            {channelLabels(campaign, providerNames || {})}
+            {channelLabels(t, campaign, providerNames || {})}
           </span>
         </div>
         <p className="text-[15px] leading-[1.5] overflow-hidden [display:-webkit-box] [-webkit-line-clamp:4] [-webkit-box-orient:vertical]">

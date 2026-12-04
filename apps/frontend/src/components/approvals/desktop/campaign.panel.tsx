@@ -2,7 +2,6 @@
 
 import { FC, ReactNode } from 'react';
 import dayjs from 'dayjs';
-import { capitalize } from 'lodash';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   CampaignView,
@@ -12,6 +11,7 @@ import { CampaignChanges } from '@gitroom/frontend/components/approvals/campaign
 import {
   formatMoney,
   formatRender,
+  providerLabel,
   whatGetsMade,
 } from '@gitroom/frontend/components/approvals/campaign.format';
 
@@ -103,9 +103,7 @@ export const CampaignPanel: FC<{
     const identifier = campaign.channels.find(
       (channel) => channel.integrationId === integrationId
     )?.providerIdentifier;
-    return identifier
-      ? providerNames?.[identifier] || capitalize(identifier)
-      : '';
+    return providerLabel(t, providerNames || {}, identifier ?? '');
   };
   const failed = campaign.status === 'FAILED' && !!campaign.failure;
   const blocked =
@@ -226,7 +224,9 @@ export const CampaignPanel: FC<{
             <small className="text-[13px] text-textItemBlur">
               {t('campaign_copy', 'Copy')}
             </small>
-            <p className="text-[15px] leading-[1.5]">{campaign.copy}</p>
+            <p className="text-[15px] leading-[1.5] whitespace-pre-wrap">
+              {campaign.copy}
+            </p>
           </div>
           {!!campaign.imagePrompt && (
             <div className="flex flex-col gap-[4px]">

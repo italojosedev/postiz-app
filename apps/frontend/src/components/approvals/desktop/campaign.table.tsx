@@ -131,11 +131,13 @@ export const CampaignTable: FC<{
                     key={channel.integrationId}
                     className="w-[24px] h-[24px] rounded-[6px] bg-newColColor flex items-center justify-center"
                   >
-                    <img
-                      src={`/icons/platforms/${channel.providerIdentifier}.png`}
-                      alt={channel.name}
-                      className="w-[14px] h-[14px]"
-                    />
+                    {!!channel.providerIdentifier && (
+                      <img
+                        src={`/icons/platforms/${channel.providerIdentifier}.png`}
+                        alt={channel.name}
+                        className="w-[14px] h-[14px]"
+                      />
+                    )}
                   </span>
                 ))}
               </span>

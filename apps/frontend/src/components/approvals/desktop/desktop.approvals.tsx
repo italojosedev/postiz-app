@@ -126,13 +126,18 @@ export const DesktopApprovals: FC = () => {
     .filter((org) => !unchecked.includes(org.id))
     .map((org) => org.id);
   const orgIds = unchecked.length ? checked : null;
+  // every organization unchecked: the hooks send no request, nothing is shown
+  const nothing = !!orgIds && !orgIds.length;
   const { data: counts } = useCampaignCounts(orgIds);
   const { data } = useCampaigns([tab], orgIds);
   const { data: renderWaiting, mutate: checkWorker } =
     useRenderWaitingCampaigns(orgIds);
-  const waiting = tab === 'FAILED' ? renderWaiting || [] : [];
+  const waiting = tab === 'FAILED' && !nothing ? renderWaiting || [] : [];
 
   const rows = useMemo(() => {
+    if (nothing) {
+      return [];
+    }
     const list = (data || []).map((c) => failed[c.id] || c);
     if (tab === 'FAILED') {
       return [
@@ -147,7 +152,7 @@ export const DesktopApprovals: FC = () => {
       ...list,
       ...Object.values(failed).filter((c) => !list.some((r) => r.id === c.id)),
     ];
-  }, [data, failed, tab, renderWaiting]);
+  }, [data, failed, tab, renderWaiting, nothing]);
   const selected = rows.find((c) => c.id === selectedId) || rows[0];
   // A campaign waiting for the render worker is already decided
   const decidable = decidableTabs.includes(tab) && !selected?.renderWaiting;
@@ -223,11 +228,17 @@ export const DesktopApprovals: FC = () => {
       boost
         ? decisions.boost(campaign.id, exclude)
         : decisions.approve(campaign.id, exclude),
-      t(
-        'campaign_approved_toast',
-        'Approved · {{org}} {{name}}',
-        vars(campaign)
-      )
+      boost
+        ? t(
+            'campaign_boosted_toast',
+            'Boosted · {{org}} {{name}}',
+            vars(campaign)
+          )
+        : t(
+            'campaign_approved_toast',
+            'Approved · {{org}} {{name}}',
+            vars(campaign)
+          )
     );
 
   const act = (action: PanelAction) => {
@@ -294,6 +305,11 @@ export const DesktopApprovals: FC = () => {
     (event: KeyboardEvent) => {
       const action = keyActions[event.key];
       if (
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.repeat ||
         !action ||
         !decidable ||
         busy ||

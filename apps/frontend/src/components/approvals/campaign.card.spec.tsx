@@ -92,8 +92,8 @@ describe('campaign.format', () => {
 
   it('lists the platforms, not the account names', () => {
     const names = { x: 'X', facebook: 'Meta', listmonk: 'E-mail' };
-    expect(channelLabels(campaign(), names)).toBe('X · Meta · E-mail');
-    expect(channelLabels(campaign(), {})).toBe('X · Facebook · Listmonk');
+    expect(channelLabels(t, campaign(), names)).toBe('X · Meta · E-mail');
+    expect(channelLabels(t, campaign(), {})).toBe('X · Facebook · Listmonk');
   });
 });
 

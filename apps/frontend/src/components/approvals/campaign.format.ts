@@ -44,17 +44,26 @@ export const whatGetsMade = (t: Translate, c: CampaignView) => {
   return parts.join(' · ');
 };
 
-// providerNames: provider identifier -> display name, see useProviderNames
+// providerNames: provider identifier -> display name, see useProviderNames.
+// A deleted channel has no provider identifier.
+export const providerLabel = (
+  t: Translate,
+  providerNames: Record<string, string>,
+  identifier: string
+) =>
+  identifier
+    ? providerNames[identifier] || capitalize(identifier)
+    : t('campaign_disconnected_channel', 'Disconnected channel');
+
 export const channelLabels = (
+  t: Translate,
   c: CampaignView,
   providerNames: Record<string, string>
 ) =>
   Array.from(
     new Set(
-      c.channels.map(
-        (channel) =>
-          providerNames[channel.providerIdentifier] ||
-          capitalize(channel.providerIdentifier)
+      c.channels.map((channel) =>
+        providerLabel(t, providerNames, channel.providerIdentifier)
       )
     )
   ).join(' · ');

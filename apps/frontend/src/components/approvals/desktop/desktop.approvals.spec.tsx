@@ -144,6 +144,60 @@ describe('DesktopApprovals', () => {
     expect(useCampaigns).toHaveBeenLastCalledWith(['AWAITING'], []);
   });
 
+  it('unchecking every organization shows the empty state', () => {
+    render(<DesktopApprovals />);
+    expect(screen.getAllByText('Holiday Drop').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText('ALYA'));
+    fireEvent.click(screen.getByLabelText('Gamelo'));
+    expect(screen.getByText('No campaigns here.')).toBeTruthy();
+    expect(screen.queryByText('Holiday Drop')).toBeNull();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(decisions.approve).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys with a modifier or a key repeat do not decide', () => {
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowUp', metaKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', repeat: true });
+    expect(decisions.approve).not.toHaveBeenCalled();
+    expect(decisions.boost).not.toHaveBeenCalled();
+  });
+
+  it('ArrowUp boosts and the toast says Boosted', async () => {
+    decisions.boost.mockResolvedValue({
+      ok: true,
+      campaign: campaign({ status: 'BOOSTED' }),
+    });
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith('Boosted · ALYA Holiday Drop', 'success')
+    );
+  });
+
+  it('a deleted channel is named Disconnected channel and has no icon', () => {
+    state.rows = [
+      campaign({
+        status: 'FAILED',
+        decidedAt: '2026-12-01T09:42:00',
+        channels: [
+          { ...channel('i1', 'Disconnected channel', ''), providerIdentifier: '' },
+        ],
+        failure: {
+          at: '2026-12-01T09:42:00',
+          channels: [{ integrationId: 'i1', problem: 'DISCONNECTED' }],
+        },
+      }),
+    ];
+    const { container } = render(<DesktopApprovals />);
+    expect(screen.getByText('Approve without Disconnected channel')).toBeTruthy();
+    expect(screen.getByText('Reconnect Disconnected channel')).toBeTruthy();
+    expect(container.querySelector('img[src="/icons/platforms/.png"]')).toBeNull();
+  });
+
   it('ArrowRight approves the selected campaign and selects the next', async () => {
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowRight' });

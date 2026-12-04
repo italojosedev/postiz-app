@@ -77,7 +77,10 @@ export type CampaignDecisionResult =
   | { ok: true; campaign: CampaignView }
   | { ok: false; status: number };
 
-// null means "no filter" (the orgs param is left out)
+// null means "no filter" (the orgs param is left out); an empty list means
+// every organization is unchecked, so the hooks below skip the request
+const noOrgs = (orgIds: string[] | null) => !!orgIds && !orgIds.length;
+
 const orgsQuery = (orgIds: string[] | null) =>
   orgIds ? `orgs=${encodeURIComponent(orgIds.join(','))}` : '';
 
@@ -91,7 +94,7 @@ export const useApprovalOrganizations = () => {
   const load = useCallback(async () => {
     return (await fetch('/campaigns/organizations')).json();
   }, []);
-  return useSWR<ApprovalOrganization[]>('campaigns-organizations', load);
+  return useSWR<ApprovalOrganization[]>('approvals-organizations', load);
 };
 
 // Provider identifier -> display name, from the list the Add Channel grid uses
@@ -106,7 +109,7 @@ export const useProviderNames = () => {
       ])
     );
   }, []);
-  return useSWR<Record<string, string>>('campaigns-provider-names', load);
+  return useSWR<Record<string, string>>('approvals-provider-names', load);
 };
 
 export const useCampaigns = (
@@ -122,7 +125,10 @@ export const useCampaigns = (
   const load = useCallback(async () => {
     return (await fetch(url)).json();
   }, [url]);
-  return useSWR<CampaignView[]>(`campaigns-${url}`, load);
+  return useSWR<CampaignView[]>(
+    noOrgs(orgIds) ? null : `campaigns-${url}`,
+    load
+  );
 };
 
 // The approved or boosted campaigns whose video waits for an offline render worker
@@ -137,7 +143,10 @@ export const useRenderWaitingCampaigns = (orgIds: string[] | null) => {
   const load = useCallback(async () => {
     return (await fetch(url)).json();
   }, [url]);
-  return useSWR<CampaignView[]>(`campaigns-${url}`, load);
+  return useSWR<CampaignView[]>(
+    noOrgs(orgIds) ? null : `campaigns-${url}`,
+    load
+  );
 };
 
 export const useCampaignCounts = (orgIds: string[] | null) => {
@@ -146,7 +155,10 @@ export const useCampaignCounts = (orgIds: string[] | null) => {
   const load = useCallback(async () => {
     return (await fetch(url)).json();
   }, [url]);
-  return useSWR<CampaignCounts>(`campaigns-${url}`, load);
+  return useSWR<CampaignCounts>(
+    noOrgs(orgIds) ? null : `campaigns-${url}`,
+    load
+  );
 };
 
 // The campaigns of today, in the browser timezone
@@ -162,11 +174,16 @@ export const useCampaignSummary = (orgIds: string[] | null) => {
   const load = useCallback(async () => {
     return (await fetch(url)).json();
   }, [url]);
-  return useSWR<CampaignView[]>(`campaigns-${url}`, load);
+  return useSWR<CampaignView[]>(
+    noOrgs(orgIds) ? null : `campaigns-${url}`,
+    load
+  );
 };
 
 // Does not mutate SWR and shows no toast: callers revalidate with SWR `mutate`
-// (the keys of the hooks above start with "campaigns-") and own the feedback.
+// (the keys of the list, counts and summary hooks above start with
+// "campaigns-"; the organizations and provider names keys do not, so a decision
+// does not refetch them) and own the feedback.
 export const useCampaignDecision = () => {
   const fetch = useFetch();
 

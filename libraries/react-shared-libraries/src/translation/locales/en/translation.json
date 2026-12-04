@@ -1211,6 +1211,8 @@
   "campaign_render_in_queue": "The video render is #{{position}} in the local queue.",
   "campaign_approved_toast": "Approved · {{org}} {{name}}",
   "campaign_rework_toast": "Sent for rework · {{org}} {{name}}",
+  "campaign_boosted_toast": "Boosted · {{org}} {{name}}",
+  "campaign_disconnected_channel": "Disconnected channel",
   "campaign_rework_toast_body": "The agent is writing a new version from your note.",
   "campaign_pass": "Pass",
   "campaign_rework": "Rework",
