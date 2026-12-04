@@ -51,6 +51,9 @@ model Organization {
   products            Product[]
   brandEditorGrants   BrandEditorGrant[]
   adsMonthlyLimitCents Int?
+  adsWarnPercent      Int                  @default(80)
+  adsCurrency         AdCurrency           @default(USD)
+  adCampaigns         AdCampaign[]
   campaigns           Campaign[]
   campaignRenderWorker CampaignRenderWorker?
 
@@ -132,6 +135,8 @@ model User {
   productUpdates        Product[]            @relation("productUpdatedBy")
   brandEditorGrants     BrandEditorGrant[]
   campaignDecisions     Campaign[]           @relation("campaignDecidedBy")
+  adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
+  adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -248,6 +253,7 @@ model Media {
   agencies           SocialMediaAgency[]
   userPicture        User[]
   oauthApps          OAuthApp[]
+  adAssets           AdAsset[]
 
   // The media library: the count is answered from this index alone and the
   // newest-first page is read in index order. With organizationId only, both
@@ -2029,4 +2035,135 @@ model CampaignVersion {
   createdAt     DateTime @default(now())
 
   @@unique([campaignId, version])
+}
+
+enum AdObjective {
+  SALES
+  LEAD_GENERATION
+  AWARENESS
+}
+
+enum AdPlatform {
+  META
+  GOOGLE_ADS
+}
+
+enum AdAuthor {
+  HUMAN
+  AI
+}
+
+enum AdAssetKind {
+  IMAGE
+  VIDEO
+}
+
+enum AdCurrency {
+  USD
+  BRL
+}
+
+enum AdCampaignStatus {
+  DRAFTING
+  DRAFT
+  AWAITING_APPROVAL
+  APPROVED
+  ACTIVE
+  PAUSED
+  OFF_LIMIT
+  ENDED
+}
+
+model AdCampaign {
+  id                      String           @id @default(uuid())
+  organizationId          String
+  name                    String           @default("")
+  objective               AdObjective?
+  status                  AdCampaignStatus @default(DRAFT)
+  trackingKey             String           @unique
+  landingUrl              String           @default("")
+  platforms               AdPlatform[]
+  audience                Json
+  dailyBudgetCents        Int              @default(0)
+  pendingDailyBudgetCents Int?
+  version                 Int              @default(1)
+  createdByAi             Boolean          @default(false)
+  createdById             String?
+  editedByIds             String[]
+  brief                   String?
+  draftLines              Json?
+  draftFailure            Json?
+  approvedAt              DateTime?
+  approvedById            String?
+  startedAt               DateTime?
+  endedAt                 DateTime?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  deletedAt               DateTime?
+  organization            Organization     @relation(fields: [organizationId], references: [id])
+  createdBy               User?            @relation("adCampaignCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy              User?            @relation("adCampaignApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  copies                  AdCopy[]
+  assets                  AdAsset[]
+  variants                AdVariant[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+model AdCopy {
+  id             String     @id @default(uuid())
+  adCampaignId   String
+  version        Int        @default(1)
+  position       Int
+  name           String
+  text           String
+  author         AdAuthor
+  authorId       String?
+  originalAiText String?
+  enabled        Boolean    @default(true)
+  pending        Boolean    @default(false)
+  ranAt          DateTime?
+  deletedAt      DateTime?
+  adCampaign     AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  variants       AdVariant[]
+
+  @@index([adCampaignId])
+}
+
+model AdAsset {
+  id           String      @id @default(uuid())
+  adCampaignId String
+  version      Int         @default(1)
+  position     Int
+  label        String
+  mediaId      String
+  kind         AdAssetKind
+  enabled      Boolean     @default(true)
+  pending      Boolean     @default(false)
+  deletedAt    DateTime?
+  adCampaign   AdCampaign  @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  media        Media       @relation(fields: [mediaId], references: [id])
+  variants     AdVariant[]
+
+  @@index([adCampaignId])
+  @@index([mediaId])
+}
+
+model AdVariant {
+  id           String     @id @default(uuid())
+  adCampaignId String
+  version      Int
+  code         String
+  copyId       String
+  assetId      String
+  createdAt    DateTime   @default(now())
+  adCampaign   AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  copy         AdCopy     @relation(fields: [copyId], references: [id])
+  asset        AdAsset    @relation(fields: [assetId], references: [id])
+
+  @@unique([adCampaignId, code])
+  @@index([copyId])
+  @@index([assetId])
 }

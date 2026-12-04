@@ -1,0 +1,180 @@
+import { AdCampaignStatus, Prisma, Provider, Role } from '@prisma/client';
+import {
+  PrismaRepository,
+  PrismaService,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+
+export interface FixtureOrg {
+  id: string;
+  admin: string;
+  user: string;
+  disabledAdmin: string;
+}
+
+export interface SeedOverrides {
+  name?: string;
+  status?: AdCampaignStatus;
+  dailyBudgetCents?: number;
+  createdByAi?: boolean;
+  createdById?: string;
+  deletedAt?: Date | null;
+}
+
+export interface AdsOrgs {
+  prisma: PrismaService;
+  repository: AdsRepository;
+  a: FixtureOrg;
+  b: FixtureOrg;
+  seedMedia: (orgId: string, type: 'image' | 'video') => Promise<string>;
+  seedCampaign: (orgId: string, overrides?: SeedOverrides) => Promise<string>;
+  cleanup: () => Promise<void>;
+}
+
+// Built by hand, without Nest DI, against DATABASE_URL
+export const buildAds = (prisma: PrismaService) =>
+  new AdsRepository(
+    new PrismaRepository<'adCampaign'>(prisma),
+    new PrismaRepository<'userOrganization'>(prisma),
+    new PrismaRepository<'organization'>(prisma),
+    new PrismaRepository<'media'>(prisma),
+    new PrismaTransaction(prisma)
+  );
+
+const createMember = async (
+  prisma: PrismaService,
+  organizationId: string,
+  tag: string,
+  name: string,
+  role: Role,
+  disabled: boolean
+) => {
+  const { id } = await prisma.user.create({
+    data: {
+      email: `ads-${tag}-${makeId(8)}@fixture.test`,
+      providerName: Provider.LOCAL,
+      timezone: 0,
+      name,
+      lastName: 'Fixture',
+      organizations: {
+        create: { organizationId, role, disabled },
+      },
+    },
+    select: { id: true },
+  });
+
+  return id;
+};
+
+const createOrg = async (
+  prisma: PrismaService,
+  label: string,
+  orgIds: string[],
+  userIds: string[]
+): Promise<FixtureOrg> => {
+  const tag = `${label}-${makeId(8)}`;
+  const { id } = await prisma.organization.create({
+    data: { name: `Ads fixture ${tag}` },
+    select: { id: true },
+  });
+  orgIds.push(id);
+
+  const admin = await createMember(prisma, id, tag, 'Admin', Role.ADMIN, false);
+  userIds.push(admin);
+  const user = await createMember(prisma, id, tag, 'User', Role.USER, false);
+  userIds.push(user);
+  const disabledAdmin = await createMember(
+    prisma,
+    id,
+    tag,
+    'Disabled',
+    Role.ADMIN,
+    true
+  );
+  userIds.push(disabledAdmin);
+
+  return { id, admin, user, disabledAdmin };
+};
+
+// Organizations A and B, each with an ADMIN, a USER and a disabled ADMIN.
+// Call cleanup from afterAll: it deletes everything created here, even when
+// the creation stopped halfway
+export const createAdsOrgs = async (): Promise<AdsOrgs> => {
+  const prisma = new PrismaService();
+  const orgIds: string[] = [];
+  const userIds: string[] = [];
+
+  const cleanup = async () => {
+    // copies, assets and variants go with their campaign (cascade)
+    await prisma.adCampaign.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.media.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.userOrganization.deleteMany({
+      where: {
+        OR: [{ organizationId: { in: orgIds } }, { userId: { in: userIds } }],
+      },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+    await prisma.$disconnect();
+  };
+
+  const seedMedia = async (orgId: string, type: 'image' | 'video') => {
+    const { id } = await prisma.media.create({
+      data: {
+        organizationId: orgId,
+        name: `ads-${makeId(8)}`,
+        path: `https://fixture.test/${makeId(8)}.${type === 'image' ? 'png' : 'mp4'}`,
+        type,
+      },
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedCampaign = async (
+    orgId: string,
+    overrides: SeedOverrides = {}
+  ) => {
+    const { id } = await prisma.adCampaign.create({
+      data: {
+        organizationId: orgId,
+        name: overrides.name ?? `Ad campaign ${makeId(6)}`,
+        status: overrides.status,
+        trackingKey: `uc_${makeId(6).toLowerCase()}`,
+        audience: { ageMin: null, ageMax: null, interests: [] },
+        dailyBudgetCents: overrides.dailyBudgetCents ?? 1000,
+        createdByAi: overrides.createdByAi,
+        createdById: overrides.createdById,
+        deletedAt: overrides.deletedAt,
+      } satisfies Prisma.AdCampaignUncheckedCreateInput,
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  try {
+    const a = await createOrg(prisma, 'a', orgIds, userIds);
+    const b = await createOrg(prisma, 'b', orgIds, userIds);
+
+    return {
+      prisma,
+      repository: buildAds(prisma),
+      a,
+      b,
+      seedMedia,
+      seedCampaign,
+      cleanup,
+    };
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+};
