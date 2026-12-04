@@ -104,6 +104,8 @@ export const DesktopApprovals: FC = () => {
     setBusy(true);
     const index = rows.findIndex((c) => c.id === campaign.id);
     const next = rows[index + 1] || rows[index - 1];
+    const dropFailed = () =>
+      setFailed(({ [campaign.id]: _dropped, ...rest }) => rest);
     try {
       const result = await request;
       if (result.ok) {
@@ -111,10 +113,12 @@ export const DesktopApprovals: FC = () => {
           setFailed((rows) => ({ ...rows, [campaign.id]: result.campaign }));
           setSelectedId(campaign.id);
         } else {
+          dropFailed();
           setSelectedId(next?.id);
           toaster.show(message, 'success');
         }
       } else if ((result as { status: number }).status === 409) {
+        dropFailed();
         setSelectedId(next?.id);
         toaster.show(
           t('campaign_already_decided', 'This campaign was already decided.'),

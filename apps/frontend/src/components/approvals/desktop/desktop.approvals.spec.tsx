@@ -145,6 +145,61 @@ describe('DesktopApprovals', () => {
     await waitFor(() => expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined));
   });
 
+  it('a 409 toasts, revalidates and selects the next row', async () => {
+    decisions.approve.mockResolvedValueOnce({ ok: false, status: 409 });
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        'This campaign was already decided.',
+        'warning'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined));
+  });
+
+  it('a FAILED answer keeps the row and a successful retry clears the failure view', async () => {
+    state.rows = [campaign()];
+    decisions.approve.mockResolvedValueOnce({
+      ok: true,
+      campaign: campaign({
+        status: 'FAILED',
+        decidedAt: '2026-12-01T09:42:00',
+        failure: {
+          at: '2026-12-01T09:42:00',
+          channels: [{ integrationId: 'i1', problem: 'DISCONNECTED' }],
+        },
+      }),
+    });
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await screen.findByText('Could not approve this campaign');
+    expect(screen.getByText('Reconnect X')).toBeTruthy();
+    fireEvent.click(screen.getByText('Try again'));
+    await waitFor(() => expect(decisions.approve).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByText('Could not approve this campaign')).toBeNull()
+    );
+  });
+
+  it('shows the error toast when the request is rejected', async () => {
+    decisions.approve.mockResolvedValueOnce({ ok: false, status: 500 });
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith('Could not save your decision', 'warning')
+    );
+  });
+
+  it('ignores arrow keys on tabs that cannot be decided', () => {
+    render(<DesktopApprovals />);
+    fireEvent.click(screen.getByText('Boosted'));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(decisions.approve).not.toHaveBeenCalled();
+  });
+
   it('ArrowLeft opens the pass modal', () => {
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
