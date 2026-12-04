@@ -15,12 +15,16 @@ import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth
 import { RefuseTenantOverrideMiddleware } from '@gitroom/backend/services/auth/refuse.tenant.override.middleware';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
 
-const authenticatedController = [PublicIntegrationsController, PublicCampaignsController];
+const authenticatedController = [PublicIntegrationsController];
 @Module({
   imports: [UploadModule],
   controllers: process.env.MCP_ONLY
     ? []
-    : [...authenticatedController, PublicContextController],
+    : [
+        ...authenticatedController,
+        PublicCampaignsController,
+        PublicContextController,
+      ],
   providers: [
     AuthService,
     StripeService,
@@ -39,6 +43,10 @@ const authenticatedController = [PublicIntegrationsController, PublicCampaignsCo
 export class PublicApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(PublicAuthMiddleware).forRoutes(...authenticatedController);
+    // The render worker contract never accepts an Organization override
+    consumer
+      .apply(RefuseTenantOverrideMiddleware, PublicAuthMiddleware)
+      .forRoutes(PublicCampaignsController);
     // The context export never accepts an Organization override
     consumer
       .apply(RefuseTenantOverrideMiddleware, PublicAuthMiddleware)

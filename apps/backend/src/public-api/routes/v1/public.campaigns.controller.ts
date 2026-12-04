@@ -9,6 +9,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Organization } from '@prisma/client';
+import { ApiKeyOnlyGuard } from '@gitroom/backend/services/auth/api.key.only.guard';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import {
@@ -16,10 +17,11 @@ import {
   ThrottlerOrgGuard,
 } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 
-// The contract of the local render worker, which authenticates with the API key
+// The contract of the local render worker: organization API key only, no OAuth app
+// and no organization override
 @ApiTags('Public API')
 @Controller('/public/v1/campaigns')
-@UseGuards(ThrottlerOrgGuard)
+@UseGuards(ApiKeyOnlyGuard, ThrottlerOrgGuard)
 @Throttle({ default: ORG_THROTTLE })
 export class PublicCampaignsController {
   constructor(private _campaignsService: CampaignsService) {}
@@ -27,7 +29,7 @@ export class PublicCampaignsController {
   @Post('/render-worker/heartbeat')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Report that the local render worker is running',
+    summary: 'Report that the local render worker is running (organization API key only)',
     description:
       'Call it about once a minute. A worker that has not checked in for 10 minutes is shown as offline.',
   })
@@ -39,7 +41,7 @@ export class PublicCampaignsController {
 
   @Get('/render-queue')
   @ApiOperation({
-    summary: 'List the videos waiting to be rendered',
+    summary: 'List the videos waiting to be rendered (organization API key only)',
     description:
       'The approved campaigns with a video that is not rendered yet, boosted first, then oldest first.',
   })
@@ -50,7 +52,7 @@ export class PublicCampaignsController {
   @Post('/:id/rendered')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Mark the video of a campaign as rendered',
+    summary: 'Mark the video of a campaign as rendered (organization API key only)',
     description:
       'Responds with 404 when the campaign is not in the render queue.',
   })

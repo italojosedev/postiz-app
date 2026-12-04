@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NotFoundException, RequestMethod } from '@nestjs/common';
 import {
   GUARDS_METADATA,
@@ -7,6 +7,10 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants';
 import { PublicCampaignsController } from '@gitroom/backend/public-api/routes/v1/public.campaigns.controller';
+import { ApiKeyOnlyGuard } from '@gitroom/backend/services/auth/api.key.only.guard';
+import { RefuseTenantOverrideMiddleware } from '@gitroom/backend/services/auth/refuse.tenant.override.middleware';
+import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
+import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { ThrottlerOrgGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { CampaignStatus } from '@prisma/client';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
@@ -193,6 +197,64 @@ describe('Campaign render worker', () => {
     expect(route('rendered')).toEqual([RequestMethod.POST, '/:id/rendered']);
     expect(
       Reflect.getMetadata(GUARDS_METADATA, PublicCampaignsController)
-    ).toContain(ThrottlerOrgGuard);
+    ).toEqual([ApiKeyOnlyGuard, ThrottlerOrgGuard]);
+  });
+
+  describe('credentials', () => {
+    const contextOf = (request: object) =>
+      ({ switchToHttp: () => ({ getRequest: () => request }) }) as any;
+
+    it('an OAuth app request is refused with 403', () => {
+      const guard = new ApiKeyOnlyGuard();
+
+      expect(() => guard.canActivate(contextOf({ isOAuthApp: true }))).toThrow(
+        expect.objectContaining({ status: 403 })
+      );
+    });
+
+    it('an API key request still works', () => {
+      const guard = new ApiKeyOnlyGuard();
+
+      expect(guard.canActivate(contextOf({ isOAuthApp: false }))).toBe(true);
+    });
+
+    it.each(['x-postiz-org', 'x-postiz-include-deleted'])(
+      'a request carrying %s is refused before authentication',
+      (header) => {
+        const res: any = {
+          status: (code: number) => ((res.code = code), res),
+          json: (body: unknown) => ((res.body = body), res),
+        };
+        const next = vi.fn();
+
+        new RefuseTenantOverrideMiddleware().use(
+          { headers: { [header]: 'x' } } as any,
+          res,
+          next
+        );
+
+        expect(res.code).toBe(400);
+        expect(next).not.toHaveBeenCalled();
+      }
+    );
+
+    it('the module binds the override refusal before the API key middleware', () => {
+      const bindings: { middlewares: unknown[]; routes: unknown[] }[] = [];
+      const consumer: any = {
+        apply: (...middlewares: unknown[]) => ({
+          forRoutes: (...routes: unknown[]) => {
+            bindings.push({ middlewares, routes });
+            return consumer;
+          },
+        }),
+      };
+
+      new PublicApiModule().configure(consumer);
+
+      expect(
+        bindings.find(({ routes }) => routes.includes(PublicCampaignsController))!
+          .middlewares
+      ).toEqual([RefuseTenantOverrideMiddleware, PublicAuthMiddleware]);
+    });
   });
 });

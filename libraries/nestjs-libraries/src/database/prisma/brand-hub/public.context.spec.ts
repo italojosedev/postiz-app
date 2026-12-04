@@ -678,7 +678,11 @@ describe('GET /public/v1/context/export', () => {
       expect(bindings).toEqual([
         {
           middlewares: [PublicAuthMiddleware],
-          routes: [PublicIntegrationsController, PublicCampaignsController],
+          routes: [PublicIntegrationsController],
+        },
+        {
+          middlewares: [RefuseTenantOverrideMiddleware, PublicAuthMiddleware],
+          routes: [PublicCampaignsController],
         },
         {
           middlewares: [RefuseTenantOverrideMiddleware, PublicAuthMiddleware],
