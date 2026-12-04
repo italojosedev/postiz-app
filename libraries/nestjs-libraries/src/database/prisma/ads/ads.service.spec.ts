@@ -322,18 +322,129 @@ describe('AdsService', () => {
     });
   });
 
-  it('checkLanding refuses http and private addresses', async () => {
-    expect(await service.checkLanding('http://example.com')).toEqual({
-      ok: false,
-      status: null,
+  it('update leaves the campaign untouched when the rewrite fails', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id, {
+      name: 'Untouched',
+      status: AdCampaignStatus.AWAITING_APPROVAL,
     });
-    expect(await service.checkLanding('https://127.0.0.1/')).toEqual({
-      ok: false,
-      status: null,
+    // passes the service check, then fails inside the transaction, after the
+    // guarded write of the campaign
+    vi.spyOn(ctx.repository, 'orgMedia').mockResolvedValue([{} as never]);
+
+    await expect(
+      service.update(
+        ctx.a.admin,
+        id,
+        valid({ name: 'Changed', assets: [{ mediaId: imageB }] })
+      )
+    ).rejects.toThrow('Media not found');
+
+    vi.restoreAllMocks();
+    const view = await service.get(ctx.a.admin, id);
+    expect(view.name).toBe('Untouched');
+    expect(view.status).toBe(AdCampaignStatus.AWAITING_APPROVAL);
+    expect(view.organization.id).toBe(ctx.a.id);
+  });
+
+  it('update returns 409 for a campaign that is no longer a draft', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id, {
+      status: AdCampaignStatus.APPROVED,
     });
-    expect(await service.checkLanding('not a url')).toEqual({
-      ok: false,
-      status: null,
+
+    await expect(
+      service.update(ctx.a.admin, id, valid())
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('send returns 409 when the draft changed during validation', async () => {
+    const { id } = await service.create(ctx.a.admin, valid());
+    vi.spyOn(service, 'checkLanding').mockImplementation(async () => {
+      await ctx.prisma.adCampaign.update({
+        where: { id },
+        data: { name: 'Edited meanwhile' },
+        select: { id: true },
+      });
+
+      return { ok: true, status: 200 };
+    });
+
+    await expect(service.send(ctx.a.admin, id)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect((await service.get(ctx.a.admin, id)).status).toBe(
+      AdCampaignStatus.DRAFT
+    );
+  });
+
+  describe('checkLanding', () => {
+    const answer = (status: number) =>
+      vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(null, { status }));
+
+    it('checkLanding passes the SSRF-safe dispatcher and redirect manual', async () => {
+      const fetchSpy = answer(200);
+
+      expect(await service.checkLanding('https://shop.example.com/')).toEqual({
+        ok: true,
+        status: 200,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchSpy.mock.calls[0] as [string, any];
+      expect(url).toBe('https://shop.example.com/');
+      expect(init.redirect).toBe('manual');
+      expect(init.dispatcher).toBeDefined();
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('checkLanding counts a 301 as ok without following it', async () => {
+      const fetchSpy = answer(301);
+
+      expect(await service.checkLanding('https://shop.example.com/')).toEqual({
+        ok: true,
+        status: 301,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('checkLanding treats 404 and 500 as not ok with their status', async () => {
+      answer(404);
+      expect(await service.checkLanding('https://shop.example.com/')).toEqual({
+        ok: false,
+        status: 404,
+      });
+
+      vi.restoreAllMocks();
+      answer(500);
+      expect(await service.checkLanding('https://shop.example.com/')).toEqual({
+        ok: false,
+        status: 500,
+      });
+    });
+
+    it('checkLanding returns status null when fetch aborts on timeout', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(
+        new DOMException('The operation timed out.', 'TimeoutError')
+      );
+
+      expect(await service.checkLanding('https://shop.example.com/')).toEqual({
+        ok: false,
+        status: null,
+      });
+    });
+
+    it('checkLanding refuses http without fetching', async () => {
+      const fetchSpy = answer(200);
+
+      expect(await service.checkLanding('http://example.com')).toEqual({
+        ok: false,
+        status: null,
+      });
+      expect(await service.checkLanding('not a url')).toEqual({
+        ok: false,
+        status: null,
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 });

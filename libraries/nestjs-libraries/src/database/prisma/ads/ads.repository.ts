@@ -179,13 +179,41 @@ export class AdsRepository {
 
   // Rows that are not in the input are soft-deleted, the others are updated by
   // id (an id of another campaign is created new), and positions are renumbered
-  replaceDraft(id: string, userId: string, data: AdDraftInput) {
+  // With a guard, the status and organization change in the same transaction,
+  // only while the status is one of guard.from: false means somebody changed it
+  // first and nothing was written
+  replaceDraft(
+    id: string,
+    userId: string,
+    data: AdDraftInput,
+    guard?: {
+      from: AdCampaignStatus[];
+      status: AdCampaignStatus;
+      organizationId: string;
+    }
+  ) {
     return this._transaction.model.$transaction(async (tx) => {
-      const { organizationId } = await tx.adCampaign.update({
-        where: { id },
-        data: campaignData(data),
-        select: { organizationId: true },
-      });
+      let organizationId: string;
+      if (guard) {
+        const { count } = await tx.adCampaign.updateMany({
+          where: { id, status: { in: guard.from }, deletedAt: null },
+          data: {
+            ...campaignData(data),
+            status: guard.status,
+            organizationId: guard.organizationId,
+          },
+        });
+        if (count === 0) {
+          return false;
+        }
+        organizationId = guard.organizationId;
+      } else {
+        ({ organizationId } = await tx.adCampaign.update({
+          where: { id },
+          data: campaignData(data),
+          select: { organizationId: true },
+        }));
+      }
 
       const media = await this.mediaKinds(tx, organizationId, data.assets);
 
@@ -256,6 +284,8 @@ export class AdsRepository {
           });
         }
       }
+
+      return true;
     });
   }
 
@@ -318,14 +348,21 @@ export class AdsRepository {
     return counts;
   }
 
-  // Conditional on the current status: false means somebody changed it first
+  // Conditional on the current status (and on updatedAt when given): false means
+  // somebody changed it first
   async transition(
     id: string,
     from: AdCampaignStatus[],
-    data: Prisma.AdCampaignUncheckedUpdateManyInput
+    data: Prisma.AdCampaignUncheckedUpdateManyInput,
+    expectedUpdatedAt?: Date
   ) {
     const { count } = await this._campaign.model.adCampaign.updateMany({
-      where: { id, status: { in: from }, deletedAt: null },
+      where: {
+        id,
+        status: { in: from },
+        deletedAt: null,
+        ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+      },
       data,
     });
 

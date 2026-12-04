@@ -229,14 +229,22 @@ describe('AdsRepository', () => {
     });
 
     expect(
-      await ctx.repository.transition(id, [AdCampaignStatus.AWAITING_APPROVAL], {
-        status: AdCampaignStatus.APPROVED,
-      })
+      await ctx.repository.transition(
+        id,
+        [AdCampaignStatus.AWAITING_APPROVAL],
+        {
+          status: AdCampaignStatus.APPROVED,
+        }
+      )
     ).toBe(true);
     expect(
-      await ctx.repository.transition(id, [AdCampaignStatus.AWAITING_APPROVAL], {
-        status: AdCampaignStatus.DRAFT,
-      })
+      await ctx.repository.transition(
+        id,
+        [AdCampaignStatus.AWAITING_APPROVAL],
+        {
+          status: AdCampaignStatus.DRAFT,
+        }
+      )
     ).toBe(false);
     expect((await ctx.repository.findOne([ctx.a.id], id))?.status).toBe(
       AdCampaignStatus.APPROVED
@@ -289,7 +297,9 @@ describe('AdsRepository', () => {
         assets: row!.assets.map(({ id, mediaId }) => ({ id, mediaId })),
       })
     );
-    const added = (await ctx.repository.findOne([ctx.a.id], id))!.copies.slice(3);
+    const added = (await ctx.repository.findOne([ctx.a.id], id))!.copies.slice(
+      3
+    );
     await ctx.repository.setToggles(
       id,
       [{ id: added[1].id, enabled: false }],
@@ -453,9 +463,7 @@ describe('AdsRepository', () => {
       status: AdCampaignStatus.PAUSED,
     });
 
-    const ids = async (
-      filter: Parameters<typeof ctx.repository.findMany>[1]
-    ) =>
+    const ids = async (filter: Parameters<typeof ctx.repository.findMany>[1]) =>
       (await ctx.repository.findMany([orgId], filter))
         .map(({ id }) => id)
         .sort();

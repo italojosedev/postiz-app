@@ -180,15 +180,21 @@ export class AdsService {
     await this._checkMedia(body.organizationId, body.assets);
 
     // Editing a campaign that waits for approval returns it to a draft. The
-    // status condition also keeps a campaign that was approved meanwhile safe
-    const done = await this._adsRepository.transition(id, EDITABLE, {
-      status: AdCampaignStatus.DRAFT,
-      organizationId: body.organizationId,
-    });
+    // status guard and the rewrite are one transaction, so a campaign that was
+    // approved meanwhile is left alone
+    const done = await this._adsRepository.replaceDraft(
+      id,
+      userId,
+      this._input(body),
+      {
+        from: EDITABLE,
+        status: AdCampaignStatus.DRAFT,
+        organizationId: body.organizationId,
+      }
+    );
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
     }
-    await this._adsRepository.replaceDraft(id, userId, this._input(body));
 
     return this._view([body.organizationId], id);
   }
@@ -211,7 +217,8 @@ export class AdsService {
     const done = await this._adsRepository.transition(
       id,
       [AdCampaignStatus.DRAFT],
-      { status: AdCampaignStatus.AWAITING_APPROVAL }
+      { status: AdCampaignStatus.AWAITING_APPROVAL },
+      campaign.updatedAt
     );
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
