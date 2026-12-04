@@ -50,6 +50,8 @@ model Organization {
   brandFiles          BrandFile[]
   products            Product[]
   brandEditorGrants   BrandEditorGrant[]
+  adsMonthlyLimitCents Int?
+  campaigns           Campaign[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -128,6 +130,7 @@ model User {
   visualIdentityUpdates BrandDna[]           @relation("visualIdentityUpdatedBy")
   productUpdates        Product[]            @relation("productUpdatedBy")
   brandEditorGrants     BrandEditorGrant[]
+  campaignDecisions     Campaign[]           @relation("campaignDecidedBy")
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -1955,4 +1958,67 @@ enum BrandFileSlot {
   ELEMENT
   PRODUCT_REFERENCE
   PRODUCT_CUTOUT
+}
+
+enum CampaignStatus {
+  AWAITING
+  REWORKING
+  APPROVED
+  BOOSTED
+  PASSED
+  FAILED
+}
+
+enum CampaignPassReason {
+  BUDGET_TOO_HIGH
+  COPY_NOT_GOOD
+  WRONG_BRAND_VOICE
+}
+
+model Campaign {
+  id              String              @id @default(uuid())
+  organizationId  String
+  organization    Organization        @relation(fields: [organizationId], references: [id])
+  name            String
+  status          CampaignStatus      @default(AWAITING)
+  publishDate     DateTime
+  currentVersion  Int                 @default(1)
+  passReason      CampaignPassReason?
+  reworkNote      String?
+  decidedAt       DateTime?
+  decidedById     String?
+  decidedBy       User?               @relation("campaignDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  failure         Json?
+  postGroup       String?
+  renderQueuedAt  DateTime?
+  renderPriority  Int                 @default(0)
+  renderedAt      DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  deletedAt       DateTime?
+  versions        CampaignVersion[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([deletedAt])
+  @@index([decidedAt])
+}
+
+model CampaignVersion {
+  id            String   @id @default(uuid())
+  campaignId    String
+  campaign      Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  version       Int
+  copy          String
+  imagePrompt   String?
+  imageUrl      String?
+  budgetCents   Int
+  videoSeconds  Int?
+  renderMinutes Int?
+  channels      Json
+  changes       Json?
+  reworkNote    String?
+  createdAt     DateTime @default(now())
+
+  @@unique([campaignId, version])
 }
