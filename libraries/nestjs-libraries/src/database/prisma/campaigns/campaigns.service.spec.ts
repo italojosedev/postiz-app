@@ -1,0 +1,209 @@
+import 'reflect-metadata';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ConflictException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { CampaignPassReason, CampaignStatus } from '@prisma/client';
+import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
+import {
+  CampaignOrgs,
+  createCampaignOrgs,
+} from '@gitroom/nestjs-libraries/database/prisma/campaigns/test/campaigns.fixture';
+import {
+  CampaignVersionDto,
+  ReworkCampaignDto,
+} from '@gitroom/nestjs-libraries/dtos/campaigns/campaign.dto';
+
+describe('CampaignsService', () => {
+  let ctx: CampaignOrgs;
+  let service: CampaignsService;
+
+  beforeAll(async () => {
+    ctx = await createCampaignOrgs();
+    service = new CampaignsService(ctx.repository);
+  });
+
+  afterAll(async () => {
+    await ctx.cleanup();
+  });
+
+  const version = () => ({
+    copy: 'Second take',
+    budgetCents: 1000,
+    channels: [
+      {
+        integrationId: ctx.integrations.a.x,
+        kind: 'POST' as const,
+        time: '09:00',
+      },
+    ],
+  });
+
+  it('list hides org B campaigns from a USER of B', async () => {
+    await ctx.seedCampaign(ctx.b.id);
+
+    expect(await service.list(ctx.b.user, [CampaignStatus.AWAITING])).toEqual(
+      []
+    );
+    expect(
+      (await service.list(ctx.b.admin, [CampaignStatus.AWAITING])).length
+    ).toBeGreaterThan(0);
+  });
+
+  it('list orders FAILED before AWAITING, then by publishDate', async () => {
+    const early = await ctx.seedCampaign(ctx.a.id, {
+      name: 'order-early',
+      publishDate: new Date('2031-01-01T10:00:00Z'),
+    });
+    const late = await ctx.seedCampaign(ctx.a.id, {
+      name: 'order-late',
+      publishDate: new Date('2031-03-01T10:00:00Z'),
+    });
+    const failed = await ctx.seedCampaign(ctx.a.id, {
+      name: 'order-failed',
+      status: CampaignStatus.FAILED,
+      publishDate: new Date('2031-06-01T10:00:00Z'),
+    });
+
+    const ids = (
+      await service.list(ctx.a.admin, [
+        CampaignStatus.AWAITING,
+        CampaignStatus.FAILED,
+      ])
+    )
+      .map(({ id }) => id)
+      .filter((id) => [early, late, failed].includes(id));
+
+    expect(ids).toEqual([failed, early, late]);
+  });
+
+  it('pass requires AWAITING or FAILED (409 on PASSED)', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+    const body = { reason: CampaignPassReason.COPY_NOT_GOOD };
+
+    const passed = await service.pass(ctx.a.admin, id, body);
+    expect(passed.status).toBe(CampaignStatus.PASSED);
+    expect(passed.passReason).toBe(CampaignPassReason.COPY_NOT_GOOD);
+    expect(passed.decidedAt).not.toBeNull();
+
+    await expect(service.pass(ctx.a.admin, id, body)).rejects.toThrow(
+      ConflictException
+    );
+    await expect(service.pass(ctx.a.admin, id, body)).rejects.toThrow(/PASSED/);
+  });
+
+  it('rework stores the note and moves to REWORKING', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+
+    const view = await service.rework(ctx.a.admin, id, { note: 'Shorter' });
+
+    expect(view.status).toBe(CampaignStatus.REWORKING);
+    expect(view.reworkNote).toBe('Shorter');
+    const row = await ctx.prisma.campaign.findUnique({ where: { id } });
+    expect(row?.decidedById).toBe(ctx.a.admin);
+  });
+
+  it('addVersion writes v2 with the previous note and returns AWAITING', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+    await service.rework(ctx.a.admin, id, { note: 'Cheaper' });
+
+    const view = await service.addVersion(ctx.a.id, id, version());
+
+    expect(view.status).toBe(CampaignStatus.AWAITING);
+    expect(view.version).toBe(2);
+    expect(view.copy).toBe('Second take');
+    const stored = await ctx.prisma.campaignVersion.findUnique({
+      where: { campaignId_version: { campaignId: id, version: 2 } },
+    });
+    expect(stored?.reworkNote).toBe('Cheaper');
+  });
+
+  it('addVersion on AWAITING is 409', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+
+    await expect(service.addVersion(ctx.a.id, id, version())).rejects.toThrow(
+      ConflictException
+    );
+  });
+
+  it('remainingCents is limit minus approved budgets, boosted counted twice', async () => {
+    await ctx.prisma.organization.update({
+      where: { id: ctx.b.id },
+      data: { adsMonthlyLimitCents: 20000 },
+    });
+    await ctx.seedCampaign(ctx.b.id, {
+      status: CampaignStatus.APPROVED,
+      decidedAt: new Date(),
+      budgetCents: 5000,
+    });
+    await ctx.seedCampaign(ctx.b.id, {
+      status: CampaignStatus.BOOSTED,
+      decidedAt: new Date(),
+      budgetCents: 3000,
+    });
+
+    const [view] = await service.list(ctx.b.admin, [CampaignStatus.APPROVED]);
+
+    expect(view.remainingCents).toBe(20000 - 5000 - 6000);
+  });
+
+  it('remainingCents is null without a limit', async () => {
+    await ctx.seedCampaign(ctx.a.id, { name: 'no-limit' });
+
+    const views = await service.list(ctx.a.admin, [CampaignStatus.AWAITING]);
+
+    expect(views.length).toBeGreaterThan(0);
+    expect(views.every(({ remainingCents }) => remainingCents === null)).toBe(
+      true
+    );
+  });
+
+  it('a campaign without video has renderPosition null', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+
+    const views = await service.list(ctx.a.admin, [CampaignStatus.AWAITING]);
+
+    expect(views.find((view) => view.id === id)?.renderPosition).toBeNull();
+  });
+
+  it('summary returns only campaigns decided between from and to', async () => {
+    const inside = await ctx.seedCampaign(ctx.a.id, {
+      status: CampaignStatus.PASSED,
+      decidedAt: new Date('2032-05-10T12:00:00Z'),
+    });
+    await ctx.seedCampaign(ctx.a.id, {
+      status: CampaignStatus.PASSED,
+      decidedAt: new Date('2032-05-12T00:00:00Z'),
+    });
+    await ctx.seedCampaign(ctx.a.id, {
+      status: CampaignStatus.PASSED,
+      decidedAt: new Date('2032-05-09T23:59:59Z'),
+    });
+
+    const views = await service.summary(
+      ctx.a.admin,
+      new Date('2032-05-10T00:00:00Z'),
+      new Date('2032-05-12T00:00:00Z')
+    );
+
+    expect(views.map(({ id }) => id)).toEqual([inside]);
+  });
+
+  describe('DTOs', () => {
+    it('ReworkCampaignDto rejects whitespace-only note', async () => {
+      const errors = await validate(
+        plainToInstance(ReworkCampaignDto, { note: '   ' })
+      );
+
+      expect(errors).toHaveLength(1);
+    });
+
+    it('CampaignVersionDto rejects 0 channels', async () => {
+      const errors = await validate(
+        plainToInstance(CampaignVersionDto, { ...version(), channels: [] })
+      );
+
+      expect(errors.map(({ property }) => property)).toEqual(['channels']);
+    });
+  });
+});
