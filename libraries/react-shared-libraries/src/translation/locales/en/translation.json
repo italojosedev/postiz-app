@@ -1183,5 +1183,19 @@
   "agent_approval_title": "Approve this action?",
   "agent_approval_details": "Details",
   "agent_approval_approve": "Approve",
-  "agent_approval_decline": "Decline"
+  "agent_approval_decline": "Decline",
+  "approvals": "Approvals",
+  "campaign_changed_from": "Changed from version",
+  "campaign_changed_after_note": ", after your note",
+  "campaign_see_note": "See note",
+  "campaign_version": "Version",
+  "campaign_budget": "Meta Ads budget",
+  "campaign_over_limit": "over this month's limit",
+  "campaign_of": "of",
+  "campaign_left_this_month": "left this month",
+  "campaign_render_time": "Local render time",
+  "campaign_no_video": "No video",
+  "campaign_what_gets_made": "What gets made",
+  "campaign_details": "Details",
+  "campaign_awaiting": "Awaiting approval"
 }
