@@ -104,6 +104,34 @@ export const useMenuItem = () => {
       path: '/media',
     },
     {
+      name: t('ads', 'Ads'),
+      title: t('ads', 'Ads'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M4 10v4a1 1 0 0 0 1 1h2.5L14 19V5L7.5 9H5a1 1 0 0 0-1 1Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M17.5 9.5a3.5 3.5 0 0 1 0 5M8 15l1 4.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      ),
+      path: '/ads',
+      role: ['ADMIN', 'SUPERADMIN'],
+    },
+    {
       name: t('approvals', 'Approvals'),
       title: t('approvals', 'Approvals'),
       icon: (
