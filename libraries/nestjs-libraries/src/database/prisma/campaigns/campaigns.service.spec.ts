@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CampaignPassReason, CampaignStatus } from '@prisma/client';
@@ -187,6 +187,169 @@ describe('CampaignsService', () => {
     );
 
     expect(views.map(({ id }) => id)).toEqual([inside]);
+  });
+
+  it('renderPosition ranks the render queue per organization by priority then age', async () => {
+    const approved = {
+      status: CampaignStatus.APPROVED,
+      decidedAt: new Date(),
+    };
+    const normal = await ctx.seedCampaign(ctx.a.id, {
+      ...approved,
+      renderQueuedAt: new Date('2032-01-01T10:00:00Z'),
+    });
+    const boosted = await ctx.seedCampaign(ctx.a.id, {
+      ...approved,
+      renderQueuedAt: new Date('2032-01-01T11:00:00Z'),
+      renderPriority: 1,
+    });
+    const other = await ctx.seedCampaign(ctx.b.id, {
+      ...approved,
+      renderQueuedAt: new Date('2032-01-01T09:00:00Z'),
+    });
+
+    const views = await service.list(ctx.a.admin, [CampaignStatus.APPROVED]);
+    const position = (id: string) =>
+      views.find((view) => view.id === id)?.renderPosition;
+
+    expect(position(boosted)).toBe(1);
+    expect(position(normal)).toBe(2);
+    const bViews = await service.list(ctx.b.admin, [CampaignStatus.APPROVED]);
+    expect(bViews.find(({ id }) => id === other)?.renderPosition).toBe(1);
+  });
+
+  it('remainingCents goes negative without clamping', async () => {
+    await ctx.prisma.organization.update({
+      where: { id: ctx.b.id },
+      data: { adsMonthlyLimitCents: 1000 },
+    });
+
+    const [view] = await service.list(ctx.b.admin, [CampaignStatus.BOOSTED]);
+
+    // org B holds two APPROVED (5000 each) and one BOOSTED (3000 x 2)
+    expect(view.remainingCents).toBe(1000 - 5000 - 5000 - 6000);
+  });
+
+  it('pass, rework and addVersion give 404 for a foreign or unknown id', async () => {
+    const foreign = await ctx.seedCampaign(ctx.b.id, {
+      status: CampaignStatus.REWORKING,
+    });
+    const reason = { reason: CampaignPassReason.COPY_NOT_GOOD };
+
+    await expect(service.pass(ctx.a.admin, foreign, reason)).rejects.toThrow(
+      NotFoundException
+    );
+    await expect(
+      service.rework(ctx.a.admin, foreign, { note: 'x' })
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.addVersion(ctx.a.id, foreign, version())
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.pass(ctx.a.admin, 'unknown-id', reason)
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.pass(ctx.a.user, await ctx.seedCampaign(ctx.a.id), reason)
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('orgs filter is intersected with the decider orgs', async () => {
+    const mine = await ctx.seedCampaign(ctx.a.id, { name: 'filter-mine' });
+    const theirs = await ctx.seedCampaign(ctx.b.id, { name: 'filter-theirs' });
+    const statuses = [CampaignStatus.AWAITING];
+
+    const ids = (
+      await service.list(ctx.a.admin, statuses, [ctx.a.id, ctx.b.id])
+    ).map(({ id }) => id);
+    expect(ids).toContain(mine);
+    expect(ids).not.toContain(theirs);
+    expect(await service.list(ctx.a.admin, statuses, [ctx.b.id])).toEqual([]);
+  });
+
+  it('a deleted channel is returned as Disconnected channel', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id, {
+      channels: [
+        { integrationId: ctx.integrations.a.x, kind: 'POST', time: '09:00' },
+        { integrationId: 'gone-integration', kind: 'POST', time: '10:00' },
+      ],
+    });
+
+    const view = (
+      await service.list(ctx.a.admin, [CampaignStatus.AWAITING])
+    ).find((item) => item.id === id);
+
+    expect(view?.channels).toEqual([
+      {
+        integrationId: ctx.integrations.a.x,
+        kind: 'POST',
+        time: '09:00',
+        name: 'X',
+        picture: null,
+        providerIdentifier: 'x',
+      },
+      {
+        integrationId: 'gone-integration',
+        kind: 'POST',
+        time: '10:00',
+        name: 'Disconnected channel',
+        picture: null,
+        providerIdentifier: '',
+      },
+    ]);
+  });
+
+  it('pass and rework work from FAILED', async () => {
+    const failedPass = await ctx.seedCampaign(ctx.a.id, {
+      status: CampaignStatus.FAILED,
+    });
+    const failedRework = await ctx.seedCampaign(ctx.a.id, {
+      status: CampaignStatus.FAILED,
+    });
+
+    expect(
+      (
+        await service.pass(ctx.a.admin, failedPass, {
+          reason: CampaignPassReason.BUDGET_TOO_HIGH,
+        })
+      ).status
+    ).toBe(CampaignStatus.PASSED);
+    expect(
+      (await service.rework(ctx.a.admin, failedRework, { note: 'Retry' }))
+        .status
+    ).toBe(CampaignStatus.REWORKING);
+  });
+
+  it('addVersion is 409 when the campaign is versioned meanwhile', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id, {
+      status: CampaignStatus.REWORKING,
+    });
+
+    const results = await Promise.allSettled([
+      service.addVersion(ctx.a.id, id, version()),
+      service.addVersion(ctx.a.id, id, version()),
+    ]);
+
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(
+      1
+    );
+    const failure = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    expect(failure?.reason).toBeInstanceOf(ConflictException);
+  });
+
+  it('counts returns the number per status for the decider orgs', async () => {
+    const before = await service.counts(ctx.a.admin);
+    await ctx.seedCampaign(ctx.a.id, { status: CampaignStatus.PASSED });
+
+    const after = await service.counts(ctx.a.admin);
+
+    expect(after.PASSED).toBe(before.PASSED + 1);
+    expect(after.AWAITING).toBe(before.AWAITING);
+    expect(await service.counts(ctx.a.admin, [ctx.b.id])).toMatchObject({
+      PASSED: 0,
+      AWAITING: 0,
+    });
   });
 
   describe('DTOs', () => {

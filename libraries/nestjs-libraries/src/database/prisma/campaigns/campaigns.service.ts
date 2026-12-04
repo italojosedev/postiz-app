@@ -106,11 +106,15 @@ export class CampaignsService {
       );
     }
 
-    await this._campaignsRepository.addVersion(
+    const done = await this._campaignsRepository.addVersion(
       id,
       campaign.currentVersion + 1,
       { ...body, reworkNote: campaign.reworkNote }
     );
+    if (!done) {
+      const { status } = await this._find([orgId], id);
+      throw new ConflictException(`The campaign is already ${status}.`);
+    }
 
     return this._view([orgId], id);
   }

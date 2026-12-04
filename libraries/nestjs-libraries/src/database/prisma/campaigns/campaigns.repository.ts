@@ -72,8 +72,8 @@ export class CampaignsRepository {
 
   // The organizations where this user may list and decide campaigns
   async deciderOrgIds(userId: string) {
-    const memberships = await this._userOrganization.model.userOrganization.findMany(
-      {
+    const memberships =
+      await this._userOrganization.model.userOrganization.findMany({
         where: {
           userId,
           disabled: false,
@@ -81,8 +81,7 @@ export class CampaignsRepository {
           organization: { deletedAt: null },
         },
         select: { organization: { select: { id: true, name: true } } },
-      }
-    );
+      });
 
     return memberships.map(({ organization }) => organization);
   }
@@ -102,24 +101,31 @@ export class CampaignsRepository {
     });
   }
 
-  async addVersion(
+  // Conditional on REWORKING: false means somebody else versioned it first
+  addVersion(
     id: string,
     version: number,
     data: CampaignVersionInput & { reworkNote: string | null }
   ) {
-    await this._transaction.model.$transaction([
-      this._campaignVersion.model.campaignVersion.create({
-        data: { campaignId: id, version, ...toVersionData(data) },
-      }),
-      this._campaign.model.campaign.update({
-        where: { id },
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.campaign.updateMany({
+        where: { id, status: CampaignStatus.REWORKING },
         data: {
           currentVersion: version,
           status: CampaignStatus.AWAITING,
           reworkNote: null,
         },
-      }),
-    ]);
+      });
+      if (!count) {
+        return false;
+      }
+
+      await tx.campaignVersion.create({
+        data: { campaignId: id, version, ...toVersionData(data) },
+      });
+
+      return true;
+    });
   }
 
   findMany(orgIds: string[], statuses: CampaignStatus[]) {
