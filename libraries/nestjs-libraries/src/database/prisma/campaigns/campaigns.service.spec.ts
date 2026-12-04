@@ -20,7 +20,7 @@ describe('CampaignsService', () => {
 
   beforeAll(async () => {
     ctx = await createCampaignOrgs();
-    service = new CampaignsService(ctx.repository);
+    service = new CampaignsService(ctx.repository, {} as any);
   });
 
   afterAll(async () => {
@@ -286,6 +286,7 @@ describe('CampaignsService', () => {
         name: 'X',
         picture: null,
         providerIdentifier: 'x',
+        scheduledAt: '2030-01-01T09:00:00.000Z',
       },
       {
         integrationId: 'gone-integration',
@@ -294,6 +295,7 @@ describe('CampaignsService', () => {
         name: 'Disconnected channel',
         picture: null,
         providerIdentifier: '',
+        scheduledAt: '2030-01-01T10:00:00.000Z',
       },
     ]);
   });

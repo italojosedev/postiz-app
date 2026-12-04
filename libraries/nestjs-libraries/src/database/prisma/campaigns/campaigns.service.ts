@@ -1,16 +1,23 @@
 import {
+  BadGatewayException,
+  BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { CampaignPassReason, CampaignStatus } from '@prisma/client';
+import { CampaignPassReason, CampaignStatus, Prisma } from '@prisma/client';
+import { escape } from 'lodash';
 import {
   CampaignChange,
   CampaignChannel,
   CampaignRow,
   CampaignsRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.repository';
+import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
+  ApproveCampaignDto,
   CampaignVersionDto,
   CreateCampaignDto,
   PassCampaignDto,
@@ -42,6 +49,7 @@ export interface CampaignView {
     name: string;
     picture: string | null;
     providerIdentifier: string;
+    scheduledAt: string;
   })[];
   changes: CampaignChange[];
   reworkNote: string | null;
@@ -52,11 +60,19 @@ export interface CampaignView {
   renderPosition: number | null;
 }
 
-const DECIDABLE = [CampaignStatus.AWAITING, CampaignStatus.FAILED];
+const DECIDABLE: CampaignStatus[] = [
+  CampaignStatus.AWAITING,
+  CampaignStatus.FAILED,
+];
 
 @Injectable()
 export class CampaignsService {
-  constructor(private _campaignsRepository: CampaignsRepository) {}
+  private readonly _logger = new Logger(CampaignsService.name);
+
+  constructor(
+    private _campaignsRepository: CampaignsRepository,
+    private _postsService: PostsService
+  ) {}
 
   organizations(userId: string) {
     return this._campaignsRepository.deciderOrgIds(userId);
@@ -133,6 +149,185 @@ export class CampaignsService {
     });
   }
 
+  async approve(
+    userId: string,
+    id: string,
+    body: ApproveCampaignDto,
+    boost: boolean
+  ) {
+    const orgIds = await this._allowedOrgIds(userId);
+    const campaign = await this._find(orgIds, id);
+    if (!DECIDABLE.includes(campaign.status)) {
+      throw new ConflictException(
+        `The campaign is already ${campaign.status}.`
+      );
+    }
+
+    const version = campaign.versions[0];
+    const excluded = body.excludeIntegrationIds ?? [];
+    const channels = (version.channels as unknown as CampaignChannel[]).filter(
+      ({ integrationId }) => !excluded.includes(integrationId)
+    );
+    if (!channels.length) {
+      throw new BadRequestException('Keep at least one channel.');
+    }
+
+    const found = new Map(
+      (
+        await this._campaignsRepository.channelIntegrations(
+          campaign.organizationId,
+          channels.map(({ integrationId }) => integrationId)
+        )
+      ).map((item) => [item.id, item])
+    );
+    const connected = channels.filter(({ integrationId }) => {
+      const integration = found.get(integrationId);
+
+      return (
+        integration &&
+        !integration.deletedAt &&
+        !integration.disabled &&
+        !integration.refreshNeeded
+      );
+    });
+
+    const content = version.copy
+      .split(/\n\s*\n/)
+      .map(
+        (paragraph) =>
+          `<p>${escape(paragraph.trim()).replace(/\n/g, '<br>')}</p>`
+      )
+      .join('');
+    const group = makeId(10);
+    const posts = connected.map((channel) => ({
+      integration: { id: channel.integrationId },
+      group,
+      date: this._scheduledAt(campaign.publishDate, channel.time),
+      settings: {
+        __type: found.get(channel.integrationId).providerIdentifier,
+      } as any,
+      value: [
+        {
+          content,
+          id: makeId(10),
+          delay: 0,
+          image: version.imageUrl
+            ? [{ id: makeId(10), path: version.imageUrl }]
+            : [],
+        },
+      ],
+    }));
+
+    const validation = posts.length
+      ? await this._postsService.validatePosts(campaign.organizationId, posts)
+      : [];
+    const invalid = new Set(
+      validation
+        .filter(
+          (item) =>
+            !item.valid ||
+            item.errors !== true ||
+            item.emptyContent ||
+            item.tooLong
+        )
+        .map((item) => item.id)
+    );
+
+    const now = new Date();
+    if (connected.length < channels.length || invalid.size) {
+      const done = await this._campaignsRepository.transition(id, DECIDABLE, {
+        status: CampaignStatus.FAILED,
+        failure: {
+          at: now.toISOString(),
+          channels: channels.map(({ integrationId }) => ({
+            integrationId,
+            problem: !connected.some(
+              (item) => item.integrationId === integrationId
+            )
+              ? 'DISCONNECTED'
+              : invalid.has(integrationId)
+              ? 'INVALID_POST'
+              : 'HELD_BACK',
+          })),
+        } satisfies CampaignFailure,
+        decidedAt: now,
+        decidedById: userId,
+      });
+
+      return this._decided(orgIds, id, done);
+    }
+
+    // claim the campaign first, so a double tap cannot schedule twice
+    const claimed = await this._campaignsRepository.transition(id, DECIDABLE, {
+      status: boost ? CampaignStatus.BOOSTED : CampaignStatus.APPROVED,
+      decidedAt: now,
+      decidedById: userId,
+      failure: Prisma.DbNull,
+      postGroup: group,
+      renderQueuedAt: version.videoSeconds ? now : undefined,
+      renderPriority: boost ? 1 : 0,
+    });
+    if (!claimed) {
+      const { status } = await this._find(orgIds, id);
+      throw new ConflictException(`The campaign is already ${status}.`);
+    }
+
+    try {
+      await this._postsService.createPost(
+        campaign.organizationId,
+        {
+          type: 'schedule',
+          shortLink: false,
+          date: this._scheduledAt(campaign.publishDate, channels[0].time),
+          tags: [],
+          posts,
+        },
+        'WEB'
+      );
+    } catch (err) {
+      this._logger.error(`Campaign ${id} could not be scheduled`, err);
+      await this._campaignsRepository.transition(
+        id,
+        [CampaignStatus.APPROVED, CampaignStatus.BOOSTED],
+        {
+          status: CampaignStatus.FAILED,
+          failure: {
+            at: new Date().toISOString(),
+            channels: channels.map(({ integrationId }) => ({
+              integrationId,
+              problem: 'HELD_BACK',
+            })),
+          } satisfies CampaignFailure,
+          postGroup: null,
+          renderQueuedAt: null,
+          renderPriority: 0,
+        }
+      );
+
+      throw new BadGatewayException('The posts could not be scheduled.');
+    }
+
+    return this._view(orgIds, id);
+  }
+
+  private async _decided(orgIds: string[], id: string, done: boolean) {
+    if (!done) {
+      const { status } = await this._find(orgIds, id);
+      throw new ConflictException(`The campaign is already ${status}.`);
+    }
+
+    return this._view(orgIds, id);
+  }
+
+  // The publish date with its UTC hours and minutes replaced by the channel time
+  private _scheduledAt(publishDate: Date, time: string) {
+    const [hours, minutes] = time.split(':').map(Number);
+    const date = new Date(publishDate);
+    date.setUTCHours(hours, minutes, 0, 0);
+
+    return date.toISOString();
+  }
+
   private async _decide(
     userId: string,
     id: string,
@@ -150,12 +345,8 @@ export class CampaignsService {
       decidedAt: new Date(),
       decidedById: userId,
     });
-    if (!done) {
-      const { status } = await this._find(orgIds, id);
-      throw new ConflictException(`The campaign is already ${status}.`);
-    }
 
-    return this._view(orgIds, id);
+    return this._decided(orgIds, id, done);
   }
 
   private async _allowedOrgIds(userId: string, orgIds?: string[]) {
@@ -271,6 +462,7 @@ export class CampaignsService {
               name: gone ? 'Disconnected channel' : integration.name,
               picture: gone ? null : integration.picture,
               providerIdentifier: gone ? '' : integration.providerIdentifier,
+              scheduledAt: this._scheduledAt(row.publishDate, channel.time),
             };
           }
         ),
