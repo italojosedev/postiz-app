@@ -522,6 +522,14 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // The names behind authorId and editedByIds
+  userNames(ids: string[]) {
+    return this._userOrganization.model.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+  }
+
   orgMedia(orgId: string, ids: string[]) {
     return this._media.model.media.findMany({
       where: { organizationId: orgId, id: { in: ids }, deletedAt: null },

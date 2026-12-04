@@ -1,0 +1,178 @@
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsDefined,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  Validate,
+  ValidateNested,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
+  ValidationArguments,
+} from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { AdCampaignStatus, AdObjective, AdPlatform } from '@prisma/client';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+// A comma separated list made only of members of an enum
+const commaList = (values: string[]) =>
+  new RegExp(`^(${values.join('|')})(,(${values.join('|')}))*$`);
+
+export const MAX_AD_COPIES = 10;
+export const MAX_AD_ASSETS = 10;
+export const MAX_AD_INTERESTS = 20;
+export const MAX_DAILY_BUDGET_CENTS = 10_000_000;
+
+// The maximum age may not be below the minimum age
+@ValidatorConstraint({ name: 'ageMaxFromMin', async: false })
+class AgeMaxFromMin implements ValidatorConstraintInterface {
+  validate(ageMax: number | null | undefined, args: ValidationArguments) {
+    const { ageMin } = args.object as AdAudienceDto;
+
+    return ageMax == null || ageMin == null || ageMax >= ageMin;
+  }
+
+  defaultMessage() {
+    return 'The maximum age cannot be below the minimum age.';
+  }
+}
+
+export class AdInterestDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  label: string;
+}
+
+export class AdAudienceDto {
+  @IsOptional()
+  @IsInt()
+  @Min(13)
+  @Max(65)
+  ageMin?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(13)
+  @Max(65)
+  @Validate(AgeMaxFromMin)
+  ageMax?: number | null;
+
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_INTERESTS)
+  @ValidateNested({ each: true })
+  @Type(() => AdInterestDto)
+  interests: AdInterestDto[];
+}
+
+export class AdCopyDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  name: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  text: string;
+}
+
+export class AdAssetDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  mediaId: string;
+}
+
+export class AdDraftDto {
+  @IsString()
+  @IsNotEmpty()
+  organizationId: string;
+
+  // A draft is saved whatever is missing, the checks run on send
+  @Transform(trim)
+  @IsString()
+  @MaxLength(120)
+  name: string;
+
+  @IsOptional()
+  @IsEnum(AdObjective)
+  objective?: AdObjective | null;
+
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2000)
+  landingUrl: string;
+
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(AdPlatform, { each: true })
+  platforms: AdPlatform[];
+
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => AdAudienceDto)
+  audience: AdAudienceDto;
+
+  @IsInt()
+  @Min(0)
+  @Max(MAX_DAILY_BUDGET_CENTS)
+  dailyBudgetCents: number;
+
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_COPIES)
+  @ValidateNested({ each: true })
+  @Type(() => AdCopyDto)
+  copies: AdCopyDto[];
+
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_ASSETS)
+  @ValidateNested({ each: true })
+  @Type(() => AdAssetDto)
+  assets: AdAssetDto[];
+}
+
+export class AdListQueryDto {
+  @IsOptional()
+  @IsString()
+  @Matches(commaList(Object.values(AdCampaignStatus)), {
+    message: 'Use a comma separated list of campaign statuses.',
+  })
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  orgs?: string;
+
+  @IsOptional()
+  @IsIn(['AI', 'HUMAN'])
+  madeBy?: 'AI' | 'HUMAN';
+}
+
+export class AdLandingDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  url: string;
+}
