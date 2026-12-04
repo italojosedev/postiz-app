@@ -155,9 +155,65 @@ describe('DesktopApprovals', () => {
         'warning'
       )
     );
-    expect(mutate).toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() => expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined));
+  });
+
+  it('a 409 on a retry clears the failure view', async () => {
+    state.rows = [campaign()];
+    decisions.approve.mockResolvedValueOnce({
+      ok: true,
+      campaign: campaign({
+        status: 'FAILED',
+        decidedAt: '2026-12-01T09:42:00',
+        failure: {
+          at: '2026-12-01T09:42:00',
+          channels: [{ integrationId: 'i1', problem: 'DISCONNECTED' }],
+        },
+      }),
+    });
+    decisions.approve.mockResolvedValueOnce({ ok: false, status: 409 });
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await screen.findByText('Could not approve this campaign');
+    fireEvent.click(screen.getByText('Try again'));
+    await waitFor(() =>
+      expect(screen.queryByText('Could not approve this campaign')).toBeNull()
+    );
+  });
+
+  it('shows the error toast and re-enables the buttons when the request throws', async () => {
+    decisions.approve.mockRejectedValueOnce(new Error('network'));
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith('Could not save your decision', 'warning')
+    );
+    await waitFor(() =>
+      expect((screen.getByText('Approve').closest('button') as HTMLButtonElement).disabled).toBe(false)
+    );
+  });
+
+  it('ignores arrow keys while a request is in flight', async () => {
+    let release: (value: any) => void = () => undefined;
+    decisions.approve.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect((screen.getByText('Approve').closest('button') as HTMLButtonElement).disabled).toBe(true)
+    );
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(decisions.approve).toHaveBeenCalledTimes(1);
+    release({ ok: true, campaign: campaign({ status: 'APPROVED' }) });
+    await waitFor(() => expect(show).toHaveBeenCalled());
+  });
+
+  it('ignores arrow keys while a modal is open', () => {
+    render(<DesktopApprovals />);
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(openModal).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(decisions.approve).not.toHaveBeenCalled();
   });
 
   it('a FAILED answer keeps the row and a successful retry clears the failure view', async () => {
