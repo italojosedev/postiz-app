@@ -22,21 +22,51 @@ export const formatAdMoney = (
   }).format(cents / 100);
 };
 
-// "25", "25.00", "25,00", "$1,234.56", "R$ 1.234,56" -> cents, null when it is
-// not an amount. A last separator followed by 1 or 2 digits is the decimal one,
-// any other separator groups thousands. Both currencies read the same way.
-export const parseAdMoney = (text: string, _currency: AdCurrency) => {
+// "25", "25.00", "$1,234.56", "R$ 1.234,56" -> cents, null when it is not an
+// amount. The currency says which separator is the decimal one: "." in USD, ","
+// in BRL. With both separators the last one is the decimal one. A lone separator
+// of the other kind groups thousands (groups of 3 digits). Decimals past the
+// second must be zeros ("1.500" in USD is 1.50), anything else is null.
+export const parseAdMoney = (text: string, currency: AdCurrency) => {
+  if (text.includes('-')) {
+    return null;
+  }
   const clean = text.replace(/[^\d.,]/g, '');
   if (!/\d/.test(clean)) {
     return null;
   }
-  const decimal = clean.match(/[.,](\d{1,2})$/);
-  const whole = (decimal ? clean.slice(0, -decimal[0].length) : clean).replace(
-    /[.,]/g,
-    ''
+  const decimalSeparator = currency === 'BRL' ? ',' : '.';
+  const separators = clean.replace(/\d/g, '');
+  const both = separators.includes('.') && separators.includes(',');
+  const last = clean.slice(
+    Math.max(clean.lastIndexOf('.'), clean.lastIndexOf(','))
+  )[0];
+
+  let whole = clean;
+  let fraction = '';
+  if (both || (separators && last === decimalSeparator)) {
+    // only the last separator can be the decimal one, and only once
+    if (!both && separators.length > 1) {
+      return null;
+    }
+    const at = clean.lastIndexOf(last);
+    whole = clean.slice(0, at);
+    fraction = clean.slice(at + 1);
+    if (fraction.length > 2 && /[1-9]/.test(fraction.slice(2))) {
+      return null;
+    }
+  }
+  const groups = whole.split(/[.,]/);
+  if (
+    groups.length > 1 &&
+    (groups[0].length > 3 || groups.slice(1).some((g) => g.length !== 3))
+  ) {
+    return null;
+  }
+  return (
+    Number(groups.join('') || '0') * 100 +
+    Number(fraction.slice(0, 2).padEnd(2, '0'))
   );
-  const fraction = (decimal?.[1] ?? '').padEnd(2, '0');
-  return Number(whole || '0') * 100 + Number(fraction);
 };
 
 export const variantCount = (copies: number, assets: number) => copies * assets;

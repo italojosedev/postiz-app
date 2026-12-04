@@ -50,6 +50,14 @@ describe('ads money', () => {
     expect(parseAdMoney('25,00', 'BRL')).toBe(2500);
     expect(parseAdMoney('R$ 1.234,56', 'BRL')).toBe(123456);
     expect(parseAdMoney('$1,234.56', 'USD')).toBe(123456);
+    expect(parseAdMoney('1.500', 'USD')).toBe(150);
+    expect(parseAdMoney('1.500', 'BRL')).toBe(150000);
+    expect(parseAdMoney('1,500', 'USD')).toBe(150000);
+    expect(parseAdMoney('1,5', 'BRL')).toBe(150);
+    expect(parseAdMoney('12.345', 'USD')).toBeNull();
+    expect(parseAdMoney('1,234.56', 'USD')).toBe(123456);
+    expect(parseAdMoney('25,00', 'USD')).toBeNull();
+    expect(parseAdMoney('-5', 'USD')).toBeNull();
     expect(parseAdMoney('abc', 'USD')).toBeNull();
     expect(parseAdMoney('', 'USD')).toBeNull();
   });
