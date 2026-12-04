@@ -24,6 +24,7 @@ import { ThrottlerOrgGuard } from '@gitroom/nestjs-libraries/throttler/throttler
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { RefuseTenantOverrideMiddleware } from '@gitroom/backend/services/auth/refuse.tenant.override.middleware';
 import { PublicContextController } from '@gitroom/backend/public-api/routes/v1/public.context.controller';
+import { PublicCampaignsController } from '@gitroom/backend/public-api/routes/v1/public.campaigns.controller';
 import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes/v1/public.integrations.controller';
 import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
@@ -677,7 +678,7 @@ describe('GET /public/v1/context/export', () => {
       expect(bindings).toEqual([
         {
           middlewares: [PublicAuthMiddleware],
-          routes: [PublicIntegrationsController],
+          routes: [PublicIntegrationsController, PublicCampaignsController],
         },
         {
           middlewares: [RefuseTenantOverrideMiddleware, PublicAuthMiddleware],
@@ -716,6 +717,7 @@ describe('GET /public/v1/context/export', () => {
     it('registers the export controller next to the existing one', async () => {
       expect(await controllersWith(undefined)).toEqual([
         'PublicIntegrationsController',
+        'PublicCampaignsController',
         'PublicContextController',
       ]);
     });

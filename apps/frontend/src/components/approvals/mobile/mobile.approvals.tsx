@@ -14,12 +14,14 @@ import {
   useCampaignDecision,
   useCampaigns,
   useProviderNames,
+  useRenderWaitingCampaigns,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import { CampaignCard } from '@gitroom/frontend/components/approvals/campaign.card';
 import { formatMoney } from '@gitroom/frontend/components/approvals/campaign.format';
 import {
   ApprovalToast,
   ApprovalToastTone,
+  RenderWorkerToast,
 } from '@gitroom/frontend/components/approvals/mobile/approval.toast';
 import {
   SwipeDirection,
@@ -95,10 +97,13 @@ export const MobileApprovals: FC = () => {
   const [orgIds, setOrgIds] = useState<string[] | null>(null);
   const { data } = useCampaigns(['AWAITING', 'FAILED'], orgIds);
   const { data: providerNames } = useProviderNames();
+  const { mutate: recheckWorker } = useRenderWaitingCampaigns(orgIds);
   const decisions = useCampaignDecision();
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  // The approved campaign whose video waits for the render worker
+  const [workerToast, setWorkerToast] = useState<CampaignView | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   // Decided ids stay hidden until the server list stops returning them
   const [hidden, setHidden] = useState<string[]>([]);
@@ -150,6 +155,7 @@ export const MobileApprovals: FC = () => {
   ) => {
     setBusy(true);
     setToast(null);
+    setWorkerToast(null);
     try {
       const result = await request;
       if (result.ok) {
@@ -181,14 +187,22 @@ export const MobileApprovals: FC = () => {
   };
 
   const approvedToast = (decided: CampaignView) => {
+    if (decided.renderWaiting) {
+      setWorkerToast(decided);
+      return;
+    }
     const count = decided.channels.length;
     const date = dayjs(decided.publishDate).format('ddd, MMM D');
     const calendar =
       count === 1
-        ? t('campaign_on_calendar_one', '1 post is on the calendar for {{date}}.', {
-            count,
-            date,
-          })
+        ? t(
+            'campaign_on_calendar_one',
+            '1 post is on the calendar for {{date}}.',
+            {
+              count,
+              date,
+            }
+          )
         : t(
             'campaign_on_calendar',
             '{{count}} posts are on the calendar for {{date}}.',
@@ -210,6 +224,21 @@ export const MobileApprovals: FC = () => {
       }),
       `${calendar}${queue}`
     );
+  };
+
+  const checkWorker = async () => {
+    if (!workerToast) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const waiting = await recheckWorker();
+      if (!waiting?.some((c) => c.id === workerToast.id)) {
+        setWorkerToast(null);
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const approve = (campaign: CampaignView, exclude?: string[]) =>
@@ -259,7 +288,8 @@ export const MobileApprovals: FC = () => {
 
   const swipe = useSwipe(decide, busy || !!sheet);
   const stamp =
-    swipe.dir || (sheet === 'pass' ? 'left' : sheet === 'rework' ? 'down' : null);
+    swipe.dir ||
+    (sheet === 'pass' ? 'left' : sheet === 'rework' ? 'down' : null);
 
   const names: Record<SwipeDirection, string> = {
     left: t('campaign_pass', 'Pass'),
@@ -342,10 +372,14 @@ export const MobileApprovals: FC = () => {
                     <span>{t('campaign_video_render', 'Video render')}</span>
                     <span>
                       <s className="text-textItemBlur me-1">
-                        {t('campaign_position_in_queue', '#{{position}} in queue', {
-                          position:
-                            top.renderPosition ?? t('campaign_next', 'next'),
-                        })}
+                        {t(
+                          'campaign_position_in_queue',
+                          '#{{position}} in queue',
+                          {
+                            position:
+                              top.renderPosition ?? t('campaign_next', 'next'),
+                          }
+                        )}
                       </s>
                       <b className="text-newTableTextFocused">
                         {t('campaign_first_in_queue', 'First in queue')}
@@ -379,9 +413,13 @@ export const MobileApprovals: FC = () => {
                     }
                     className="flex-1 h-[44px] rounded-[8px] bg-btnSimple text-newTextColor text-[14px] font-semibold disabled:opacity-60"
                   >
-                    {t('campaign_approve_without', 'Approve without {{channel}}', {
-                      channel: label(top, blocked[0].integrationId),
-                    })}
+                    {t(
+                      'campaign_approve_without',
+                      'Approve without {{channel}}',
+                      {
+                        channel: label(top, blocked[0].integrationId),
+                      }
+                    )}
                   </button>
                 )}
                 <button
@@ -410,10 +448,20 @@ export const MobileApprovals: FC = () => {
         {top?.status === 'FAILED' ? (
           <ApprovalToast
             tone="danger"
-            title={t('campaign_could_not_approve', 'Could not approve this campaign')}
+            title={t(
+              'campaign_could_not_approve',
+              'Could not approve this campaign'
+            )}
           >
             {failureText(t, top, blocked?.[0], label)}
           </ApprovalToast>
+        ) : workerToast ? (
+          <RenderWorkerToast
+            campaign={workerToast}
+            busy={busy}
+            onCheck={checkWorker}
+            onDismiss={() => setWorkerToast(null)}
+          />
         ) : (
           !!toast && (
             <ApprovalToast

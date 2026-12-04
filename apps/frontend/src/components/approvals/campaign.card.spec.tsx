@@ -60,6 +60,8 @@ const campaign = (over: Partial<CampaignView> = {}): CampaignView => ({
   failure: null,
   remainingCents: 12570,
   renderPosition: null,
+  workerLastSeenAt: null,
+  renderWaiting: false,
   ...over,
 });
 

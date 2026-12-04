@@ -52,6 +52,7 @@ model Organization {
   brandEditorGrants   BrandEditorGrant[]
   adsMonthlyLimitCents Int?
   campaigns           Campaign[]
+  campaignRenderWorker CampaignRenderWorker?
 
   @@index([apiKey])
   @@index([streakSince])
@@ -2002,6 +2003,13 @@ model Campaign {
   @@index([status])
   @@index([deletedAt])
   @@index([decidedAt])
+}
+
+model CampaignRenderWorker {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  lastSeenAt     DateTime
 }
 
 model CampaignVersion {

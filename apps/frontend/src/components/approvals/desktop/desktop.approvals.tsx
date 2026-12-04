@@ -2,6 +2,7 @@
 
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import dayjs from 'dayjs';
 import { useSWRConfig } from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -14,6 +15,7 @@ import {
   useCampaignCounts,
   useCampaignDecision,
   useCampaigns,
+  useRenderWaitingCampaigns,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
   ApprovalsRail,
@@ -48,6 +50,61 @@ const isTyping = (target: EventTarget | null) => {
   );
 };
 
+const WorkerBanner: FC<{
+  campaigns: CampaignView[];
+  onCheck: () => void;
+}> = ({ campaigns, onCheck }) => {
+  const t = useT();
+  const count = campaigns.length;
+  const lastSeen = campaigns[0].workerLastSeenAt;
+  const minutes = lastSeen ? dayjs().diff(dayjs(lastSeen), 'minute') : 0;
+  const waiting =
+    count === 1
+      ? t(
+          'campaign_worker_banner_waiting_one',
+          '1 video is waiting; approvals still schedule the posts.'
+        )
+      : t(
+          'campaign_worker_banner_waiting',
+          '{{count}} videos are waiting; approvals still schedule the posts.',
+          { count }
+        );
+
+  return (
+    <div className="flex items-center gap-[12px] rounded-[12px] border border-[#ffac30] bg-[#ffac30]/10 px-[16px] py-[10px] text-[13px] text-newTextColor">
+      <span className="w-[18px] h-[18px] shrink-0 rounded-full border border-[#ffac30] text-[#ffac30] flex items-center justify-center text-[11px] font-bold">
+        !
+      </span>
+      <span className="flex-1">
+        <b>
+          {t(
+            'campaign_worker_banner_offline',
+            'The local render worker is offline.'
+          )}
+        </b>{' '}
+        {lastSeen
+          ? t(
+              'campaign_worker_banner_last_seen',
+              'It last checked in {{minutes}} minutes ago.',
+              { minutes }
+            )
+          : t(
+              'campaign_worker_banner_never_seen',
+              'It has never checked in.'
+            )}{' '}
+        {waiting}
+      </span>
+      <button
+        type="button"
+        onClick={onCheck}
+        className="h-[36px] px-[16px] rounded-[8px] bg-btnSimple text-[14px] font-semibold"
+      >
+        {t('campaign_worker_check_again', 'Check again')}
+      </button>
+    </div>
+  );
+};
+
 export const DesktopApprovals: FC = () => {
   const t = useT();
   const toaster = useToaster();
@@ -71,9 +128,18 @@ export const DesktopApprovals: FC = () => {
   const orgIds = unchecked.length ? checked : null;
   const { data: counts } = useCampaignCounts(orgIds);
   const { data } = useCampaigns([tab], orgIds);
+  const { data: renderWaiting, mutate: checkWorker } =
+    useRenderWaitingCampaigns(orgIds);
+  const waiting = tab === 'FAILED' ? renderWaiting || [] : [];
 
   const rows = useMemo(() => {
     const list = (data || []).map((c) => failed[c.id] || c);
+    if (tab === 'FAILED') {
+      return [
+        ...list,
+        ...waiting.filter((c) => !list.some((r) => r.id === c.id)),
+      ];
+    }
     if (tab !== 'AWAITING') {
       return list;
     }
@@ -81,9 +147,10 @@ export const DesktopApprovals: FC = () => {
       ...list,
       ...Object.values(failed).filter((c) => !list.some((r) => r.id === c.id)),
     ];
-  }, [data, failed, tab]);
+  }, [data, failed, tab, renderWaiting]);
   const selected = rows.find((c) => c.id === selectedId) || rows[0];
-  const decidable = decidableTabs.includes(tab);
+  // A campaign waiting for the render worker is already decided
+  const decidable = decidableTabs.includes(tab) && !selected?.renderWaiting;
 
   const changeTab = (status: CampaignStatus) => {
     setTab(status);
@@ -156,7 +223,11 @@ export const DesktopApprovals: FC = () => {
       boost
         ? decisions.boost(campaign.id, exclude)
         : decisions.approve(campaign.id, exclude),
-      t('campaign_approved_toast', 'Approved · {{org}} {{name}}', vars(campaign))
+      t(
+        'campaign_approved_toast',
+        'Approved · {{org}} {{name}}',
+        vars(campaign)
+      )
     );
 
   const act = (action: PanelAction) => {
@@ -183,7 +254,11 @@ export const DesktopApprovals: FC = () => {
               settle(
                 selected,
                 decisions.pass(selected.id, reason),
-                t('campaign_passed_toast', 'Passed · {{org}} {{name}}', vars(selected))
+                t(
+                  'campaign_passed_toast',
+                  'Passed · {{org}} {{name}}',
+                  vars(selected)
+                )
               );
             }}
           />
@@ -265,7 +340,9 @@ export const DesktopApprovals: FC = () => {
             </span>
           )}
         </div>
-        {/* Slot for the banners of the Failed tab */}
+        {!!waiting.length && (
+          <WorkerBanner campaigns={waiting} onCheck={() => checkWorker()} />
+        )}
         {rows.length ? (
           <CampaignTable
             rows={rows}

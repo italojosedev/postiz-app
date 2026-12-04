@@ -17,8 +17,15 @@ const columns =
   'grid grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-[12px]';
 
 // The Problem column of the Failed tab: one pill per kind of problem
-const Problem: FC<{ campaign: CampaignView }> = () => {
+const Problem: FC<{ campaign: CampaignView }> = ({ campaign }) => {
   const t = useT();
+  if (campaign.renderWaiting) {
+    return (
+      <span className="inline-flex h-[20px] px-[8px] rounded-full bg-[#ffac30]/15 text-[#ffac30] text-[11px] items-center">
+        {t('campaign_render_waiting', 'Render waiting')}
+      </span>
+    );
+  }
   return (
     <span className="inline-flex h-[20px] px-[8px] rounded-full bg-[#f97066]/15 text-[#f97066] text-[11px] items-center">
       {t('campaign_not_scheduled', 'Not scheduled')}
@@ -63,7 +70,7 @@ export const CampaignTable: FC<{
               columns,
               'p-[12px] rounded-[12px] border bg-newBgColorInner text-newTextColor text-start',
               selected
-                ? failedTab
+                ? failedTab && !campaign.renderWaiting
                   ? 'border-[#f97066]'
                   : 'border-btnPrimary'
                 : 'border-newTableBorder'

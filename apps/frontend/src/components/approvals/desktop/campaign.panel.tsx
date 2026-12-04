@@ -183,6 +183,19 @@ export const CampaignPanel: FC<{
               {whatGetsMade(t, campaign)}
             </span>
           </div>
+          {campaign.renderWaiting && (
+            <div className="rounded-[12px] border border-[#ffac30] bg-[#ffac30]/10 p-[14px] text-[13px]">
+              <b className="block text-[14px]">
+                {t('campaign_render_waiting', 'Render waiting')}
+              </b>
+              <span className="text-textItemBlur">
+                {t(
+                  'campaign_worker_footnote',
+                  'The posts that need the video will not go out until it is rendered.'
+                )}
+              </span>
+            </div>
+          )}
           {failed && <FailureBox campaign={campaign} label={label} />}
           <div className="grid grid-cols-2 gap-[10px]">
             <Stat

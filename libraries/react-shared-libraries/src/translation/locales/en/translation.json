@@ -1280,5 +1280,20 @@
   "campaign_already_decided": "This campaign was already decided.",
   "campaign_passed_toast": "Passed · {{org}} {{name}}",
   "campaign_arrow_hint": "Arrow keys decide the selected campaign",
-  "campaign_none_here": "No campaigns here."
+  "campaign_none_here": "No campaigns here.",
+  "campaign_render_waiting": "Render waiting",
+  "campaign_worker_title": "Approved, but the video is not queued",
+  "campaign_worker_last_seen": "{{org}} {{name}}: the local render worker has not checked in for {{minutes}} minutes.",
+  "campaign_worker_never_seen": "{{org}} {{name}}: the local render worker has never checked in.",
+  "campaign_worker_scheduled_one": "1 post scheduled for {{date}}",
+  "campaign_worker_scheduled": "{{count}} posts scheduled for {{date}}",
+  "campaign_worker_waiting": "Video render waiting for the worker",
+  "campaign_worker_check_again": "Check again",
+  "campaign_worker_dismiss": "Dismiss",
+  "campaign_worker_footnote": "The posts that need the video will not go out until it is rendered.",
+  "campaign_worker_banner_offline": "The local render worker is offline.",
+  "campaign_worker_banner_last_seen": "It last checked in {{minutes}} minutes ago.",
+  "campaign_worker_banner_never_seen": "It has never checked in.",
+  "campaign_worker_banner_waiting_one": "1 video is waiting; approvals still schedule the posts.",
+  "campaign_worker_banner_waiting": "{{count}} videos are waiting; approvals still schedule the posts."
 }

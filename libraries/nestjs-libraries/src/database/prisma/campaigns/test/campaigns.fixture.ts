@@ -23,6 +23,8 @@ export interface SeedOverrides {
   renderPriority?: number;
   renderedAt?: Date | null;
   budgetCents?: number;
+  videoSeconds?: number;
+  imagePrompt?: string;
   channels?: Prisma.InputJsonValue;
 }
 
@@ -41,6 +43,7 @@ export const buildCampaigns = (prisma: PrismaService) =>
   new CampaignsRepository(
     new PrismaRepository<'campaign'>(prisma),
     new PrismaRepository<'campaignVersion'>(prisma),
+    new PrismaRepository<'campaignRenderWorker'>(prisma),
     new PrismaRepository<'userOrganization'>(prisma),
     new PrismaRepository<'integration'>(prisma),
     new PrismaRepository<'organization'>(prisma),
@@ -140,6 +143,9 @@ export const createCampaignOrgs = async (): Promise<CampaignOrgs> => {
     await prisma.campaign.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
+    await prisma.campaignRenderWorker.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
     await prisma.integration.deleteMany({
       where: { id: { in: integrationIds } },
     });
@@ -172,6 +178,8 @@ export const createCampaignOrgs = async (): Promise<CampaignOrgs> => {
             version: 1,
             copy: 'Fixture copy',
             budgetCents: overrides.budgetCents ?? 5000,
+            videoSeconds: overrides.videoSeconds,
+            imagePrompt: overrides.imagePrompt,
             channels: overrides.channels ?? [],
           },
         },

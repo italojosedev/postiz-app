@@ -24,6 +24,7 @@ const decisions = vi.hoisted(() => ({
   rework: vi.fn(),
 }));
 const mutate = vi.hoisted(() => vi.fn());
+const recheckWorker = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ rows: [] as any[] }));
 
 vi.mock('swr', () => ({
@@ -39,6 +40,7 @@ vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
     ],
   }),
   useCampaigns: () => ({ data: state.rows }),
+  useRenderWaitingCampaigns: () => ({ mutate: recheckWorker }),
   useCampaignDecision: () => decisions,
 }));
 
@@ -101,6 +103,8 @@ const campaign = (over: any = {}) => ({
   failure: null,
   remainingCents: null,
   renderPosition: null,
+  workerLastSeenAt: null,
+  renderWaiting: false,
   ...over,
 });
 
@@ -232,5 +236,62 @@ describe('MobileApprovals', () => {
     const matcher = mutate.mock.calls[0][0];
     expect(matcher('campaigns-/campaigns?status=AWAITING')).toBe(true);
     expect(matcher('other')).toBe(false);
+  });
+
+  it('approve with renderWaiting shows the amber worker toast', async () => {
+    const lastSeen = new Date(Date.now() - 40 * 60 * 1000).toISOString();
+    decisions.approve.mockResolvedValue({
+      ok: true,
+      campaign: campaign({
+        status: 'APPROVED',
+        videoSeconds: 30,
+        renderWaiting: true,
+        workerLastSeenAt: lastSeen,
+      }),
+    });
+    recheckWorker.mockResolvedValue([campaign({ id: 'c1' })]);
+    render(<MobileApprovals />);
+    drag(120, 0);
+
+    expect(
+      await screen.findByText('Approved, but the video is not queued')
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'ALYA Holiday Drop: the local render worker has not checked in for 40 minutes.'
+      )
+    ).toBeTruthy();
+    expect(screen.getByText('2 posts scheduled for Tue, Dec 1')).toBeTruthy();
+    expect(screen.getByText('Video render waiting for the worker')).toBeTruthy();
+    expect(screen.queryByText('Approved · ALYA Holiday Drop')).toBeNull();
+
+    // still waiting: the toast stays
+    fireEvent.click(screen.getByText('Check again'));
+    await waitFor(() => expect(recheckWorker).toHaveBeenCalled());
+    expect(screen.getByText('Approved, but the video is not queued')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Dismiss'));
+    expect(screen.queryByText('Approved, but the video is not queued')).toBeNull();
+  });
+
+  it('Check again closes the worker toast once the video is no longer waiting', async () => {
+    decisions.approve.mockResolvedValue({
+      ok: true,
+      campaign: campaign({ status: 'APPROVED', renderWaiting: true }),
+    });
+    recheckWorker.mockResolvedValue([]);
+    render(<MobileApprovals />);
+    drag(120, 0);
+    expect(
+      await screen.findByText(
+        'ALYA Holiday Drop: the local render worker has never checked in.'
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Check again'));
+
+    await waitFor(() =>
+      expect(screen.queryByText('Approved, but the video is not queued')).toBeNull()
+    );
   });
 });

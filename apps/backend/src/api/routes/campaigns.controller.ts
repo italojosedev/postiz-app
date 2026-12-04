@@ -36,7 +36,8 @@ export class CampaignsController {
     return this._campaignsService.list(
       user.id,
       query.status.split(',') as CampaignStatus[],
-      orgIdsOf(query.orgs)
+      orgIdsOf(query.orgs),
+      query.renderWaiting === 'true'
     );
   }
 

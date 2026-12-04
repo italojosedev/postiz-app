@@ -5,6 +5,7 @@ import {
   IsDateString,
   IsDefined,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -147,6 +148,10 @@ export class CampaignListQueryDto {
   @IsOptional()
   @IsString()
   orgs?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  renderWaiting?: string;
 }
 
 export class CampaignSummaryQueryDto {

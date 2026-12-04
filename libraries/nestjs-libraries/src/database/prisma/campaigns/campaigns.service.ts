@@ -58,12 +58,26 @@ export interface CampaignView {
   failure: CampaignFailure | null;
   remainingCents: number | null;
   renderPosition: number | null;
+  workerLastSeenAt: string | null;
+  renderWaiting: boolean;
+}
+
+export interface RenderQueueItem {
+  id: string;
+  name: string;
+  imagePrompt: string | null;
+  imageUrl: string | null;
+  videoSeconds: number;
+  priority: number;
 }
 
 const DECIDABLE: CampaignStatus[] = [
   CampaignStatus.AWAITING,
   CampaignStatus.FAILED,
 ];
+
+// The render worker is offline when it last checked in more than this ago
+const WORKER_OFFLINE_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class CampaignsService {
@@ -78,8 +92,24 @@ export class CampaignsService {
     return this._campaignsRepository.deciderOrgIds(userId);
   }
 
-  async list(userId: string, statuses: CampaignStatus[], orgIds?: string[]) {
+  async list(
+    userId: string,
+    statuses: CampaignStatus[],
+    orgIds?: string[],
+    renderWaiting = false
+  ) {
     const allowed = await this._allowedOrgIds(userId, orgIds);
+    if (renderWaiting) {
+      const pending = await this._campaignsRepository.findRenderPending(
+        allowed
+      );
+      const views = await this._toViews(
+        pending.filter(({ status }) => statuses.includes(status))
+      );
+
+      return views.filter((view) => view.renderWaiting);
+    }
+
     const rows = await this._campaignsRepository.findMany(allowed, statuses);
 
     // FAILED first, then the rest; the repository already sorted by publishDate
@@ -102,6 +132,34 @@ export class CampaignsService {
     return this._toViews(
       rows.filter(({ status }) => status !== CampaignStatus.AWAITING)
     );
+  }
+
+  async heartbeat(orgId: string) {
+    await this._campaignsRepository.touchWorker(orgId, new Date());
+  }
+
+  async renderQueue(orgId: string): Promise<RenderQueueItem[]> {
+    const queue = await this._campaignsRepository.renderQueue(orgId);
+
+    return queue.map((campaign) => ({
+      id: campaign.id,
+      name: campaign.name,
+      imagePrompt: campaign.versions[0].imagePrompt,
+      imageUrl: campaign.versions[0].imageUrl,
+      videoSeconds: campaign.versions[0].videoSeconds,
+      priority: campaign.renderPriority,
+    }));
+  }
+
+  async markRendered(orgId: string, id: string) {
+    const done = await this._campaignsRepository.markRendered(
+      orgId,
+      id,
+      new Date()
+    );
+    if (!done) {
+      throw new NotFoundException('Campaign not found in the render queue.');
+    }
   }
 
   async create(orgId: string, body: CreateCampaignDto) {
@@ -399,9 +457,10 @@ export class CampaignsService {
     const monthStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
     );
-    const [limits, spent] = await Promise.all([
+    const [limits, spent, workers] = await Promise.all([
       this._campaignsRepository.monthlyLimits(orgIds),
       this._campaignsRepository.spentThisMonth(orgIds, monthStart),
+      this._campaignsRepository.workersLastSeen(orgIds),
     ]);
 
     const queues = Object.fromEntries(
@@ -450,6 +509,9 @@ export class CampaignsService {
       const version = row.versions[0];
       const limit = limits[row.organizationId] ?? null;
       const position = (queues[row.organizationId] ?? []).indexOf(row.id);
+      const lastSeen = workers[row.organizationId] ?? null;
+      const offline =
+        !lastSeen || now.getTime() - lastSeen.getTime() > WORKER_OFFLINE_MS;
 
       return {
         id: row.id,
@@ -488,6 +550,14 @@ export class CampaignsService {
         remainingCents:
           limit === null ? null : limit - spent[row.organizationId],
         renderPosition: position === -1 ? null : position + 1,
+        workerLastSeenAt: lastSeen?.toISOString() ?? null,
+        renderWaiting:
+          !!version.videoSeconds &&
+          (row.status === CampaignStatus.APPROVED ||
+            row.status === CampaignStatus.BOOSTED) &&
+          !!row.renderQueuedAt &&
+          !row.renderedAt &&
+          offline,
       };
     });
   }

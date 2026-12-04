@@ -62,6 +62,8 @@ export interface CampaignView {
   failure: CampaignFailure | null;
   remainingCents: number | null;
   renderPosition: number | null;
+  workerLastSeenAt: string | null;
+  renderWaiting: boolean;
 }
 
 export interface ApprovalOrganization {
@@ -115,6 +117,21 @@ export const useCampaigns = (
   const url = withQuery(
     '/campaigns',
     `status=${statuses.join(',')}`,
+    orgsQuery(orgIds)
+  );
+  const load = useCallback(async () => {
+    return (await fetch(url)).json();
+  }, [url]);
+  return useSWR<CampaignView[]>(`campaigns-${url}`, load);
+};
+
+// The approved or boosted campaigns whose video waits for an offline render worker
+export const useRenderWaitingCampaigns = (orgIds: string[] | null) => {
+  const fetch = useFetch();
+  const url = withQuery(
+    '/campaigns',
+    'status=APPROVED,BOOSTED',
+    'renderWaiting=true',
     orgsQuery(orgIds)
   );
   const load = useCallback(async () => {

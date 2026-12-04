@@ -27,7 +27,11 @@ const push = vi.hoisted(() => vi.fn());
 const show = vi.hoisted(() => vi.fn());
 const openModal = vi.hoisted(() => vi.fn());
 const useCampaigns = vi.hoisted(() => vi.fn());
-const state = vi.hoisted(() => ({ rows: [] as any[] }));
+const checkWorker = vi.hoisted(() => vi.fn());
+const state = vi.hoisted(() => ({
+  rows: [] as any[],
+  waiting: [] as any[],
+}));
 
 vi.mock('swr', () => ({ useSWRConfig: () => ({ mutate }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
@@ -46,6 +50,10 @@ vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
     ],
   }),
   useCampaigns,
+  useRenderWaitingCampaigns: () => ({
+    data: state.waiting,
+    mutate: checkWorker,
+  }),
   useCampaignCounts: () => ({
     data: {
       AWAITING: 2,
@@ -92,6 +100,8 @@ const campaign = (over: any = {}) => ({
   failure: null,
   remainingCents: 12000,
   renderPosition: null,
+  workerLastSeenAt: null,
+  renderWaiting: false,
   ...over,
 });
 
@@ -102,6 +112,7 @@ const two = () => [
 
 beforeEach(() => {
   state.rows = two();
+  state.waiting = [];
   useCampaigns.mockImplementation(() => ({ data: state.rows }));
   decisions.approve.mockResolvedValue({
     ok: true,
@@ -293,5 +304,38 @@ describe('DesktopApprovals', () => {
     expect(push).toHaveBeenCalledWith('/launches');
     expect(screen.getByText('Channel disconnected')).toBeTruthy();
     expect(screen.getByText('Held back')).toBeTruthy();
+  });
+
+  it('Failed tab shows the worker banner and the Render waiting pill', () => {
+    const lastSeen = new Date(Date.now() - 40 * 60 * 1000).toISOString();
+    state.rows = [campaign({ id: 'f1', name: 'Holiday Drop', status: 'FAILED' })];
+    state.waiting = [
+      campaign({
+        id: 'w1',
+        name: 'Mascot sticker pack',
+        status: 'APPROVED',
+        videoSeconds: 30,
+        renderWaiting: true,
+        workerLastSeenAt: lastSeen,
+      }),
+    ];
+    render(<DesktopApprovals />);
+    expect(screen.queryByText('Render waiting')).toBeNull();
+
+    fireEvent.click(screen.getByText('Failed'));
+
+    expect(screen.getByText('The local render worker is offline.')).toBeTruthy();
+    expect(
+      screen.getByText(/It last checked in 40 minutes ago\. 1 video is waiting; approvals still schedule the posts\./)
+    ).toBeTruthy();
+    expect(screen.getByText('Not scheduled')).toBeTruthy();
+    expect(screen.getAllByText('Render waiting').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByText('Check again'));
+    expect(checkWorker).toHaveBeenCalled();
+
+    // an already decided campaign offers no decision buttons
+    fireEvent.click(screen.getByText('Mascot sticker pack'));
+    expect(screen.queryByText('Boost ×2')).toBeNull();
   });
 });

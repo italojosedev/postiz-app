@@ -64,6 +64,7 @@ export class CampaignsRepository {
   constructor(
     private _campaign: PrismaRepository<'campaign'>,
     private _campaignVersion: PrismaRepository<'campaignVersion'>,
+    private _campaignRenderWorker: PrismaRepository<'campaignRenderWorker'>,
     private _userOrganization: PrismaRepository<'userOrganization'>,
     private _integration: PrismaRepository<'integration'>,
     private _organization: PrismaRepository<'organization'>,
@@ -243,6 +244,7 @@ export class CampaignsRepository {
     ) as Record<string, number | null>;
   }
 
+  // The queue of Spec §4 rule 6, with what the render worker needs of each campaign
   renderQueue(orgId: string) {
     return this._campaign.model.campaign.findMany({
       where: {
@@ -251,8 +253,72 @@ export class CampaignsRepository {
         renderQueuedAt: { not: null },
         renderedAt: null,
       },
-      select: { id: true },
+      select: {
+        id: true,
+        name: true,
+        renderPriority: true,
+        versions: {
+          select: { imagePrompt: true, imageUrl: true, videoSeconds: true },
+          orderBy: { version: 'desc' },
+          take: 1,
+        },
+      },
       orderBy: [{ renderPriority: 'desc' }, { renderQueuedAt: 'asc' }],
     });
+  }
+
+  // Conditional on the campaign being in the queue of this organization
+  async markRendered(orgId: string, id: string, renderedAt: Date) {
+    const { count } = await this._campaign.model.campaign.updateMany({
+      where: {
+        id,
+        organizationId: orgId,
+        deletedAt: null,
+        renderQueuedAt: { not: null },
+        renderedAt: null,
+      },
+      data: { renderedAt },
+    });
+
+    return count > 0;
+  }
+
+  // Approved or boosted campaigns whose video is queued and not rendered yet
+  findRenderPending(orgIds: string[]) {
+    return this._campaign.model.campaign.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        status: { in: [CampaignStatus.APPROVED, CampaignStatus.BOOSTED] },
+        renderQueuedAt: { not: null },
+        renderedAt: null,
+        deletedAt: null,
+      },
+      include: rowInclude,
+      orderBy: { publishDate: 'asc' },
+    });
+  }
+
+  touchWorker(orgId: string, lastSeenAt: Date) {
+    return this._campaignRenderWorker.model.campaignRenderWorker.upsert({
+      where: { organizationId: orgId },
+      create: { organizationId: orgId, lastSeenAt },
+      update: { lastSeenAt },
+      select: { id: true },
+    });
+  }
+
+  async workersLastSeen(orgIds: string[]) {
+    const workers =
+      await this._campaignRenderWorker.model.campaignRenderWorker.findMany({
+        where: { organizationId: { in: orgIds } },
+        select: { organizationId: true, lastSeenAt: true },
+      });
+
+    return Object.fromEntries(
+      workers.map(({ organizationId, lastSeenAt }) => [
+        organizationId,
+        lastSeenAt,
+      ])
+    ) as Record<string, Date>;
   }
 }

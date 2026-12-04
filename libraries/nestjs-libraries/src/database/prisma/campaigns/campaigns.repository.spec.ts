@@ -141,11 +141,9 @@ describe('CampaignsRepository', () => {
       renderedAt: new Date('2030-01-01T00:20:00Z'),
     });
 
-    expect(await ctx.repository.renderQueue(ctx.b.id)).toEqual([
-      { id: boosted },
-      { id: first },
-      { id: second },
-    ]);
+    expect(
+      (await ctx.repository.renderQueue(ctx.b.id)).map(({ id }) => id)
+    ).toEqual([boosted, first, second]);
   });
 
   it('spentThisMonth doubles BOOSTED and ignores older or undecided campaigns', async () => {
