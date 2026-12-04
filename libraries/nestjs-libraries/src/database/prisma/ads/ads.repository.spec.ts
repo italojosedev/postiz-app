@@ -12,6 +12,7 @@ describe('AdsRepository', () => {
   let image1: string;
   let image2: string;
   let video1: string;
+  const extraOrgs: string[] = [];
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
@@ -21,8 +22,25 @@ describe('AdsRepository', () => {
   });
 
   afterAll(async () => {
+    await ctx.prisma.adCampaign.deleteMany({
+      where: { organizationId: { in: extraOrgs } },
+    });
+    await ctx.prisma.organization.deleteMany({
+      where: { id: { in: extraOrgs } },
+    });
     await ctx.cleanup();
   });
+
+  // An organization of its own, so counts are not mixed with other tests
+  const newOrg = async () => {
+    const { id } = await ctx.prisma.organization.create({
+      data: { name: 'Ads extra fixture' },
+      select: { id: true },
+    });
+    extraOrgs.push(id);
+
+    return id;
+  };
 
   const draft = (overrides: Partial<AdDraftInput> = {}): AdDraftInput => ({
     name: 'Launch',
@@ -83,6 +101,86 @@ describe('AdsRepository', () => {
     expect(row?.assets[0].media).toMatchObject({ id: image1 });
   });
 
+  it('create sets authorId to the user for HUMAN copies', async () => {
+    const { id } = await ctx.repository.create(
+      ctx.a.id,
+      ctx.a.admin,
+      draft({
+        copies: [
+          { name: 'H', text: 'h', author: AdAuthor.HUMAN },
+          { name: 'A', text: 'a', author: AdAuthor.AI, originalAiText: 'a' },
+        ],
+      })
+    );
+
+    const row = await ctx.repository.findOne([ctx.a.id], id);
+    expect(
+      row?.copies.map(({ author, authorId, originalAiText }) => [
+        author,
+        authorId,
+        originalAiText,
+      ])
+    ).toEqual([
+      ['HUMAN', ctx.a.admin, null],
+      ['AI', null, 'a'],
+    ]);
+  });
+
+  it('create rejects a media id of another organization', async () => {
+    const foreign = await ctx.seedMedia(ctx.b.id, 'image');
+
+    await expect(
+      ctx.repository.create(
+        ctx.a.id,
+        ctx.a.admin,
+        draft({ assets: [{ mediaId: foreign }] })
+      )
+    ).rejects.toThrow('Media not found');
+  });
+
+  it("replaceDraft gives a new copy the user as authorId and keeps an existing copy's author", async () => {
+    const { id } = await ctx.repository.create(
+      ctx.a.id,
+      ctx.a.admin,
+      draft({
+        copies: [
+          { name: 'AI', text: 'x', author: AdAuthor.AI, originalAiText: 'x' },
+        ],
+      })
+    );
+    const [existing] = (await ctx.repository.findOne([ctx.a.id], id))!.copies;
+
+    await ctx.repository.replaceDraft(
+      id,
+      ctx.a.user,
+      draft({
+        copies: [
+          {
+            id: existing.id,
+            name: 'AI',
+            text: 'edited',
+            author: AdAuthor.HUMAN,
+            originalAiText: 'other',
+          },
+          { name: 'New', text: 'n', author: AdAuthor.HUMAN },
+        ],
+      })
+    );
+
+    const copies = (await ctx.repository.findOne([ctx.a.id], id))!.copies;
+    expect(
+      copies.map(({ text, author, authorId, originalAiText }) => [
+        text,
+        author,
+        authorId,
+        originalAiText,
+      ])
+    ).toEqual([
+      ['edited', 'AI', null, 'x'],
+      ['n', 'HUMAN', ctx.a.user, null],
+    ]);
+  });
+
   it('replaceDraft soft-deletes a removed copy', async () => {
     const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
     const before = await ctx.repository.findOne([ctx.a.id], id);
@@ -90,6 +188,7 @@ describe('AdsRepository', () => {
 
     await ctx.repository.replaceDraft(
       id,
+      ctx.a.admin,
       draft({
         name: 'Renamed',
         copies: [
@@ -180,6 +279,7 @@ describe('AdsRepository', () => {
     }));
     await ctx.repository.replaceDraft(
       id,
+      ctx.a.admin,
       draft({
         copies: [
           ...copies,
@@ -208,6 +308,166 @@ describe('AdsRepository', () => {
       added[0].id,
       added[0].id,
     ]);
+  });
+
+  it('hasLiveCampaign is true for APPROVED, ACTIVE and PAUSED and false for DRAFT/ENDED', async () => {
+    const check = async (statuses: AdCampaignStatus[]) => {
+      const orgId = await newOrg();
+      for (const status of statuses) {
+        await ctx.seedCampaign(orgId, { status });
+      }
+
+      return ctx.repository.hasLiveCampaign(orgId);
+    };
+
+    expect(await check([AdCampaignStatus.DRAFT, AdCampaignStatus.ENDED])).toBe(
+      false
+    );
+    expect(await check([AdCampaignStatus.APPROVED])).toBe(true);
+    expect(await check([AdCampaignStatus.ACTIVE])).toBe(true);
+    expect(await check([AdCampaignStatus.PAUSED])).toBe(true);
+  });
+
+  it('saveLimits writes limit, warn percent and currency per org', async () => {
+    await ctx.repository.saveLimits([
+      { orgId: ctx.a.id, limitCents: 50000, warnPercent: 70, currency: 'BRL' },
+      { orgId: ctx.b.id, limitCents: null, warnPercent: 90, currency: 'USD' },
+    ]);
+
+    expect(await ctx.repository.adminOrgs(ctx.a.admin)).toMatchObject([
+      { adsMonthlyLimitCents: 50000, adsWarnPercent: 70, adsCurrency: 'BRL' },
+    ]);
+    expect(await ctx.repository.adminOrgs(ctx.b.admin)).toMatchObject([
+      { adsMonthlyLimitCents: null, adsWarnPercent: 90, adsCurrency: 'USD' },
+    ]);
+  });
+
+  it('applyPending promotes the pending budget and clears pending flags', async () => {
+    const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { pendingDailyBudgetCents: 4000 },
+    });
+    await ctx.prisma.adCopy.updateMany({
+      where: { adCampaignId: id },
+      data: { pending: true },
+    });
+    await ctx.prisma.adAsset.updateMany({
+      where: { adCampaignId: id },
+      data: { pending: true },
+    });
+
+    await ctx.repository.applyPending(id);
+
+    const row = await ctx.repository.findOne([ctx.a.id], id);
+    expect(row).toMatchObject({
+      dailyBudgetCents: 4000,
+      pendingDailyBudgetCents: null,
+    });
+    expect(row?.copies).toHaveLength(3);
+    expect(row?.copies.every(({ pending }) => !pending)).toBe(true);
+    expect(row?.assets.every(({ pending }) => !pending)).toBe(true);
+  });
+
+  it('discardPending soft-deletes pending copies/assets and clears the pending budget', async () => {
+    const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
+    const before = await ctx.repository.findOne([ctx.a.id], id);
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { pendingDailyBudgetCents: 4000 },
+    });
+    await ctx.prisma.adCopy.update({
+      where: { id: before!.copies[2].id },
+      data: { pending: true },
+    });
+    await ctx.prisma.adAsset.update({
+      where: { id: before!.assets[1].id },
+      data: { pending: true },
+    });
+
+    await ctx.repository.discardPending(id);
+
+    const row = await ctx.repository.findOne([ctx.a.id], id);
+    expect(row).toMatchObject({
+      dailyBudgetCents: 1500,
+      pendingDailyBudgetCents: null,
+    });
+    expect(row?.copies).toHaveLength(2);
+    expect(row?.assets).toHaveLength(1);
+  });
+
+  it("orgMedia returns only the org's non-deleted media", async () => {
+    const gone = await ctx.seedMedia(ctx.a.id, 'image');
+    await ctx.prisma.media.update({
+      where: { id: gone },
+      data: { deletedAt: new Date() },
+    });
+    const foreign = await ctx.seedMedia(ctx.b.id, 'image');
+
+    const rows = await ctx.repository.orgMedia(ctx.a.id, [
+      image1,
+      gone,
+      foreign,
+    ]);
+    expect(rows.map(({ id }) => id)).toEqual([image1]);
+    expect(rows[0]).toMatchObject({ type: 'image', thumbnail: null });
+  });
+
+  it('countByStatus and countByAuthor zero-fill and count per org set', async () => {
+    const orgId = await newOrg();
+    await ctx.seedCampaign(orgId, { status: AdCampaignStatus.DRAFT });
+    await ctx.seedCampaign(orgId, {
+      status: AdCampaignStatus.DRAFT,
+      createdByAi: true,
+    });
+    await ctx.seedCampaign(orgId, { status: AdCampaignStatus.PAUSED });
+    await ctx.seedCampaign(orgId, {
+      status: AdCampaignStatus.PAUSED,
+      deletedAt: new Date(),
+    });
+
+    const all = await ctx.repository.countByStatus([orgId]);
+    expect(all).toMatchObject({ DRAFT: 2, PAUSED: 1, APPROVED: 0, ENDED: 0 });
+    expect(Object.keys(all)).toHaveLength(8);
+    expect(await ctx.repository.countByStatus([orgId], 'AI')).toMatchObject({
+      DRAFT: 1,
+      PAUSED: 0,
+    });
+    expect(await ctx.repository.countByAuthor([orgId])).toEqual({
+      AI: 1,
+      HUMAN: 2,
+    });
+    expect(await ctx.repository.countByAuthor([])).toEqual({ AI: 0, HUMAN: 0 });
+  });
+
+  it('findMany filters by status and madeBy', async () => {
+    const orgId = await newOrg();
+    const human = await ctx.seedCampaign(orgId, {
+      status: AdCampaignStatus.DRAFT,
+    });
+    const ai = await ctx.seedCampaign(orgId, {
+      status: AdCampaignStatus.DRAFT,
+      createdByAi: true,
+    });
+    const paused = await ctx.seedCampaign(orgId, {
+      status: AdCampaignStatus.PAUSED,
+    });
+
+    const ids = async (
+      filter: Parameters<typeof ctx.repository.findMany>[1]
+    ) =>
+      (await ctx.repository.findMany([orgId], filter))
+        .map(({ id }) => id)
+        .sort();
+
+    expect(await ids({})).toEqual([human, ai, paused].sort());
+    expect(await ids({ statuses: [AdCampaignStatus.DRAFT] })).toEqual(
+      [human, ai].sort()
+    );
+    expect(await ids({ madeBy: 'AI' })).toEqual([ai]);
+    expect(
+      await ids({ statuses: [AdCampaignStatus.DRAFT], madeBy: 'HUMAN' })
+    ).toEqual([human]);
   });
 
   it('committedDailyCents sums APPROVED only', async () => {

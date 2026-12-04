@@ -135,7 +135,7 @@ export class AdsRepository {
     for (let attempt = 0; ; attempt++) {
       try {
         return await this._transaction.model.$transaction(async (tx) => {
-          const media = await this.mediaKinds(tx, data.assets);
+          const media = await this.mediaKinds(tx, orgId, data.assets);
           const { id } = await tx.adCampaign.create({
             data: {
               organizationId: orgId,
@@ -179,15 +179,15 @@ export class AdsRepository {
 
   // Rows that are not in the input are soft-deleted, the others are updated by
   // id (an id of another campaign is created new), and positions are renumbered
-  replaceDraft(id: string, data: AdDraftInput) {
+  replaceDraft(id: string, userId: string, data: AdDraftInput) {
     return this._transaction.model.$transaction(async (tx) => {
-      await tx.adCampaign.update({
+      const { organizationId } = await tx.adCampaign.update({
         where: { id },
         data: campaignData(data),
-        select: { id: true },
+        select: { organizationId: true },
       });
 
-      const media = await this.mediaKinds(tx, data.assets);
+      const media = await this.mediaKinds(tx, organizationId, data.assets);
 
       const copies = await tx.adCopy.findMany({
         where: { adCampaignId: id, deletedAt: null },
@@ -202,14 +202,9 @@ export class AdsRepository {
         data: { deletedAt: new Date() },
       });
       for (const [position, copy] of data.copies.entries()) {
-        const fields = {
-          position,
-          name: copy.name,
-          text: copy.text,
-          author: copy.author,
-          originalAiText: copy.originalAiText,
-        };
+        const fields = { position, name: copy.name, text: copy.text };
         if (copy.id && copyIds.has(copy.id)) {
+          // an existing copy keeps its author, authorId and originalAiText
           await tx.adCopy.update({
             where: { id: copy.id },
             data: fields,
@@ -217,7 +212,13 @@ export class AdsRepository {
           });
         } else {
           await tx.adCopy.create({
-            data: { adCampaignId: id, ...fields },
+            data: {
+              adCampaignId: id,
+              ...fields,
+              author: copy.author,
+              authorId: copy.author === AdAuthor.HUMAN ? userId : null,
+              originalAiText: copy.originalAiText,
+            },
             select: { id: true },
           });
         }
@@ -528,13 +529,18 @@ export class AdsRepository {
     });
   }
 
-  // The kind of each asset comes from its Media row
+  // The kind of each asset comes from its Media row, of this organization
   private async mediaKinds(
     tx: Prisma.TransactionClient,
+    orgId: string,
     assets: { mediaId: string }[]
   ) {
     const rows = await tx.media.findMany({
-      where: { id: { in: assets.map(({ mediaId }) => mediaId) } },
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        id: { in: assets.map(({ mediaId }) => mediaId) },
+      },
       select: { id: true, type: true },
     });
     const kinds = Object.fromEntries(
