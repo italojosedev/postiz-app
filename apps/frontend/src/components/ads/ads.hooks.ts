@@ -290,10 +290,14 @@ export const useAdActions = () => {
       method: 'POST' | 'PUT',
       body?: object
     ): Promise<AdActionResult<T>> => {
+      // A network failure resolves like any other failure, status 0
       const response = await fetch(path, {
         method,
         ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      }).catch((): null => null);
+      if (!response) {
+        return { ok: false, status: 0 };
+      }
       if (!response.ok) {
         const failed = await response.json().catch(() => undefined);
         return { ok: false, status: response.status, body: failed };

@@ -361,6 +361,32 @@ describe('AdsForm', () => {
     );
   });
 
+  it('the form unlocks and shows an error when the save request fails', async () => {
+    actions.create.mockResolvedValueOnce({ ok: false, status: 0 });
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Could not save the campaign.',
+        'warning'
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('Organization').closest('fieldset')?.disabled
+      ).toBe(false)
+    );
+    actions.create.mockRejectedValueOnce(new Error('offline'));
+    toast.mockClear();
+    fireEvent.click(screen.getByText('Send for approval'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        (screen.getByText('Save draft') as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+  });
+
   it('mobile renders the same form with a sticky footer', () => {
     state.mobile = true;
     render(<AdsForm campaign={campaign()} />);

@@ -321,39 +321,55 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     return result.data.id;
   };
 
+  const failed = () =>
+    toaster.show(
+      t('ads_save_failed', 'Could not save the campaign.'),
+      'warning'
+    );
+
   const saveDraft = async () => {
     setBusy(true);
-    const id = await save();
-    setBusy(false);
-    if (id) {
-      toaster.show(t('ads_draft_saved', 'Draft saved'), 'success');
+    try {
+      const id = await save();
+      if (id) {
+        toaster.show(t('ads_draft_saved', 'Draft saved'), 'success');
+      }
+    } catch {
+      failed();
+    } finally {
+      setBusy(false);
     }
   };
 
   const sendForApproval = async () => {
     setBusy(true);
-    const id = await save();
-    const sent = id ? await actions.send(id) : null;
-    setBusy(false);
-    if (!sent) {
-      return;
+    try {
+      const id = await save();
+      const sent = id ? await actions.send(id) : null;
+      if (!sent) {
+        return;
+      }
+      if (!sent.ok) {
+        toaster.show(
+          'status' in sent && sent.status === 409
+            ? t('ads_changed', 'The campaign changed, open it again.')
+            : t('ads_send_failed', 'Could not send the campaign for approval.'),
+          'warning'
+        );
+        return;
+      }
+      if ('checks' in sent.data) {
+        setServerChecks(sent.data.checks);
+        return;
+      }
+      refresh();
+      toaster.show(t('ads_sent', 'Sent for approval'), 'success');
+      router.push(`/ads/${id}`);
+    } catch {
+      failed();
+    } finally {
+      setBusy(false);
     }
-    if (!sent.ok) {
-      toaster.show(
-        'status' in sent && sent.status === 409
-          ? t('ads_changed', 'The campaign changed, open it again.')
-          : t('ads_send_failed', 'Could not send the campaign for approval.'),
-        'warning'
-      );
-      return;
-    }
-    if ('checks' in sent.data) {
-      setServerChecks(sent.data.checks);
-      return;
-    }
-    refresh();
-    toaster.show(t('ads_sent', 'Sent for approval'), 'success');
-    router.push(`/ads/${id}`);
   };
 
   const madeBy = (
