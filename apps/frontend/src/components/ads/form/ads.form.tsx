@@ -127,6 +127,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   } | null>(null);
   const [serverChecks, setServerChecks] = useState<AdCheck[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copyTextErrors, setCopyTextErrors] = useState<number[]>([]);
 
   const organizationId = orgId || organizations?.[0]?.id || '';
   const organization = organizations?.find(({ id }) => id === organizationId);
@@ -240,6 +241,25 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       return null;
     }
     setBudgetInvalid(false);
+
+    // An unfinished copy is not sent: a blank one is dropped, a nameless one gets
+    // a default name, one without text stops the save
+    const filled = copies.filter(
+      ({ name, text }) => name.trim() || text.trim()
+    );
+    const missingText = copies
+      .map((copy, index) =>
+        filled.includes(copy) && !copy.text.trim() ? index : -1
+      )
+      .filter((index) => index >= 0);
+    setCopyTextErrors(missingText);
+    if (missingText.length) {
+      toaster.show(
+        t('ads_copy_text_required', 'Write the text or remove this copy.'),
+        'warning'
+      );
+      return null;
+    }
     const body = {
       organizationId,
       name,
@@ -248,7 +268,13 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       platforms,
       audience,
       dailyBudgetCents: cents,
-      copies: copies.map(({ id, name, text }) => ({ id, name, text })),
+      copies: filled.map(({ id, name, text }, index) => ({
+        id,
+        name:
+          name.trim() ||
+          t('ads_copy_default_name', 'Copy {{n}}', { n: index + 1 }),
+        text,
+      })),
       assets: assets.map(({ id, mediaId }) => ({ id, mediaId })),
     };
     const result = savedId
@@ -263,6 +289,34 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       );
       return null;
     }
+    // Take back what the server kept, with the ids, so the next save updates the
+    // same rows instead of re-creating them
+    setCopies(
+      result.data.copies.map(({ id, name, text, author, authorName }) => ({
+        id,
+        name,
+        text,
+        author,
+        authorName,
+      }))
+    );
+    setAssets(
+      result.data.assets.map(
+        ({ id, mediaId, name, path, thumbnail, kind }) => ({
+          id,
+          mediaId,
+          name,
+          path,
+          thumbnail,
+          kind,
+        })
+      )
+    );
+    if (!savedId) {
+      // The address of the saved draft, without remounting the form so a failed
+      // send keeps its banner
+      window.history.replaceState(null, '', `/ads/${result.data.id}/edit`);
+    }
     setSavedId(result.data.id);
     refresh();
     return result.data.id;
@@ -274,9 +328,6 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     setBusy(false);
     if (id) {
       toaster.show(t('ads_draft_saved', 'Draft saved'), 'success');
-      if (!savedId) {
-        router.replace(`/ads/${id}/edit`);
-      }
     }
   };
 
@@ -429,15 +480,17 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       googleMax={
         platforms.includes('GOOGLE_ADS') ? GOOGLE_DESCRIPTION_MAX : undefined
       }
-      onCopies={(list) =>
+      copyTextErrors={copyTextErrors}
+      onCopies={(list) => {
+        setCopyTextErrors([]);
         setCopies(
           list.map((copy) =>
             copy.author === 'HUMAN' && !copy.authorName
               ? { ...copy, authorName: userName }
               : copy
           )
-        )
-      }
+        );
+      }}
       onAssets={setAssets}
       onPickAssets={pickAssets}
     />

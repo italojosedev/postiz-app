@@ -40,6 +40,7 @@ export const VariantsCard: FC<{
   counter: string;
   failed: boolean;
   copiesError?: string;
+  copyTextErrors?: number[];
   assetsError?: string;
   googleMax?: number;
   onCopies: (copies: AdFormCopy[]) => void;
@@ -51,6 +52,7 @@ export const VariantsCard: FC<{
   counter,
   failed,
   copiesError,
+  copyTextErrors = [],
   assetsError,
   googleMax,
   onCopies,
@@ -116,6 +118,14 @@ export const VariantsCard: FC<{
                 value={copy.text}
                 onChange={(e) => change(index, { text: e.target.value })}
               />
+              {copyTextErrors.includes(index) && (
+                <span className="text-[12px] text-[#f97066]">
+                  {t(
+                    'ads_copy_text_required',
+                    'Write the text or remove this copy.'
+                  )}
+                </span>
+              )}
               <div className="flex items-center justify-between text-[12px] text-textItemBlur">
                 <span
                   className={

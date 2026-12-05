@@ -1452,5 +1452,7 @@
   "ads_age_to": "Age to",
   "ads_age_error": "Use ages from 13 to 65, with the first not above the second.",
   "ads_interests": "Interests",
-  "ads_save": "Save"
+  "ads_save": "Save",
+  "ads_copy_text_required": "Write the text or remove this copy.",
+  "ads_copy_default_name": "Copy {{n}}"
 }

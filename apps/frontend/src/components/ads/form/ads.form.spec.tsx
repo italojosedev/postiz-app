@@ -257,6 +257,77 @@ describe('AdsForm', () => {
     expect(actions.send).not.toHaveBeenCalled();
   });
 
+  it('a blank copy is dropped and the draft saves', async () => {
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Add a copy'));
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(actions.create).toHaveBeenCalledTimes(1));
+    expect(actions.create.mock.calls[0][0].copies).toEqual([]);
+  });
+
+  it('a copy with text but no name gets a default name', async () => {
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Add a copy'));
+    fireEvent.change(screen.getByLabelText('Copy text'), {
+      target: { value: 'Buy now' },
+    });
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(actions.create).toHaveBeenCalledTimes(1));
+    expect(actions.create.mock.calls[0][0].copies).toEqual([
+      { id: undefined, name: 'Copy 1', text: 'Buy now' },
+    ]);
+  });
+
+  it('a copy with a name but no text blocks the save with a field error', () => {
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Add a copy'));
+    fireEvent.change(screen.getByLabelText('Copy name'), {
+      target: { value: 'Short' },
+    });
+    fireEvent.click(screen.getByText('Save draft'));
+    expect(
+      screen.getByText('Write the text or remove this copy.')
+    ).toBeTruthy();
+    expect(toast).toHaveBeenCalledWith(
+      'Write the text or remove this copy.',
+      'warning'
+    );
+    expect(actions.create).not.toHaveBeenCalled();
+  });
+
+  it('a second save after a failed send keeps the copy ids', async () => {
+    actions.create.mockResolvedValue({
+      ok: true,
+      data: campaign({
+        id: 'new1',
+        copies: [copy('cp1', 'Buy now')],
+        assets: [],
+      }),
+    });
+    actions.send.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: campaign({ id: 'new1' }),
+        checks: [{ key: 'name', ok: false, blocking: true }],
+      },
+    });
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Add a copy'));
+    fireEvent.change(screen.getByLabelText('Copy name'), {
+      target: { value: 'Short' },
+    });
+    fireEvent.change(screen.getByLabelText('Copy text'), {
+      target: { value: 'Buy now' },
+    });
+    fireEvent.click(screen.getByText('Send for approval'));
+    await screen.findByText(/1 thing to fix/);
+    fireEvent.click(screen.getByText('Send for approval'));
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1));
+    expect(actions.update.mock.calls[0][0]).toBe('new1');
+    expect(actions.update.mock.calls[0][1].copies[0].id).toBe('cp1');
+  });
+
   it('mobile renders the same form with a sticky footer', () => {
     state.mobile = true;
     render(<AdsForm campaign={campaign()} />);
