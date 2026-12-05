@@ -328,6 +328,39 @@ describe('AdsForm', () => {
     expect(actions.update.mock.calls[0][1].copies[0].id).toBe('cp1');
   });
 
+  it('the form is locked while a save is in flight', async () => {
+    let finish: (value: any) => void = () => {};
+    actions.create.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(<AdsForm />);
+    fireEvent.click(screen.getByText('Add a copy'));
+    fireEvent.click(screen.getByText('Save draft'));
+    expect(
+      (screen.getByLabelText('Copy text') as HTMLTextAreaElement).closest(
+        'fieldset'
+      )?.disabled
+    ).toBe(true);
+    expect(
+      (screen.getByText('Add a copy') as HTMLButtonElement).matches(
+        'fieldset:disabled button'
+      )
+    ).toBe(true);
+    expect(
+      (screen.getByLabelText('Organization') as HTMLSelectElement).matches(
+        'fieldset:disabled select'
+      )
+    ).toBe(true);
+    finish({ ok: true, data: campaign({ copies: [], assets: [] }) });
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('Organization').closest('fieldset')?.disabled
+      ).toBe(false)
+    );
+  });
+
   it('mobile renders the same form with a sticky footer', () => {
     state.mobile = true;
     render(<AdsForm campaign={campaign()} />);

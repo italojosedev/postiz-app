@@ -236,6 +236,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   // updates it
   const save = async () => {
     setServerChecks(null);
+    setCopyTextErrors([]);
     if (cents === null) {
       setBudgetInvalid(true);
       return null;
@@ -244,14 +245,12 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
 
     // An unfinished copy is not sent: a blank one is dropped, a nameless one gets
     // a default name, one without text stops the save
-    const filled = copies.filter(
-      ({ name, text }) => name.trim() || text.trim()
-    );
-    const missingText = copies
-      .map((copy, index) =>
-        filled.includes(copy) && !copy.text.trim() ? index : -1
-      )
-      .filter((index) => index >= 0);
+    const filled = copies
+      .map((copy, index) => ({ copy, index }))
+      .filter(({ copy }) => copy.name.trim() || copy.text.trim());
+    const missingText = filled
+      .filter(({ copy }) => !copy.text.trim())
+      .map(({ index }) => index);
     setCopyTextErrors(missingText);
     if (missingText.length) {
       toaster.show(
@@ -268,7 +267,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       platforms,
       audience,
       dailyBudgetCents: cents,
-      copies: filled.map(({ id, name, text }, index) => ({
+      copies: filled.map(({ copy: { id, name, text }, index }) => ({
         id,
         name:
           name.trim() ||
@@ -436,64 +435,68 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   );
 
   const strategy = (
-    <StrategyCard
-      organizations={organizations || []}
-      organizationId={organizationId}
-      name={name}
-      objective={objective}
-      budget={budget}
-      landingUrl={landingUrl}
-      platforms={platforms}
-      audience={audience}
-      errors={{
-        name: fieldError('name'),
-        objective: fieldError('objective'),
-        platforms: fieldError('platforms'),
-        budget: budgetInvalid
-          ? t('ads_field_budget_format', 'Enter an amount, like 25.00.')
-          : fieldError('budget'),
-        landing: fieldError('landing'),
-      }}
-      onOrganization={changeOrganization}
-      onName={setName}
-      onObjective={setObjective}
-      onBudget={setBudget}
-      onLanding={setLandingUrl}
-      onPlatforms={setPlatforms}
-      onEditAudience={editAudience}
-    />
+    <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
+      <StrategyCard
+        organizations={organizations || []}
+        organizationId={organizationId}
+        name={name}
+        objective={objective}
+        budget={budget}
+        landingUrl={landingUrl}
+        platforms={platforms}
+        audience={audience}
+        errors={{
+          name: fieldError('name'),
+          objective: fieldError('objective'),
+          platforms: fieldError('platforms'),
+          budget: budgetInvalid
+            ? t('ads_field_budget_format', 'Enter an amount, like 25.00.')
+            : fieldError('budget'),
+          landing: fieldError('landing'),
+        }}
+        onOrganization={changeOrganization}
+        onName={setName}
+        onObjective={setObjective}
+        onBudget={setBudget}
+        onLanding={setLandingUrl}
+        onPlatforms={setPlatforms}
+        onEditAudience={editAudience}
+      />
+    </fieldset>
   );
 
   const failedVariants = failedChecks.some(({ key }) => key === 'variants');
   const variantsCard = (
-    <VariantsCard
-      copies={copies}
-      assets={assets}
-      counter={t(
-        'ads_variants_counter',
-        '{{copies}} copies × {{assets}} assets = {{variants}} variants',
-        { copies: copies.length, assets: assets.length, variants }
-      )}
-      failed={failedVariants}
-      copiesError={copies.length ? undefined : fieldError('variants', true)}
-      assetsError={assets.length ? undefined : fieldError('variants', false)}
-      googleMax={
-        platforms.includes('GOOGLE_ADS') ? GOOGLE_DESCRIPTION_MAX : undefined
-      }
-      copyTextErrors={copyTextErrors}
-      onCopies={(list) => {
-        setCopyTextErrors([]);
-        setCopies(
-          list.map((copy) =>
-            copy.author === 'HUMAN' && !copy.authorName
-              ? { ...copy, authorName: userName }
-              : copy
-          )
-        );
-      }}
-      onAssets={setAssets}
-      onPickAssets={pickAssets}
-    />
+    <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
+      <VariantsCard
+        copies={copies}
+        assets={assets}
+        counter={t(
+          'ads_variants_counter',
+          '{{copies}} copies × {{assets}} assets = {{variants}} variants',
+          { copies: copies.length, assets: assets.length, variants }
+        )}
+        failed={failedVariants}
+        copiesError={copies.length ? undefined : fieldError('variants', true)}
+        assetsError={assets.length ? undefined : fieldError('variants', false)}
+        googleMax={
+          platforms.includes('GOOGLE_ADS') ? GOOGLE_DESCRIPTION_MAX : undefined
+        }
+        copyTextErrors={copyTextErrors}
+        onCopies={(list) => {
+          setCopyTextErrors([]);
+          setCopies(
+            list.map((copy) =>
+              copy.author === 'HUMAN' && !copy.authorName
+                ? { ...copy, authorName: userName }
+                : copy
+            )
+          );
+        }}
+        onAssets={setAssets}
+        onPickAssets={pickAssets}
+      />
+    </fieldset>
   );
 
   const aside = (
