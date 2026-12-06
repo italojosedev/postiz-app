@@ -1971,5 +1971,8 @@
   "sales_opt_out_load_failed": "The opt-out list could not be loaded.",
   "sales_opt_out_title": "Opt-out list",
   "sales_opt_out_note": "People and companies that asked not to be contacted. Nothing is ever sent to them.",
-  "sales_opt_out_fingerprint": "Kept as a fingerprint so it survives deletion. Entries cannot be removed."
+  "sales_opt_out_fingerprint": "Kept as a fingerprint so it survives deletion. Entries cannot be removed.",
+  "sales_key_test_failed": "Could not test the key.",
+  "sales_key_works": "The Google key works.",
+  "sales_testing": "Testing…"
 }

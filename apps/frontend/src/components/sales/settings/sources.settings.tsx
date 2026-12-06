@@ -107,6 +107,7 @@ const GoogleCard: FC<{
   const [apiKey, setApiKey] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
   const invalid = google.status === 'INVALID';
   // a connected key is never shown again; an invalid one is typed again
   const needsKey = !google.connected || invalid;
@@ -130,6 +131,26 @@ const GoogleCard: FC<{
     setApiKey('');
     await onChanged();
     toaster.show(t('sales_key_connected', 'Google key connected.'), 'success');
+  };
+
+  const test = async () => {
+    setTesting(true);
+    setReason('');
+    const result = await actions.testGoogleKey();
+    setTesting(false);
+    if (!result.ok) {
+      setReason(
+        failureReason(result) ||
+          t('sales_key_test_failed', 'Could not test the key.')
+      );
+      return;
+    }
+    await onChanged();
+    if (result.data?.reason) {
+      setReason(result.data.reason);
+      return;
+    }
+    toaster.show(t('sales_key_works', 'The Google key works.'), 'success');
   };
 
   const remove = async () => {
@@ -192,10 +213,13 @@ const GoogleCard: FC<{
             <div className="flex gap-[8px]">
               <button
                 type="button"
-                onClick={() => onChanged()}
-                className="h-[34px] rounded-[8px] bg-btnSimple px-[14px] text-[13px]"
+                disabled={testing}
+                onClick={test}
+                className="h-[34px] rounded-[8px] bg-btnSimple px-[14px] text-[13px] disabled:opacity-60"
               >
-                {t('sales_test_again', 'Test again')}
+                {testing
+                  ? t('sales_testing', 'Testing…')
+                  : t('sales_test_again', 'Test again')}
               </button>
               <button
                 type="button"
@@ -231,12 +255,12 @@ const GoogleCard: FC<{
               {t('sales_connect', 'Connect')}
             </button>
           </div>
-          {!!reason && (
-            <span role="alert" className="text-[13px] text-[#f97066]">
-              {reason}
-            </span>
-          )}
         </div>
+      )}
+      {!!reason && (
+        <span role="alert" className="text-[13px] text-[#f97066]">
+          {reason}
+        </span>
       )}
       <small className="text-[12px] text-textItemBlur">
         {t(

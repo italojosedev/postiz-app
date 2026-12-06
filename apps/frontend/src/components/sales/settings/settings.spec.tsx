@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   error: undefined as any,
 }));
 const saveGoogleKey = vi.hoisted(() => vi.fn());
+const testGoogleKey = vi.hoisted(() => vi.fn());
 const removeGoogleKey = vi.hoisted(() => vi.fn());
 const saveSettings = vi.hoisted(() => vi.fn());
 const addSuppression = vi.hoisted(() => vi.fn());
@@ -72,6 +73,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   }),
   useSalesActions: () => ({
     saveGoogleKey,
+    testGoogleKey,
     removeGoogleKey,
     saveSettings,
     addSuppression,
@@ -183,6 +185,25 @@ describe('sources and settings', () => {
     expect(screen.queryByLabelText('Google API key')).toBeNull();
     expect(screen.getByRole('button', { name: 'Test again' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
+
+  it('Test again calls the test action and shows the reason on failure', async () => {
+    state.sources = sources({
+      google: {
+        connected: true,
+        status: 'CONNECTED',
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    testGoogleKey.mockResolvedValue({
+      ok: true,
+      data: { ...state.sources, reason: 'API key expired' },
+    });
+    render(<SourcesSettings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test again' }));
+    expect(await screen.findByText('API key expired')).toBeTruthy();
+    expect(testGoogleKey).toHaveBeenCalledTimes(1);
+    expect(mutate).toHaveBeenCalled();
   });
 
   it('the meter label says counted by Postiz', () => {

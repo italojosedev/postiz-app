@@ -81,6 +81,12 @@ export class SalesController {
     return this._prospectService.saveGoogleKey(org.id, body.apiKey);
   }
 
+  @Post('/sources/google/test')
+  async testGoogleKey(@GetOrgFromRequest() org: Organization) {
+    this.adminOnly(org);
+    return this._prospectService.testGoogleKey(org.id);
+  }
+
   @Delete('/sources/google')
   async removeGoogleKey(@GetOrgFromRequest() org: Organization) {
     this.adminOnly(org);

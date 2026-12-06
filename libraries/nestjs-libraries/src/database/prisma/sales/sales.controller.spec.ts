@@ -87,6 +87,7 @@ describe('SalesController', () => {
   const routes: [keyof SalesController, RequestMethod, string][] = [
     ['sources', RequestMethod.GET, '/sources'],
     ['saveGoogleKey', RequestMethod.PUT, '/sources/google'],
+    ['testGoogleKey', RequestMethod.POST, '/sources/google/test'],
     ['removeGoogleKey', RequestMethod.DELETE, '/sources/google'],
     ['settings', RequestMethod.GET, '/settings'],
     ['saveSettings', RequestMethod.PUT, '/settings'],
@@ -225,6 +226,7 @@ describe('SalesController', () => {
       (c: SalesController, org: Organization) => unknown
     ][] = [
       ['saveGoogleKey', (c, org) => c.saveGoogleKey(org, { apiKey: 'k' })],
+      ['testGoogleKey', (c, org) => c.testGoogleKey(org)],
       ['removeGoogleKey', (c, org) => c.removeGoogleKey(org)],
       ['saveSettings', (c, org) => c.saveSettings(org, {} as never)],
       ['deleteCompany', (c, org) => c.deleteCompany(org, user, 'c')],

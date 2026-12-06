@@ -98,6 +98,44 @@ describe('ProspectService', () => {
     expect(account?.credentials).not.toContain('AIza-secret-key');
   });
 
+  it('testGoogleKey checks the stored key and keeps it connected', async () => {
+    await connect();
+    const check = vi
+      .spyOn(provider, 'checkConnection')
+      .mockResolvedValue({ ok: true });
+
+    const view = await service.testGoogleKey(ctx.a.id);
+
+    expect(check).toHaveBeenCalledWith('AIza-secret-key');
+    expect(view.google.status).toBe('CONNECTED');
+    expect(view.reason).toBeNull();
+    expect(JSON.stringify(view)).not.toContain('AIza-secret-key');
+  });
+
+  it('testGoogleKey marks the key invalid with Google reason', async () => {
+    await connect();
+    vi.spyOn(provider, 'checkConnection').mockResolvedValue({
+      ok: false,
+      reason: 'API key expired',
+    });
+
+    const view = await service.testGoogleKey(ctx.a.id);
+
+    expect(view.google.status).toBe('INVALID');
+    expect(view.reason).toBe('API key expired');
+    expect((await ctx.prospect.getAccount(ctx.a.id, 'google'))?.status).toBe(
+      'INVALID'
+    );
+  });
+
+  it('testGoogleKey without a stored key is a 404', async () => {
+    await service.removeGoogleKey(ctx.a.id);
+
+    await expect(service.testGoogleKey(ctx.a.id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
   it('sources never exposes the key', async () => {
     await connect();
 

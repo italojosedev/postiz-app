@@ -546,6 +546,11 @@ export const useSalesActions = () => {
         'PUT',
         { apiKey }
       ),
+    testGoogleKey: () =>
+      call<SalesSourcesView & { reason: string | null }>(
+        '/sales/sources/google/test',
+        'POST'
+      ),
     removeGoogleKey: () => call<unknown>('/sales/sources/google', 'DELETE'),
     saveSettings: (body: SalesSettingsView) =>
       call<SalesSettingsView>('/sales/settings', 'PUT', body),

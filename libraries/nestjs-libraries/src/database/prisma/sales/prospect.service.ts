@@ -345,6 +345,33 @@ export class ProspectService {
     return { ok: true as const };
   }
 
+  // Checks the stored key against Google again; the key itself never leaves
+  async testGoogleKey(orgId: string) {
+    const { identifier, instance } = this._searchSource();
+    const account = await this._prospectRepository.getAccount(
+      orgId,
+      identifier
+    );
+    if (!account) {
+      throw new HttpException('No Google key is connected', 404);
+    }
+
+    const check = await instance.checkConnection(
+      AuthService.fixedDecryption(account.credentials)
+    );
+    await this._prospectRepository.saveAccount(
+      orgId,
+      identifier,
+      account.credentials,
+      check.ok ? 'CONNECTED' : 'INVALID'
+    );
+
+    return {
+      ...(await this.sources(orgId)),
+      reason: 'reason' in check ? check.reason : null,
+    };
+  }
+
   removeGoogleKey(orgId: string) {
     return this._prospectRepository.deleteAccount(
       orgId,
