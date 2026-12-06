@@ -48,6 +48,9 @@ describe('AdsService transitions and limits', () => {
     await ctx.prisma.adCampaign.deleteMany({
       where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
     });
+    await ctx.prisma.adAccount.deleteMany({
+      where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
+    });
     await ctx.prisma.organization.updateMany({
       where: { id: { in: [ctx.a.id, ctx.b.id] } },
       data: {
@@ -392,6 +395,43 @@ describe('AdsService transitions and limits', () => {
       select: { adsCurrency: true, adsMonthlyLimitCents: true },
     });
     expect(org).toEqual({ adsCurrency: 'USD', adsMonthlyLimitCents: null });
+  });
+
+  it('saveLimits refuses a currency change while an ad account is connected or expired', async () => {
+    const save = (currency: AdCurrency) =>
+      service.saveLimits(ctx.a.admin, {
+        rows: [
+          {
+            organizationId: ctx.a.id,
+            limitCents: 1000,
+            warnPercent: 70,
+            currency,
+          },
+        ],
+      });
+    const meta = await ctx.seedAccount(ctx.a.id, AdPlatform.META, {
+      status: 'EXPIRED',
+    });
+
+    await expect(save(AdCurrency.BRL)).rejects.toMatchObject({
+      status: 400,
+      message: 'Disconnect the ad accounts first, they use USD.',
+    });
+    expect(
+      await ctx.prisma.organization.findUniqueOrThrow({
+        where: { id: ctx.a.id },
+        select: { adsCurrency: true },
+      })
+    ).toEqual({ adsCurrency: 'USD' });
+
+    // the same currency still saves, and a disconnected account does not count
+    expect((await save(AdCurrency.USD))[0].limitCents).toBe(1000);
+    await ctx.prisma.adAccount.update({
+      where: { id: meta },
+      data: { deletedAt: new Date() },
+      select: { id: true },
+    });
+    expect((await save(AdCurrency.BRL))[0].currency).toBe(AdCurrency.BRL);
   });
 
   it('saveLimits with the same currency works while a campaign is APPROVED', async () => {

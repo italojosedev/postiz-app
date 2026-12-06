@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError } from 'openai';
 import {
   AdAuthor,
@@ -277,6 +277,9 @@ describe('Ads line provenance', () => {
   });
 
   beforeEach(() => {
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     brand.buildForAgent.mockResolvedValue('# Brand\n\nWe make shoes.');
     openai.draftAdLine.mockResolvedValue({
       text: ` ${AI_COPY} `,

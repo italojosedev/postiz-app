@@ -171,7 +171,8 @@ export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
   | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null }
-  | { ok: false; reason: 'NO_ACCOUNT' };
+  | { ok: false; reason: 'NO_ACCOUNT' }
+  | { ok: false; reason: 'SYNC_UNAVAILABLE' };
 
 // What a running edit changed, as short keys the screen translates:
 //   copy_off:<id> copy_on:<id> asset_off:<id> asset_on:<id>
@@ -432,7 +433,8 @@ export class AdsService {
   }
 
   // Resumed is APPROVED: a campaign that was started is ACTIVE again only
-  // once its sync reports a platform runs it (C1-11)
+  // once its sync reports a platform runs it (C1-11). When the sync cannot be
+  // asked for, its platforms are FAILED again, so Start shows
   async resume(userId: string, id: string) {
     const decision = await this._decide(
       userId,
@@ -440,8 +442,10 @@ export class AdsService {
       [AdCampaignStatus.PAUSED],
       'resume'
     );
-    if (decision.ok) {
-      await this._adsSyncService.request(id);
+    if (decision.ok && !(await this._adsSyncService.request(id))) {
+      await this._adsRepository.failPending(id);
+
+      return { ok: true as const, campaign: await this.get(userId, id) };
     }
 
     return decision;
@@ -476,9 +480,7 @@ export class AdsService {
       return { ok: false, reason: 'OVER_LIMIT', maxDailyCents };
     }
 
-    const accounts = await this._adsRepository.connectedAccounts(
-      campaign.organizationId
-    );
+    const accounts = await this._connectedAccounts(view);
     const targets = accounts.filter(({ platform }) =>
       view.platforms.includes(platform)
     );
@@ -486,10 +488,8 @@ export class AdsService {
       return { ok: false, reason: 'NO_ACCOUNT' };
     }
 
-    const shares = budgetShares(
-      view.dailyBudgetCents,
-      targets.map(({ platform }) => platform)
-    );
+    const platforms = targets.map(({ platform }) => platform);
+    const shares = budgetShares(view.dailyBudgetCents, platforms);
     await this._adsRepository.deploy(
       id,
       targets.map(({ id: adAccountId, platform }) => ({
@@ -498,7 +498,12 @@ export class AdsService {
         dailyBudgetCents: shares[platform]!,
       }))
     );
-    await this._adsSyncService.request(id);
+    // nothing would ever pick them up: they fail, and Start shows again
+    if (!(await this._adsSyncService.request(id))) {
+      await this._adsRepository.failPending(id, platforms);
+
+      return { ok: false, reason: 'SYNC_UNAVAILABLE' };
+    }
 
     return { ok: true, campaign: await this._view(orgIds, id) };
   }
@@ -513,14 +518,16 @@ export class AdsService {
     );
   }
 
-  // The status is written at once; the sync turns the platforms off
+  // The status is written at once; the sync turns the platforms off, and
+  // they wait for it meanwhile
   async pause(userId: string, id: string) {
     const view = await this._move(
       userId,
       id,
       AD_SPENDING_STATUSES,
       { status: AdCampaignStatus.PAUSED },
-      'paused'
+      'paused',
+      true
     );
     await this._adsSyncService.request(id);
 
@@ -534,7 +541,8 @@ export class AdsService {
       id,
       RUNNING,
       { status: AdCampaignStatus.ENDED, endedAt: new Date() },
-      'ended'
+      'ended',
+      true
     );
     await this._adsSyncService.request(id);
 
@@ -881,12 +889,19 @@ export class AdsService {
     });
 
     for (const { org, row } of rows) {
-      if (
-        row.currency !== org.adsCurrency &&
-        (await this._adsRepository.hasLiveCampaign(org.id))
-      ) {
+      if (row.currency === org.adsCurrency) {
+        continue;
+      }
+      if (await this._adsRepository.hasLiveCampaign(org.id)) {
         throw new BadRequestException(
           'The currency can change only while no campaign is approved or running.'
+        );
+      }
+      // F-1: a budget is sent in the organization's currency, so it must be
+      // the one of its ad accounts
+      if (await this._adsRepository.hasAdAccount(org.id)) {
+        throw new BadRequestException(
+          `Disconnect the ad accounts first, they use ${org.adsCurrency}.`
         );
       }
     }
@@ -959,9 +974,7 @@ export class AdsService {
     // A platform without a connected account only warns: Start runs the
     // campaign on the others
     const connected = new Set(
-      (await this._adsRepository.connectedAccounts(view.organization.id)).map(
-        ({ platform }) => platform
-      )
+      (await this._connectedAccounts(view)).map(({ platform }) => platform)
     );
     for (const platform of view.platforms) {
       checks.push({
@@ -1006,13 +1019,23 @@ export class AdsService {
     }
   }
 
-  // A status change that writes nothing else
+  // The accounts a campaign can run on: connected, and spending in the
+  // currency of its budget (F-1)
+  private async _connectedAccounts(view: AdCampaignView) {
+    return (
+      await this._adsRepository.connectedAccounts(view.organization.id)
+    ).filter(({ currency }) => currency === view.currency);
+  }
+
+  // A status change that writes nothing else; one that turns the campaign
+  // off also leaves its deployments waiting for the sync
   private async _move(
     userId: string,
     id: string,
     from: AdCampaignStatus[],
     data: Prisma.AdCampaignUncheckedUpdateManyInput,
-    what: string
+    what: string,
+    turnOff = false
   ) {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
@@ -1022,7 +1045,10 @@ export class AdsService {
       );
     }
 
-    if (!(await this._adsRepository.transition(id, from, data))) {
+    const done = turnOff
+      ? await this._adsRepository.turnOff(id, from, data)
+      : await this._adsRepository.transition(id, from, data);
+    if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
     }
 
@@ -1453,9 +1479,10 @@ export class AdsService {
             syncError: deployment.syncError,
             syncedAt: deployment.syncedAt,
           })),
-        connectedPlatforms: row.organization.adAccounts.map(
-          ({ platform }) => platform
-        ),
+        // F-1: an account in another currency is not one a campaign runs on
+        connectedPlatforms: row.organization.adAccounts
+          .filter(({ currency }) => currency === row.organization.adsCurrency)
+          .map(({ platform }) => platform),
       };
     });
   }

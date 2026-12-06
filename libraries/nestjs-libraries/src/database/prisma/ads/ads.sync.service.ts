@@ -89,14 +89,14 @@ export class AdsSyncService {
   // A running workflow is told to sync again once it is done, so two passes
   // never overlap; otherwise a new one starts. A campaign that was never
   // started has nothing to sync. Never throws: the status change that asked
-  // is already written
+  // is already written. false only when the sync could not be asked for
   async request(campaignId: string) {
     try {
       const campaign = await this._adsRepository.deploymentPlatforms(
         campaignId
       );
       if (!campaign?.deployments.length) {
-        return;
+        return true;
       }
 
       const client = this._temporalService.client.getRawClient();
@@ -115,8 +115,12 @@ export class AdsSyncService {
           { key: organizationId, value: campaign.organizationId },
         ]),
       });
+
+      return true;
     } catch (err) {
       this._logger.error(`Ad sync ${campaignId} could not start: ${err}`);
+
+      return false;
     }
   }
 
@@ -140,6 +144,17 @@ export class AdsSyncService {
     );
     if (!campaign || !deployment || !reachable(deployment)) {
       return 'skipped';
+    }
+    // F-1: the budget is in the organization's currency; an account that
+    // spends in another one would read it at the wrong scale. Returned, not
+    // thrown, so Temporal does not try it again
+    if (deployment.adAccount.currency !== campaign.organization.adsCurrency) {
+      this._logger.warn(
+        `Ad sync ${campaignId} on ${deployment.platform}: the account uses ${deployment.adAccount.currency}, the organization ${campaign.organization.adsCurrency}. Nothing was sent.`
+      );
+      await this._failed(campaignId, deployment, 'ERROR');
+
+      return 'failed';
     }
 
     try {
@@ -183,32 +198,55 @@ export class AdsSyncService {
     }
   }
 
-  // Before an account goes, every campaign on it is turned off there, now.
-  // Nothing is paused while a sync of one of them runs, so the two never
-  // overlap. A platform that refuses keeps the account; a campaign that ran
-  // only there is PAUSED, and its other platforms follow
-  async pauseAccount(accountId: string) {
-    const rows = await this._adsRepository.accountDeployments(accountId);
+  // Ruling P-1: the campaigns go off first, then the account goes. Nothing is
+  // paused while a sync of one of them runs, so the two never overlap. The
+  // account is retired before the pause, so a pass that starts meanwhile
+  // skips it (P-6); a platform that refuses gives the account back
+  async disconnect(userId: string, id: string) {
+    await this._adsAccountsService.owned(userId, id);
+    const rows = await this._adsRepository.accountDeployments(id);
     for (const { adCampaign } of rows) {
       await this._assertIdle(adCampaign.id, adCampaign.name);
     }
 
+    await this._adsAccountsService.retire(id);
+    try {
+      await this._pauseAccount(id, rows);
+    } catch (err) {
+      await this._adsAccountsService.restore(id);
+      throw err;
+    }
+
+    return this._adsAccountsService.disconnect(userId, id);
+  }
+
+  // Every campaign on a retired account is turned off there, now. A campaign
+  // that ran only there is PAUSED, and its other platforms follow
+  private async _pauseAccount(
+    accountId: string,
+    rows: Awaited<ReturnType<AdsRepository['accountDeployments']>>
+  ) {
+    const account = rows.length
+      ? await this._adsAccountsService.forDisconnect(accountId)
+      : undefined;
     for (const { platform, adCampaign } of rows) {
       const campaign = await this._adsRepository.syncCampaign(adCampaign.id);
       const deployment = campaign?.deployments.find(
         (row) => row.platform === platform
       );
-      // nothing was created there, so there is nothing to turn off
+      // nothing was created there, so there is nothing to turn off; a
+      // deployment moved to another account meanwhile is not this one's
       if (
         !campaign ||
         !deployment ||
+        deployment.adAccountId !== accountId ||
         !Object.keys(deployment.externalIds as object).length
       ) {
         continue;
       }
 
       try {
-        await this._push(campaign, deployment, 'PAUSED');
+        await this._push(campaign, deployment, 'PAUSED', account);
       } catch (err) {
         this._logger.warn(
           `Ad account ${accountId} could not pause campaign ${campaign.id}: ${err}`
@@ -241,25 +279,13 @@ export class AdsSyncService {
         continue;
       }
       if (
-        await this._adsRepository.transition(
-          adCampaign.id,
-          AD_SPENDING_STATUSES,
-          { status: AdCampaignStatus.PAUSED }
-        )
+        await this._adsRepository.turnOff(adCampaign.id, AD_SPENDING_STATUSES, {
+          status: AdCampaignStatus.PAUSED,
+        })
       ) {
         await this.request(adCampaign.id);
       }
     }
-
-    return true;
-  }
-
-  // Ruling P-1: the campaigns go off first, then the account goes
-  async disconnect(userId: string, id: string) {
-    await this._adsAccountsService.owned(userId, id);
-    await this.pauseAccount(id);
-
-    return this._adsAccountsService.disconnect(userId, id);
   }
 
   // A sync in flight could turn on what the inline pause turns off. A
@@ -298,15 +324,16 @@ export class AdsSyncService {
   }
 
   // One sync of one platform: what the platform creates is saved as it goes,
-  // the deployment is SYNCED when it is done. Errors are the caller's
+  // the deployment is SYNCED when it is done. Errors are the caller's. The
+  // account is read here unless the caller already has it
   private async _push(
     campaign: AdSyncCampaign,
     deployment: AdSyncDeployment,
-    wanted: AdWantedStatus
+    wanted: AdWantedStatus,
+    known?: AdsSyncInput['account']
   ) {
-    const account = await this._adsAccountsService.forSync(
-      deployment.adAccountId
-    );
+    const account =
+      known ?? (await this._adsAccountsService.forSync(deployment.adAccountId));
     const audience = campaign.audience as unknown as AdAudience;
     const dailyBudgetCents = budgetShares(
       campaign.dailyBudgetCents,

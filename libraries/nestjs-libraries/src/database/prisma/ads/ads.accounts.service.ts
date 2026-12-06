@@ -57,7 +57,8 @@ export type AdAccountView = {
   currency: string;
   country: string;
   pageName: string | null;
-  connectedBy: { id: string; name: string | null };
+  // null once the person who connected it is gone
+  connectedBy: { id: string; name: string | null } | null;
   connectedAt: Date;
   status: string;
   expiredAt: Date | null;
@@ -355,17 +356,25 @@ export class AdsAccountsService {
     return toView(account);
   }
 
-  // AdsSyncService.disconnect turns the campaigns on it off first
+  // AdsSyncService.disconnect retires it and turns the campaigns on it off
+  // first
   async disconnect(userId: string, id: string) {
     const orgs = await this._orgs(userId);
     const ids = orgs.map((o) => o.id);
-    if (!(await this._adsAccountsRepository.get(id, ids))) {
+    if (!(await this._adsAccountsRepository.disconnect(id, ids))) {
       throw new NotFoundException();
     }
 
-    await this._adsAccountsRepository.disconnect(id);
-
     return (await this._adsAccountsRepository.list(ids)).map(toView);
+  }
+
+  // Gone for the syncs that start from now on, tokens kept
+  retire(accountId: string) {
+    return this._adsAccountsRepository.retire(accountId);
+  }
+
+  restore(accountId: string) {
+    return this._adsAccountsRepository.restore(accountId);
   }
 
   markExpired(accountId: string) {
@@ -375,6 +384,16 @@ export class AdsAccountsService {
   // Decrypted, only for the code that talks to the platform
   async forSync(accountId: string) {
     const account = await this._adsAccountsRepository.forSync(accountId);
+    if (!account) {
+      throw new NotFoundException();
+    }
+
+    return account;
+  }
+
+  // Decrypted, only for the pause of a disconnect, once the account is retired
+  async forDisconnect(accountId: string) {
+    const account = await this._adsAccountsRepository.forDisconnect(accountId);
     if (!account) {
       throw new NotFoundException();
     }

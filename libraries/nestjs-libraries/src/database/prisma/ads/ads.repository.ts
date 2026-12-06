@@ -171,7 +171,7 @@ const rowInclude = {
       adsCurrency: true,
       adAccounts: {
         where: { status: AdAccountStatus.CONNECTED, deletedAt: null as null },
-        select: { platform: true },
+        select: { platform: true, currency: true },
         orderBy: { platform: 'asc' as const },
       },
     },
@@ -237,7 +237,7 @@ const syncInclude = {
       texts: true,
       interests: true,
       syncStatus: true,
-      adAccount: { select: { status: true, deletedAt: true } },
+      adAccount: { select: { status: true, deletedAt: true, currency: true } },
     },
   },
 } satisfies Prisma.AdCampaignInclude;
@@ -1005,6 +1005,16 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // An account still there, connected or expired, spends in the currency it
+  // was connected with
+  async hasAdAccount(orgId: string) {
+    const count = await this._account.model.adAccount.count({
+      where: { organizationId: orgId, deletedAt: null },
+    });
+
+    return count > 0;
+  }
+
   // The names behind authorId and editedByIds
   userNames(ids: string[]) {
     return this._user.model.user.findMany({
@@ -1265,7 +1275,8 @@ export class AdsRepository {
     });
   }
 
-  // The ad accounts a campaign of this organization can run on
+  // The ad accounts a campaign of this organization can run on, with the
+  // currency each one spends in
   connectedAccounts(orgId: string) {
     return this._account.model.adAccount.findMany({
       where: {
@@ -1273,7 +1284,7 @@ export class AdsRepository {
         status: AdAccountStatus.CONNECTED,
         deletedAt: null,
       },
-      select: { id: true, platform: true },
+      select: { id: true, platform: true, currency: true },
     });
   }
 
@@ -1362,6 +1373,45 @@ export class AdsRepository {
       });
 
       return true;
+    });
+  }
+
+  // Pause and End, guarded like transition: the deployments wait for the sync
+  // that turns them off, so none reads as running meanwhile. false means
+  // somebody changed it first
+  turnOff(
+    id: string,
+    from: AdCampaignStatus[],
+    data: Prisma.AdCampaignUncheckedUpdateManyInput
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: { id, status: { in: from }, deletedAt: null },
+        data,
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.adDeployment.updateMany({
+        where: { adCampaignId: id },
+        data: { syncStatus: AdSyncStatus.PENDING, syncError: null },
+      });
+
+      return true;
+    });
+  }
+
+  // The deployments left waiting for a sync that could not be asked for:
+  // FAILED, so Start shows again. Only these platforms when given
+  failPending(id: string, platforms?: AdPlatform[]) {
+    return this._deployment.model.adDeployment.updateMany({
+      where: {
+        adCampaignId: id,
+        syncStatus: AdSyncStatus.PENDING,
+        ...(platforms ? { platform: { in: platforms } } : {}),
+      },
+      data: { syncStatus: AdSyncStatus.FAILED, syncError: 'ERROR' },
     });
   }
 

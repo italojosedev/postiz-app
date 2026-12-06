@@ -9,6 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError } from 'openai';
 import {
   AdAuthor,
@@ -168,6 +169,9 @@ describe('AdsDraftService', () => {
   });
 
   beforeEach(() => {
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     answer();
     brand.buildForAgent.mockResolvedValue('# Brand\n\nWe make shoes.');
   });

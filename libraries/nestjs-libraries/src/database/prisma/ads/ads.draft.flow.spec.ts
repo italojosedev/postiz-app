@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { WorkflowNotFoundError } from '@temporalio/common';
 import { TemporalService } from 'nestjs-temporal-core';
 import {
@@ -87,6 +87,9 @@ describe('AdsDraftService runs', () => {
   });
 
   beforeEach(() => {
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     temporal.client.getRawClient.mockReturnValue(rawClient);
     temporal.client.getWorkflowHandle.mockResolvedValue(handle);
     rawClient.workflow.start.mockResolvedValue({});

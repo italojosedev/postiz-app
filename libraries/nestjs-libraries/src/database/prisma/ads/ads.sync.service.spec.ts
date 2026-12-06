@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { TemporalService } from 'nestjs-temporal-core';
 import { WorkflowNotFoundError } from '@temporalio/common';
 import {
@@ -115,9 +115,14 @@ describe('AdsSyncService', () => {
     return id;
   };
 
-  const connect = (platform: AdPlatform, status?: 'CONNECTED' | 'EXPIRED') =>
+  const connect = (
+    platform: AdPlatform,
+    status?: 'CONNECTED' | 'EXPIRED',
+    currency?: AdCurrency
+  ) =>
     ctx.seedAccount(ctx.a.id, platform, {
       status,
+      currency,
       pageId: platform === AdPlatform.META ? 'page-1' : null,
     });
 
@@ -168,6 +173,9 @@ describe('AdsSyncService', () => {
       data: { adsMonthlyLimitCents: null, adsCurrency: AdCurrency.USD },
     });
     vi.spyOn(ads, 'checkLanding').mockResolvedValue({ ok: true, status: 200 });
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     temporal.client.getRawClient.mockReturnValue(rawClient);
     temporal.client.getWorkflowHandle.mockResolvedValue(handle);
     // no sync ran for the campaign yet
@@ -991,5 +999,182 @@ describe('AdsSyncService', () => {
         account.status,
       ])
     ).toEqual([[AdPlatform.GOOGLE_ADS, AdAccountStatus.EXPIRED]]);
+  });
+
+  it('an account in another currency is not a connected one', async () => {
+    await connect(AdPlatform.META, undefined, AdCurrency.BRL);
+    const id = await approved([AdPlatform.META]);
+
+    expect(await ads.start(ctx.a.admin, id)).toEqual({
+      ok: false,
+      reason: 'NO_ACCOUNT',
+    });
+    expect(await deployments(id)).toEqual([]);
+    const checks = await ads.campaignChecks(ctx.a.admin, id);
+    expect(
+      checks.find(({ key }) => key === 'platform_connected')
+    ).toMatchObject({ ok: false, params: { platform: AdPlatform.META } });
+    expect((await ads.get(ctx.a.admin, id)).connectedPlatforms).toEqual([]);
+  });
+
+  it('a platform whose account uses another currency fails without a call', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await approved([AdPlatform.META]);
+    await ads.start(ctx.a.admin, id);
+    // the account and the organization no longer agree on the money
+    await ctx.prisma.adAccount.update({
+      where: { id: meta },
+      data: { currency: AdCurrency.BRL },
+      select: { id: true },
+    });
+
+    // returned, not thrown: Temporal does not try it again
+    expect(await sync.syncPlatform(id, AdPlatform.META)).toBe('failed');
+
+    expect(providers[AdPlatform.META].sync).not.toHaveBeenCalled();
+    expect(await deployment(id, AdPlatform.META)).toMatchObject({
+      syncStatus: AdSyncStatus.FAILED,
+      syncError: 'ERROR',
+    });
+  });
+
+  it('pause and end wait for the sync to turn the platforms off', async () => {
+    await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    expect((await deployment(id, AdPlatform.META)).syncStatus).toBe(
+      AdSyncStatus.SYNCED
+    );
+
+    await ads.pause(ctx.a.admin, id);
+    expect(await deployment(id, AdPlatform.META)).toMatchObject({
+      syncStatus: AdSyncStatus.PENDING,
+      syncError: null,
+    });
+    await sync.syncPlatform(id, AdPlatform.META);
+    expect((await deployment(id, AdPlatform.META)).syncStatus).toBe(
+      AdSyncStatus.SYNCED
+    );
+
+    await ads.end(ctx.a.admin, id);
+    expect((await deployment(id, AdPlatform.META)).syncStatus).toBe(
+      AdSyncStatus.PENDING
+    );
+    // an ended campaign is never promoted, whatever its platforms say
+    await sync.syncPlatform(id, AdPlatform.META);
+    await sync.finish(id);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.ENDED);
+  });
+
+  it('start answers SYNC_UNAVAILABLE and leaves the platforms FAILED when the sync cannot be asked for', async () => {
+    await connect(AdPlatform.META);
+    const id = await approved([AdPlatform.META]);
+    rawClient.workflow.signalWithStart.mockRejectedValue(new Error('down'));
+
+    expect(await ads.start(ctx.a.admin, id)).toEqual({
+      ok: false,
+      reason: 'SYNC_UNAVAILABLE',
+    });
+    expect(await deployment(id, AdPlatform.META)).toMatchObject({
+      syncStatus: AdSyncStatus.FAILED,
+      syncError: 'ERROR',
+    });
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+
+    // once Temporal answers, Start works again
+    rawClient.workflow.signalWithStart.mockResolvedValue({});
+    expect((await ads.start(ctx.a.admin, id)).ok).toBe(true);
+    expect((await deployment(id, AdPlatform.META)).syncStatus).toBe(
+      AdSyncStatus.PENDING
+    );
+  });
+
+  it('request says whether the sync was asked for', async () => {
+    await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+
+    expect(await sync.request(id)).toBe(true);
+    rawClient.workflow.signalWithStart.mockRejectedValue(new Error('down'));
+    expect(await sync.request(id)).toBe(false);
+  });
+
+  it('a resume that cannot ask for the sync leaves the platforms FAILED, so Start shows again', async () => {
+    await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    await ads.pause(ctx.a.admin, id);
+    await sync.syncPlatform(id, AdPlatform.META);
+    rawClient.workflow.signalWithStart.mockRejectedValue(new Error('down'));
+
+    const result = await ads.resume(ctx.a.admin, id);
+
+    expect(result.ok).toBe(true);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+    expect(await deployment(id, AdPlatform.META)).toMatchObject({
+      syncStatus: AdSyncStatus.FAILED,
+      syncError: 'ERROR',
+    });
+  });
+
+  it('a pass that starts during a disconnect skips the account', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    let during: { result: string; deletedAt: Date | null; token: string } =
+      undefined as never;
+    providers[AdPlatform.META].sync.mockImplementation(
+      async (input: AdsSyncInput) => {
+        if (input.campaign.wanted === 'PAUSED' && !during) {
+          const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+            where: { id: meta },
+          });
+          during = {
+            result: await sync.syncPlatform(id, AdPlatform.META),
+            deletedAt: account.deletedAt,
+            token: account.accessToken,
+          };
+        }
+        return syncedState(input);
+      }
+    );
+
+    await sync.disconnect(ctx.a.admin, meta);
+
+    // the account was gone for the sync, its tokens still there for the pause
+    expect(during.result).toBe('skipped');
+    expect(during.deletedAt).not.toBeNull();
+    expect(during.token).not.toBe('');
+    expect(lastInput(AdPlatform.META).campaign.wanted).toBe('PAUSED');
+    expect(lastInput(AdPlatform.META).account.accessToken).toMatch(/^enc-/);
+    const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id: meta },
+    });
+    expect(account.deletedAt).not.toBeNull();
+    expect(account.accessToken).toBe('');
+  });
+
+  it('a pause that fails during a disconnect gives the account back', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    let deletedDuring: Date | null = null;
+    providers[AdPlatform.META].sync.mockImplementation(async () => {
+      deletedDuring = (
+        await ctx.prisma.adAccount.findUniqueOrThrow({ where: { id: meta } })
+      ).deletedAt;
+      throw new AdsSyncError('ERROR', 'Meta did not answer');
+    });
+
+    await expect(sync.disconnect(ctx.a.admin, meta)).rejects.toThrow(
+      ConflictException
+    );
+
+    expect(deletedDuring).not.toBeNull();
+    const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id: meta },
+    });
+    expect(account.deletedAt).toBeNull();
+    expect(account.accessToken).not.toBe('');
+    // the next pass reaches the platform again
+    providers[AdPlatform.META].sync.mockImplementation(
+      async (input: AdsSyncInput) => syncedState(input)
+    );
+    expect(await sync.syncPlatform(id, AdPlatform.META)).toBe('synced');
   });
 });

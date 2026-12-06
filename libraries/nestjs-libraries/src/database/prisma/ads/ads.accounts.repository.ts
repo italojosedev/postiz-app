@@ -28,6 +28,15 @@ const viewSelect = {
   deployments: { select: { adCampaign: { select: { status: true } } } },
 } satisfies Prisma.AdAccountSelect;
 
+// What the code that talks to the platform needs, decrypted on the way out
+const syncSelect = {
+  externalId: true,
+  accessToken: true,
+  refreshToken: true,
+  country: true,
+  pageId: true,
+} satisfies Prisma.AdAccountSelect;
+
 export type AdAccountRow = Prisma.AdAccountGetPayload<{
   select: typeof viewSelect;
 }>;
@@ -94,13 +103,20 @@ export class AdsAccountsRepository {
   async forSync(id: string) {
     const account = await this._account.model.adAccount.findFirst({
       where: { id, deletedAt: null },
-      select: {
-        externalId: true,
-        accessToken: true,
-        refreshToken: true,
-        country: true,
-        pageId: true,
-      },
+      select: syncSelect,
+    });
+
+    return account
+      ? this._encryptionService.decryptFields(account, adAccountEncryptedFields)
+      : null;
+  }
+
+  // Only for the pause of a disconnect: the account is already gone for the
+  // sync, its tokens are not wiped yet
+  async forDisconnect(id: string) {
+    const account = await this._account.model.adAccount.findFirst({
+      where: { id, deletedAt: { not: null } },
+      select: syncSelect,
     });
 
     return account
@@ -144,11 +160,31 @@ export class AdsAccountsRepository {
     });
   }
 
-  // The tokens are wiped: a disconnected account keeps nothing that can act
-  disconnect(id: string) {
+  // Gone for every sync that starts from now on; the tokens stay so the
+  // disconnect can still turn its campaigns off
+  retire(id: string) {
     return this._account.model.adAccount.updateMany({
       where: { id, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+  }
+
+  // A disconnect that could not turn its campaigns off keeps the account
+  restore(id: string) {
+    return this._account.model.adAccount.updateMany({
+      where: { id, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+  }
+
+  // The tokens are wiped: a disconnected account keeps nothing that can act.
+  // An account already retired stays removed
+  async disconnect(id: string, orgIds: string[]) {
+    const { count } = await this._account.model.adAccount.updateMany({
+      where: { id, organizationId: { in: orgIds } },
       data: { deletedAt: new Date(), accessToken: '', refreshToken: '' },
     });
+
+    return count > 0;
   }
 }
