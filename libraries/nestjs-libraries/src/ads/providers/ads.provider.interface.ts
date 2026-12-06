@@ -15,7 +15,7 @@ export interface AdDeployedText {
   text: string;
   max: number;
   sent: boolean;
-  reason: 'TOO_LONG' | null;
+  reason: 'TOO_LONG' | 'NOT_ALLOWED' | null;
 }
 
 export interface AdDeployedInterest {

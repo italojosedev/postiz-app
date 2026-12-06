@@ -620,6 +620,137 @@ describe('GoogleAdsProvider', () => {
       expect(mutates()).toHaveLength(0);
     });
 
+    it('leaves out a headline with "!" as NOT_ALLOWED; too long wins', async () => {
+      stubAds();
+      openai.shortAdTexts.mockResolvedValue({
+        ...modelTexts,
+        headlines: [...modelTexts.headlines, 'Big summer sale!'],
+      });
+
+      const result = await provider.sync(syncInput());
+
+      const headlines = result.texts.filter((text) => text.kind === 'HEADLINE');
+      expect(headlines.slice(3)).toEqual([
+        // ends in "!" and is 34 characters: too long is the reason shown
+        {
+          kind: 'HEADLINE',
+          text: LONG_HEADLINE,
+          max: 30,
+          sent: false,
+          reason: 'TOO_LONG',
+        },
+        {
+          kind: 'HEADLINE',
+          text: 'Big summer sale!',
+          max: 30,
+          sent: false,
+          reason: 'NOT_ALLOWED',
+        },
+      ]);
+      const [ad] = ofKind(mutates()[0], 'adGroupAdOperation');
+      expect(
+        ad.create.ad.responsiveSearchAd.headlines.map(
+          (headline: { text: string }) => headline.text
+        )
+      ).toEqual(modelTexts.headlines.slice(0, 3));
+    });
+
+    it('leaves out keywords of more than 10 words or with a banned character', async () => {
+      stubAds();
+      const elevenWords =
+        'one two three four five six seven eight nine ten eleven';
+      const tenWords = 'one two three four five six seven eight nine ten';
+      openai.shortAdTexts.mockResolvedValue({
+        ...modelTexts,
+        keywords: ['summer kit', elevenWords, 'kit @ beach', tenWords],
+      });
+
+      const result = await provider.sync(syncInput());
+
+      expect(
+        result.texts
+          .filter((text) => text.kind === 'KEYWORD')
+          .map(({ text, sent, reason }) => [text, sent, reason])
+      ).toEqual([
+        ['summer kit', true, null],
+        [elevenWords, false, 'NOT_ALLOWED'],
+        ['kit @ beach', false, 'NOT_ALLOWED'],
+        [tenWords, true, null],
+      ]);
+      expect(
+        ofKind(mutates()[0], 'adGroupCriterionOperation')
+          .filter((criterion) => criterion.create.keyword)
+          .map((criterion) => criterion.create.keyword.text)
+      ).toEqual(['summer kit', tenWords]);
+    });
+
+    it.each(['!', '@', '%', ',', '*', '(', ')', ';', '<', '>', '?', '|'])(
+      'a keyword with "%s" is NOT_ALLOWED',
+      async (character) => {
+        stubAds();
+        openai.shortAdTexts.mockResolvedValue({
+          ...modelTexts,
+          keywords: ['summer kit', `beach${character}kit`],
+        });
+
+        const result = await provider.sync(syncInput());
+
+        expect(result.texts[result.texts.length - 1]).toMatchObject({
+          kind: 'KEYWORD',
+          sent: false,
+          reason: 'NOT_ALLOWED',
+        });
+      }
+    );
+
+    it('keeps one of two texts of a kind that differ only in case', async () => {
+      stubAds();
+      openai.shortAdTexts.mockResolvedValue({
+        headlines: [...modelTexts.headlines.slice(0, 3), 'SUMMER KIT IS HERE'],
+        descriptions: modelTexts.descriptions,
+        keywords: ['Summer kit', 'summer kit', 'beach kit'],
+      });
+
+      const result = await provider.sync(syncInput());
+
+      expect(
+        result.texts
+          .filter((text) => text.kind !== 'DESCRIPTION')
+          .map(({ text }) => text)
+      ).toEqual([
+        ...modelTexts.headlines.slice(0, 3),
+        'Summer kit',
+        'beach kit',
+      ]);
+    });
+
+    it('only sendable texts count for the minimums', async () => {
+      stubAds();
+      openai.shortAdTexts.mockResolvedValue({
+        ...modelTexts,
+        headlines: [
+          'Summer kit is here',
+          'Free shipping today',
+          'Sale!',
+          'Now!',
+        ],
+      });
+
+      const headlines = await provider.sync(syncInput()).catch((e) => e);
+      expect(headlines.reason).toBe('NOT_ENOUGH_TEXT');
+
+      stubAds();
+      saved = [];
+      openai.shortAdTexts.mockResolvedValue({
+        ...modelTexts,
+        keywords: ['kit, beach', 'kit?'],
+      });
+      const keywords = await provider.sync(syncInput()).catch((e) => e);
+      expect(keywords.reason).toBe('NOT_ENOUGH_TEXT');
+      expect(mutates()).toHaveLength(0);
+      expect(saved).toHaveLength(1);
+    });
+
     it('no sendable keyword is NOT_ENOUGH_TEXT and no mutate', async () => {
       stubAds();
       openai.shortAdTexts.mockResolvedValue({
@@ -744,6 +875,8 @@ describe('GoogleAdsProvider', () => {
         },
         containsEuPoliticalAdvertising:
           'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+        // C1-9: shown to people in the country, not to those interested in it
+        geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE' },
       });
 
       const [location] = ofKind(create, 'campaignCriterionOperation');

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AdPlatform } from '@prisma/client';
-import { uniq, uniqBy } from 'lodash';
+import { uniqBy } from 'lodash';
 import {
   AdDeployedText,
   AdsAuth,
@@ -37,6 +37,20 @@ const GOOGLE_TEXT_LIMITS = {
 const GOOGLE_MIN_HEADLINES = 3;
 const GOOGLE_MIN_DESCRIPTIONS = 2;
 const GOOGLE_MIN_KEYWORDS = 1;
+// What Google refuses besides the length, per kind of text: a headline with
+// "!", a keyword of more than 10 words or with one of its banned characters
+const GOOGLE_KEYWORD_MAX_WORDS = 10;
+const GOOGLE_KEYWORD_BANNED = /[!@%,*();<>?|]/;
+const GOOGLE_NOT_ALLOWED: Record<
+  AdDeployedText['kind'],
+  (text: string) => boolean
+> = {
+  HEADLINE: (text) => text.includes('!'),
+  DESCRIPTION: () => false,
+  KEYWORD: (text) =>
+    text.split(/\s+/).length > GOOGLE_KEYWORD_MAX_WORDS ||
+    GOOGLE_KEYWORD_BANNED.test(text),
+};
 // C1-9: AdAccount.country to its geo target constant
 const GOOGLE_GEO_TARGETS: Record<string, number> = { US: 2840, BR: 2076 };
 // Google targets ages by bucket; the last one has no upper end
@@ -398,6 +412,8 @@ export class GoogleAdsProvider implements AdsProvider {
             },
             containsEuPoliticalAdvertising:
               'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+            // C1-9: the ads run for people in the country
+            geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE' },
           },
         },
       },
@@ -474,7 +490,8 @@ export class GoogleAdsProvider implements AdsProvider {
   }
 
   // C1-7 / C1-6a: the agent writes the texts and keywords from the enabled
-  // copies; one over its limit is kept and left out, never cut
+  // copies; one over its limit or that Google would refuse is kept and left
+  // out, never cut or changed. Two of a kind that differ only in case are one
   private async _texts(input: AdsSyncInput): Promise<AdDeployedText[]> {
     const copies = uniqBy(
       input.variants.map((variant) => ({
@@ -499,15 +516,19 @@ export class GoogleAdsProvider implements AdsProvider {
       count: number,
       max: number
     ): AdDeployedText[] =>
-      uniq(written.map((text) => text.trim()).filter(Boolean))
+      uniqBy(written.map((text) => text.trim()).filter(Boolean), (text) =>
+        text.toLowerCase()
+      )
         .slice(0, count)
-        .map((text) => ({
-          kind,
-          text,
-          max,
-          sent: text.length <= max,
-          reason: text.length <= max ? null : 'TOO_LONG',
-        }));
+        .map((text) => {
+          const reason =
+            text.length > max
+              ? 'TOO_LONG'
+              : GOOGLE_NOT_ALLOWED[kind](text)
+              ? 'NOT_ALLOWED'
+              : null;
+          return { kind, text, max, sent: !reason, reason };
+        });
 
     return [
       ...texts(
