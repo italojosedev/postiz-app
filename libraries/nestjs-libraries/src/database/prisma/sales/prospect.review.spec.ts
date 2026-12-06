@@ -373,4 +373,63 @@ describe('ProspectService review', () => {
     expect(views[2].disqualified).toBe('closed');
     expect(views[0].source).toBe('google');
   });
+
+  it('candidates never show the phone, e-mail or contact name the source gave', async () => {
+    const search = await newSearch(ctx.a.id);
+    await newCandidate(ctx.a.id, search, {
+      phone: '(11) 98765-4321',
+      email: 'owner@padaria.com.br',
+      contactName: 'Rita',
+    });
+
+    const [view] = await service.candidates(ctx.a.id, search, 'all');
+
+    expect(view).not.toHaveProperty('phone');
+    expect(view).not.toHaveProperty('email');
+    expect(view).not.toHaveProperty('contactName');
+    expect(JSON.stringify(view)).not.toContain('Rita');
+  });
+
+  it('accept links the candidate to the company it made', async () => {
+    const search = await newSearch(ctx.a.id);
+    const { id, ref } = await newCandidate(ctx.a.id, search);
+
+    await service.accept(ctx.a.id, ctx.a.user, { ids: [id] });
+
+    const company = await ctx.sales.findCompany(ctx.a.id, { placeId: ref });
+    expect((await ctx.prospect.getCandidate(id))!.companyId).toBe(company!.id);
+  });
+
+  it('accepting a place whose company was deleted creates a new company', async () => {
+    const search = await newSearch(ctx.a.id);
+    const { id, ref } = await newCandidate(ctx.a.id, search);
+    const deleted = await ctx.seedCompany(ctx.a.id, { placeId: ref });
+    await ctx.sales.softDeleteCompany(ctx.a.id, deleted);
+
+    const result = await service.accept(ctx.a.id, ctx.a.user, { ids: [id] });
+
+    expect(result).toEqual({ accepted: [id], skipped: [] });
+    const company = await ctx.sales.findCompany(ctx.a.id, { placeId: ref });
+    expect(company!.id).not.toBe(deleted);
+  });
+
+  it('accept of a csv candidate carries the role to the contact', async () => {
+    const search = await newSearch(ctx.a.id, {
+      provider: 'csv',
+      query: { origin: `Feira ${unique()}`, legalBasis: 'CONSENT' },
+    });
+    const { id } = await newCandidate(ctx.a.id, search, {
+      email: `dona-${unique()}@loja.com.br`,
+      contactName: 'Clara',
+      extra: { role: 'Owner' },
+    });
+
+    await service.accept(ctx.a.id, ctx.a.user, { ids: [id] });
+
+    const contact = await ctx.prisma.salesContact.findFirst({
+      where: { organizationId: ctx.a.id, name: 'Clara' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(contact).toMatchObject({ name: 'Clara', role: 'Owner' });
+  });
 });

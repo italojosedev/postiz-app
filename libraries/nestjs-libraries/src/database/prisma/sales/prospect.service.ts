@@ -116,6 +116,7 @@ const LOW_RATING = 4;
 const FEW_REVIEWS = 10;
 const NEW_COMPANY_MONTHS = 12;
 const EARTH_KM = 6371;
+const SCRUB_BATCH = 500;
 
 export type UsageMeterView = {
   sku: string;
@@ -198,6 +199,8 @@ export type StartSearchResult =
       estimate: ProspectEstimate;
     };
 
+// No phone, e-mail or contact name: the review list does not show them, and a
+// person deleted on request must not be readable here
 export type CandidateView = {
   id: string;
   name: string;
@@ -206,10 +209,7 @@ export type CandidateView = {
   categories: string[];
   rating: number | null;
   reviewsCount: number | null;
-  phone: string | null;
   website: string | null;
-  email: string | null;
-  contactName: string | null;
   signals: CompanySignals | null;
   fitScore: number;
   fitParts: FitResult['parts'];
@@ -359,10 +359,9 @@ export class ProspectService {
     const check = await instance.checkConnection(
       AuthService.fixedDecryption(account.credentials)
     );
-    await this._prospectRepository.saveAccount(
+    await this._prospectRepository.setAccountStatus(
       orgId,
       identifier,
-      account.credentials,
       check.ok ? 'CONNECTED' : 'INVALID'
     );
 
@@ -904,7 +903,6 @@ export class ProspectService {
       await this._prospectRepository.candidates(orgId, searchId, show)
     ).map((candidate): CandidateView => {
       const raw = candidate.raw as unknown as EnrichedCandidate & {
-        contactName?: string;
         signals?: CompanySignals;
       };
       // a candidate whose enrichment failed has no Fit parts yet
@@ -919,10 +917,7 @@ export class ProspectService {
         categories: raw.categories || [],
         rating: raw.rating ?? null,
         reviewsCount: raw.reviewsCount ?? null,
-        phone: raw.phone ?? null,
         website: raw.website ?? null,
-        email: raw.email ?? null,
-        contactName: raw.contactName ?? null,
         signals: raw.signals ?? null,
         fitScore: candidate.fitScore,
         fitParts: fit.parts || [],
@@ -1014,6 +1009,55 @@ export class ProspectService {
     return { discarded };
   }
 
+  // After a deletion on request: the phone, e-mail and contact name the
+  // sources gave are removed from every candidate of that company (by its
+  // link or its place) or with one of those phones or e-mails
+  async scrubCandidates(
+    orgId: string,
+    match: {
+      companyId?: string;
+      placeId?: string | null;
+      PHONE: (string | null)[];
+      EMAIL: (string | null)[];
+    }
+  ) {
+    const phones = new Set(match.PHONE.filter(Boolean));
+    const emails = new Set(match.EMAIL.filter(Boolean));
+    let after: string | undefined;
+
+    while (true) {
+      const page = await this._prospectRepository.candidatesPage(
+        orgId,
+        SCRUB_BATCH,
+        after
+      );
+
+      for (const candidate of page) {
+        const { phone, email, contactName, ...rest } = (candidate.raw ||
+          {}) as Record<string, unknown> & {
+          phone?: string;
+          email?: string;
+          contactName?: string;
+        };
+        const matches =
+          (!!match.companyId && candidate.companyId === match.companyId) ||
+          (!!match.placeId && candidate.sourceRef === match.placeId) ||
+          phones.has(this.normalizeKey('PHONE', phone)) ||
+          emails.has(this.normalizeKey('EMAIL', email));
+        if (matches && (phone || email || contactName)) {
+          await this._prospectRepository.updateCandidate(candidate.id, {
+            raw: rest as Prisma.InputJsonValue,
+          });
+        }
+      }
+
+      if (page.length < SCRUB_BATCH) {
+        return;
+      }
+      after = page[page.length - 1].id;
+    }
+  }
+
   // The company (found or new), its contact and a NEW deal for one candidate
   private async _createFromCandidate(
     orgId: string,
@@ -1084,6 +1128,11 @@ export class ProspectService {
       }
     }
 
+    // the link a deletion on request follows to clean the candidate up
+    await this._prospectRepository.updateCandidate(candidateId, {
+      companyId: company.id,
+    });
+
     const known = (await this._salesRepository.getCompany(orgId, company.id))!;
     const contactPhone = (await this.suppressed(orgId, {
       PHONE: phoneKey,
@@ -1110,6 +1159,8 @@ export class ProspectService {
         await this._salesRepository.createContact(orgId, {
           companyId: company.id,
           name: raw.contactName,
+          // a CSV column the import keeps with the row
+          role: (raw.extra as { role?: string } | undefined)?.role,
           email: contactEmail ? raw.email!.trim() : null,
           emailKey: contactEmail,
           phone: contactPhone ? raw.phone : null,

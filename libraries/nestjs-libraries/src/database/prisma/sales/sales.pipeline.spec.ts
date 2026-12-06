@@ -23,6 +23,20 @@ const manager = new ProspectSourceManager({
 let counter = 0;
 const unique = () => `${Date.now()}${++counter}`;
 
+// A CNPJ with valid check digits that no other test uses
+const newCnpj = () => {
+  const base = `${Date.now()}${++counter}`.slice(-12).padStart(12, '0');
+  for (let check = 0; check < 100; check++) {
+    const cnpj = CnpjLookupProvider.normalize(
+      `${base}${String(check).padStart(2, '0')}`
+    );
+    if (cnpj) {
+      return cnpj;
+    }
+  }
+  throw new Error('no CNPJ');
+};
+
 const status = async (promise: Promise<unknown>) => {
   try {
     await promise;
@@ -478,6 +492,175 @@ describe('SalesService pipeline', () => {
       )
     ).toBe(true);
     expect(await status(service.deal(ctx.a.id, dealId))).toBe(404);
+  });
+
+  it('deleteCompany frees its place and CNPJ, so the same company can be added again', async () => {
+    vi.spyOn(cnpj, 'lookupCnpj').mockResolvedValue(null);
+    const taxId = newCnpj();
+    const placeId = `place-${unique()}`;
+    const companyId = await ctx.seedCompany(ctx.a.id, {
+      cnpj: taxId,
+      placeId,
+    });
+
+    await service.deleteCompany(ctx.a.id, ctx.a.admin, companyId);
+
+    expect(
+      await ctx.prisma.salesCompany.findUniqueOrThrow({
+        where: { id: companyId },
+      })
+    ).toMatchObject({ cnpj: null, placeId: null });
+    const { id } = await service.createManual(ctx.a.id, ctx.a.admin, {
+      company: { name: 'Back again', cnpj: taxId },
+      source: 'manual',
+      legalBasis: 'LEGITIMATE_INTEREST',
+    } as any);
+    const deal = await service.deal(ctx.a.id, id);
+    expect(deal.company.id).not.toBe(companyId);
+
+    // and another company may take a CNPJ a deleted one had
+    const other = newCnpj();
+    const gone = await ctx.seedCompany(ctx.a.id, { cnpj: other });
+    await service.deleteCompany(ctx.a.id, ctx.a.admin, gone);
+    const live = await ctx.seedCompany(ctx.a.id);
+    expect(await service.setCnpj(ctx.a.id, live, other)).toEqual({
+      id: live,
+      cnpj: other,
+    });
+    vi.restoreAllMocks();
+  });
+
+  it('createManual with a homepage CNPJ of another company links that company', async () => {
+    vi.spyOn(cnpj, 'lookupCnpj').mockResolvedValue(null);
+    const taxId = newCnpj();
+    const existing = await ctx.seedCompany(ctx.a.id, { cnpj: taxId });
+    vi.spyOn(prospect, 'checkWebsite').mockResolvedValue({
+      ok: true,
+      https: true,
+      status: 200,
+      cnpj: taxId,
+    });
+
+    const { id } = await service.createManual(ctx.a.id, ctx.a.admin, {
+      company: {
+        name: 'Same company, new site',
+        website: `https://new-${unique()}.com.br`,
+      },
+      source: 'manual',
+      legalBasis: 'LEGITIMATE_INTEREST',
+    } as any);
+
+    expect((await service.deal(ctx.a.id, id)).company.id).toBe(existing);
+    vi.restoreAllMocks();
+  });
+
+  it('createManual answers 409 when the company cannot be created or found', async () => {
+    vi.spyOn(ctx.sales, 'findCompany').mockResolvedValue(null);
+    vi.spyOn(ctx.sales, 'createCompany').mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+    );
+
+    expect(
+      await status(
+        service.createManual(ctx.a.id, ctx.a.admin, {
+          company: { name: 'Clash' },
+          source: 'manual',
+          legalBasis: 'LEGITIMATE_INTEREST',
+        } as any)
+      )
+    ).toBe(409);
+    vi.restoreAllMocks();
+  });
+
+  // A candidate of a search, with what the source said about its contact
+  const candidateWith = async (
+    orgId: string,
+    raw: object,
+    companyId?: string
+  ) => {
+    const { id: searchId } = await ctx.prospect.createSearch(
+      orgId,
+      ctx.a.admin,
+      { provider: 'google', query: { text: 'padaria', limit: 20 } }
+    );
+    const ref = `place-${unique()}`;
+    const [id] = await ctx.prospect.createCandidates(orgId, searchId, [
+      {
+        sourceRef: ref,
+        raw: { sourceRef: ref, name: 'Padaria', categories: [], ...raw },
+      },
+    ]);
+    if (companyId) {
+      await ctx.prospect.updateCandidate(id, { companyId });
+    }
+    return id;
+  };
+  const rawOf = async (id: string) =>
+    (await ctx.prisma.prospectCandidate.findUniqueOrThrow({ where: { id } }))
+      .raw as Record<string, unknown>;
+
+  it('deleteCompany scrubs phone, e-mail and contact name from its candidates and those with its keys', async () => {
+    const phone = `(11) 9${String(++counter).padStart(4, '0')}-1111`;
+    const phoneKey = prospect.normalizeKey('PHONE', phone)!;
+    const companyId = await ctx.seedCompany(ctx.a.id, { phoneKey });
+    const linked = await candidateWith(
+      ctx.a.id,
+      {
+        phone: '(21) 3333-0000',
+        email: 'owner@linked.test',
+        contactName: 'Rita',
+        website: 'https://linked.test',
+      },
+      companyId
+    );
+    const samePhone = await candidateWith(ctx.a.id, { phone });
+    const unrelated = await candidateWith(ctx.a.id, {
+      phone: '(31) 3333-0000',
+      email: 'keep@other.test',
+    });
+    const otherOrg = await candidateWith(ctx.b.id, { phone });
+
+    await service.deleteCompany(ctx.a.id, ctx.a.admin, companyId);
+
+    const scrubbed = await rawOf(linked);
+    expect(scrubbed).not.toHaveProperty('phone');
+    expect(scrubbed).not.toHaveProperty('email');
+    expect(scrubbed).not.toHaveProperty('contactName');
+    expect(scrubbed.website).toBe('https://linked.test');
+    expect(await rawOf(samePhone)).not.toHaveProperty('phone');
+    expect(await rawOf(unrelated)).toMatchObject({
+      phone: '(31) 3333-0000',
+      email: 'keep@other.test',
+    });
+    expect((await rawOf(otherOrg)).phone).toBe(phone);
+  });
+
+  it('deleteContact scrubs the candidates with its e-mail or phone', async () => {
+    const email = `Lia-${unique()}@contact.test`;
+    const companyId = await ctx.seedCompany(ctx.a.id);
+    const contact = await ctx.prisma.salesContact.create({
+      data: {
+        organizationId: ctx.a.id,
+        companyId,
+        name: 'Lia',
+        email,
+        emailKey: email.toLowerCase(),
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      },
+    });
+    const sameEmail = await candidateWith(ctx.a.id, {
+      email: email.toUpperCase(),
+      contactName: 'Lia',
+      phone: '(41) 3333-0000',
+    });
+
+    await service.deleteContact(ctx.a.id, ctx.a.admin, contact.id);
+
+    const scrubbed = await rawOf(sameEmail);
+    expect(scrubbed).not.toHaveProperty('email');
+    expect(scrubbed).not.toHaveProperty('contactName');
+    expect(scrubbed).not.toHaveProperty('phone');
   });
 
   it('setCnpj refuses an invalid CNPJ with 400', async () => {

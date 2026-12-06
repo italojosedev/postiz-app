@@ -51,6 +51,18 @@ export class ProspectRepository {
     });
   }
 
+  // Only an account that is still there: a removed key is never brought back
+  async setAccountStatus(
+    orgId: string,
+    provider: string,
+    status: ProspectSourceStatus
+  ) {
+    await this._account.model.prospectSourceAccount.updateMany({
+      where: { organizationId: orgId, provider, deletedAt: null },
+      data: { status },
+    });
+  }
+
   async deleteAccount(orgId: string, provider: string) {
     await this._account.model.prospectSourceAccount.deleteMany({
       where: { organizationId: orgId, provider },
@@ -229,6 +241,20 @@ export class ProspectRepository {
     return this._candidate.model.prospectCandidate.findMany({
       where: { organizationId: orgId, searchId, review },
       orderBy: [{ fitScore: 'desc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  // One page of the organization's candidates, in id order, for a sweep over
+  // all of them
+  candidatesPage(orgId: string, take: number, afterId?: string) {
+    return this._candidate.model.prospectCandidate.findMany({
+      where: {
+        organizationId: orgId,
+        ...(afterId ? { id: { gt: afterId } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      take,
+      select: { id: true, companyId: true, sourceRef: true, raw: true },
     });
   }
 

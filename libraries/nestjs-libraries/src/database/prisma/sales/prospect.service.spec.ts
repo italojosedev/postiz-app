@@ -128,6 +128,19 @@ describe('ProspectService', () => {
     );
   });
 
+  it('testGoogleKey never brings back a key removed while Google answered', async () => {
+    await connect();
+    vi.spyOn(provider, 'checkConnection').mockImplementation(async () => {
+      await service.removeGoogleKey(ctx.a.id);
+      return { ok: true };
+    });
+
+    const view = await service.testGoogleKey(ctx.a.id);
+
+    expect(view.google.connected).toBe(false);
+    expect(await ctx.prospect.getAccount(ctx.a.id, 'google')).toBeNull();
+  });
+
   it('testGoogleKey without a stored key is a 404', async () => {
     await service.removeGoogleKey(ctx.a.id);
 

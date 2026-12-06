@@ -725,34 +725,44 @@ export class SalesService {
         email: contactEmail,
         extra: {},
       });
-      signals = enriched.signals;
       const found = enriched.company;
+      // the homepage may name the CNPJ of a company Sales already has
+      const enrichedKeys = { ...keys, cnpj: enriched.cnpj || keys.cnpj };
+      const cnpjHolder =
+        enriched.cnpj && enriched.cnpj !== keys.cnpj
+          ? await this._salesRepository.findCompany(orgId, enrichedKeys)
+          : null;
       try {
-        company = await this._salesRepository.createCompany(orgId, {
-          name: input.name,
-          legalName: found.legalName,
-          cnpj: enriched.cnpj,
-          address: found.address || null,
-          city: input.city,
-          phone: input.phone,
-          phoneKey,
-          website: input.website,
-          domainKey,
-          categories: [],
-          cnae: found.cnae,
-          openedAt: found.openedAt ? new Date(found.openedAt) : undefined,
-          signals: signals as unknown as Prisma.InputJsonValue,
-          source: dto.source,
-          legalBasis: dto.legalBasis,
-        });
-      } catch (err) {
+        company =
+          cnpjHolder ||
+          (await this._salesRepository.createCompany(orgId, {
+            name: input.name,
+            legalName: found.legalName,
+            cnpj: enriched.cnpj,
+            address: found.address || null,
+            city: input.city,
+            phone: input.phone,
+            phoneKey,
+            website: input.website,
+            domainKey,
+            categories: [],
+            cnae: found.cnae,
+            openedAt: found.openedAt ? new Date(found.openedAt) : undefined,
+            signals: enriched.signals as unknown as Prisma.InputJsonValue,
+            source: dto.source,
+            legalBasis: dto.legalBasis,
+          }));
+      } catch (err: any) {
         // someone added the same company a moment ago
-        company = await this._salesRepository.findCompany(orgId, keys);
+        company = await this._salesRepository.findCompany(orgId, enrichedKeys);
+        if (!company && err?.code === 'P2002') {
+          throw new HttpException('This company is already in Sales', 409);
+        }
         if (!company) {
           throw err;
         }
-        signals = this._signals(company);
       }
+      signals = this._signals(company);
     }
 
     const known = (await this._salesRepository.getCompany(orgId, company.id))!;
@@ -921,6 +931,15 @@ export class SalesService {
       PHONE: company.phoneKey,
       DOMAIN: company.domainKey,
     });
+    await this._prospectService.scrubCandidates(orgId, {
+      companyId: id,
+      placeId: company.placeId,
+      PHONE: [
+        company.phoneKey,
+        ...company.contacts.map((contact) => contact.phoneKey),
+      ],
+      EMAIL: company.contacts.map((contact) => contact.emailKey),
+    });
   }
 
   async deleteContact(orgId: string, userId: string, id: string) {
@@ -934,6 +953,10 @@ export class SalesService {
     await this._optOut(orgId, userId, {
       EMAIL: contact.emailKey,
       PHONE: contact.phoneKey,
+    });
+    await this._prospectService.scrubCandidates(orgId, {
+      PHONE: [contact.phoneKey],
+      EMAIL: [contact.emailKey],
     });
   }
 
@@ -1139,7 +1162,7 @@ export class SalesService {
       const phoneKey = prospect.normalizeKey('PHONE', row.phone);
       const domainKey = prospect.normalizeKey('DOMAIN', row.website);
       const sourceRef = `csv:${createHash('sha256')
-        .update(`${name.toLowerCase()}${domainKey ?? ''}${phoneKey ?? ''}`)
+        .update(`${name.toLowerCase()}|${domainKey ?? ''}|${phoneKey ?? ''}`)
         .digest('hex')}`;
       const invalid = !name
         ? 'No company name'

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { createHash } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ModuleRef } from '@nestjs/core';
 import { TemporalService } from 'nestjs-temporal-core';
@@ -279,6 +280,30 @@ describe('SalesService import and opt-out', () => {
     });
     expect(pending[0].fitScore).toBeGreaterThan(0);
     expect(pending[0].fitParts.length).toBeGreaterThan(0);
+  });
+
+  it('the sourceRef of a CSV row is the sha256 of name|domain|phone', async () => {
+    const name = `Separated ${unique()}`;
+    const result = await service.import(
+      ctx.a.id,
+      ctx.a.admin,
+      importOf([
+        {
+          company: name,
+          website: 'https://www.loja.com.br',
+          phone: '(11) 91234-0000',
+        },
+      ])
+    );
+
+    const [candidate] = await ctx.prisma.prospectCandidate.findMany({
+      where: { searchId: result.searchId },
+    });
+    expect(candidate.sourceRef).toBe(
+      `csv:${createHash('sha256')
+        .update(`${name.toLowerCase()}|loja.com.br|5511912340000`)
+        .digest('hex')}`
+    );
   });
 
   it('a row repeating an earlier one in the file is existing and makes no candidate', async () => {

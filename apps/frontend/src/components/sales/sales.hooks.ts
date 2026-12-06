@@ -293,10 +293,7 @@ export interface SalesCandidateView {
   categories: string[];
   rating: number | null;
   reviewsCount: number | null;
-  phone: string | null;
   website: string | null;
-  email: string | null;
-  contactName: string | null;
   signals: CompanySignals | null;
   fitScore: number;
   fitParts: FitParts;

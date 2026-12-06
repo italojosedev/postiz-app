@@ -119,10 +119,7 @@ const candidate = (id: string, over: any = {}) => ({
   categories: ['Dental clinic'],
   rating: 3.7,
   reviewsCount: 41,
-  phone: null as any,
   website: null as any,
-  email: null as any,
-  contactName: null as any,
   signals: {
     noWebsite: true,
     siteDown: false,

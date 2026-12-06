@@ -127,10 +127,11 @@ export class SalesRepository {
     return { ...company, activities };
   }
 
+  // The unique keys go with it, so the same place or CNPJ can be added again
   async softDeleteCompany(orgId: string, id: string) {
     const { count } = await this._company.model.salesCompany.updateMany({
       where: { id, organizationId: orgId, deletedAt: null },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), placeId: null, cnpj: null },
     });
 
     return count === 1;
