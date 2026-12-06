@@ -42,6 +42,7 @@ import { StrategyCard } from '@gitroom/frontend/components/ads/form/strategy.car
 import { AudienceModal } from '@gitroom/frontend/components/ads/form/audience.modal';
 import { AdsMediaPicker } from '@gitroom/frontend/components/ads/form/ads.media.picker';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
+import { RunningEdit } from '@gitroom/frontend/components/ads/running/running.edit';
 import { MobileAdsForm } from '@gitroom/frontend/components/ads/form/mobile.ads.form';
 
 const isHttps = (url: string) => /^https:\/\/\S+$/i.test(url.trim());
@@ -566,8 +567,8 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   );
 };
 
-// /ads/[id]/edit: the form for a draft or a campaign waiting for approval. The
-// running-edit screen of APPROVED and PAUSED campaigns arrives with its own task.
+// /ads/[id]/edit: the form for a draft or a campaign waiting for approval, the
+// running-edit screen for an APPROVED or PAUSED one
 export const AdsEditRoute: FC = () => {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
@@ -584,6 +585,9 @@ export const AdsEditRoute: FC = () => {
   }
   if (campaign.status === 'DRAFT' || campaign.status === 'AWAITING_APPROVAL') {
     return <AdsForm campaign={campaign} />;
+  }
+  if (campaign.status === 'APPROVED' || campaign.status === 'PAUSED') {
+    return <RunningEdit campaign={campaign} />;
   }
   return <div />;
 };

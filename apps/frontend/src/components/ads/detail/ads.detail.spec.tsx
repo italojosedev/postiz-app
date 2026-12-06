@@ -268,6 +268,67 @@ describe('AdsDetail', () => {
     expect(screen.getByText('Discard changes')).toBeTruthy();
   });
 
+  it('pending changes are only offered on an approved or paused campaign', () => {
+    render(
+      <AdsDetail
+        campaign={campaign({
+          status: 'AWAITING_APPROVAL',
+          hasPendingChanges: true,
+        })}
+      />
+    );
+    expect(screen.queryByText('Approve changes')).toBeNull();
+    expect(screen.queryByText('Discard changes')).toBeNull();
+  });
+
+  it('paused with pending changes offers Approve changes', () => {
+    render(
+      <AdsDetail
+        campaign={{ ...approved(), status: 'PAUSED', hasPendingChanges: true }}
+      />
+    );
+    expect(screen.getByText('Approve changes')).toBeTruthy();
+  });
+
+  it('a result with checks but nothing blocking still shows a toast', async () => {
+    actions.approveChanges.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: approved(),
+        checks: [
+          { key: 'platform_connected', ok: false, blocking: false },
+          { key: 'name', ok: true, blocking: true },
+        ],
+      },
+    });
+    render(<AdsDetail campaign={{ ...approved(), hasPendingChanges: true }} />);
+    fireEvent.click(screen.getByText('Approve changes'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Could not update the campaign.',
+        'warning'
+      )
+    );
+  });
+
+  it('pending copies and assets are marked in the matrix and on mobile', () => {
+    const base = approved();
+    const pending = {
+      ...base,
+      copies: [{ ...copy('a'), pending: true }, copy('b')],
+      assets: [asset('i1'), { ...asset('i2'), pending: true }],
+    };
+    const { unmount } = render(<AdsDetail campaign={pending} />);
+    expect(screen.getAllByText('Waiting for approval')).toHaveLength(2);
+    unmount();
+    state.mobile = true;
+    render(<AdsDetail campaign={pending} />);
+    expect(screen.getAllByText('Waiting for approval').length).toBeGreaterThan(
+      0
+    );
+  });
+
   it('matrix renders 6 cells with v-01..v-06 for an approved 3 × 2', () => {
     render(<AdsDetail campaign={approved()} />);
     const cells = screen.getAllByTestId('variant-cell');

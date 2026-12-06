@@ -9,6 +9,26 @@ import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
 const percent = (cents: number, limitCents: number) =>
   limitCents > 0 ? Math.min(100, (cents / limitCents) * 100) : 0;
 
+// What the month still has room for once the running campaigns are counted.
+// excludeDailyCents is the budget of the campaign being edited or approved when
+// the limit already counts it as committed.
+export const limitRoom = (limit: AdLimitView, excludeDailyCents = 0) => {
+  const { limitCents, spentCents, daysLeft } = limit;
+  const committed = Math.max(0, limit.committedDailyCents - excludeDailyCents);
+  const hasLimit = limitCents !== null;
+  const available = hasLimit
+    ? limitCents - spentCents - committed * daysLeft
+    : 0;
+  return {
+    committed,
+    hasLimit,
+    available,
+    fits: (addDailyCents: number) =>
+      !hasLimit || addDailyCents * daysLeft <= available,
+    maxDaily: Math.max(0, Math.floor(available / Math.max(daysLeft, 1))),
+  };
+};
+
 // The monthly spending limit of an organization with what this campaign would
 // add (Spec 7.5). excludeDailyCents is the budget of the campaign being edited
 // or approved when the limit already counts it as committed.
@@ -21,14 +41,11 @@ export const SpendLimit: FC<{
   const money = (cents: number) => formatAdMoney(cents, limit.currency);
   const { limitCents, spentCents, daysLeft } = limit;
 
-  const committed = Math.max(0, limit.committedDailyCents - excludeDailyCents);
+  const room = limitRoom(limit, excludeDailyCents);
+  const { committed, maxDaily } = room;
   const hasLimit = limitCents !== null;
   const left = hasLimit ? Math.max(0, limitCents - spentCents) : 0;
-  const available = hasLimit
-    ? limitCents - spentCents - committed * daysLeft
-    : 0;
-  const fits = !hasLimit || addDailyCents * daysLeft <= available;
-  const maxDaily = Math.max(0, Math.floor(available / Math.max(daysLeft, 1)));
+  const fits = room.fits(addDailyCents);
 
   const fill = hasLimit ? percent(spentCents, limitCents) : 0;
   const add = hasLimit

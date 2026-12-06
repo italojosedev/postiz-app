@@ -24,6 +24,15 @@ const useVariantCell = (campaign: AdCampaignView) => {
   };
 };
 
+const PendingMarker: FC = () => {
+  const t = useT();
+  return (
+    <small className="self-start rounded-full bg-[#ffac30]/15 px-[8px] py-[2px] text-[11px] text-[#ffac30]">
+      {t('ads_pending_marker', 'Waiting for approval')}
+    </small>
+  );
+};
+
 const AssetThumb: FC<{ asset: Asset }> = ({ asset }) => (
   <span className="flex h-[44px] w-[44px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-btnSimple text-[10px] text-textItemBlur">
     {asset.thumbnail || asset.kind === 'IMAGE' ? (
@@ -68,6 +77,7 @@ export const VariantsMatrix: FC<{ campaign: AdCampaignView }> = ({
               <small className="truncate text-[12px] text-textItemBlur">
                 {asset.name}
               </small>
+              {asset.pending && <PendingMarker />}
             </span>
           </div>
         ))}
@@ -87,6 +97,7 @@ export const VariantsMatrix: FC<{ campaign: AdCampaignView }> = ({
           >
             <b className="text-[14px] font-semibold">{copy.name}</b>
             <span className="text-[13px] text-textItemBlur">{copy.text}</span>
+            {copy.pending && <PendingMarker />}
           </div>
           {campaign.assets.map((asset) => {
             const { code, off } = cell(copy, asset);
@@ -142,6 +153,7 @@ export const VariantsByCopy: FC<{ campaign: AdCampaignView }> = ({
           <div className="flex flex-col gap-[4px] p-[14px]">
             <b className="text-[15px] font-semibold">{copy.name}</b>
             <span className="text-[13px] text-textItemBlur">{copy.text}</span>
+            {copy.pending && <PendingMarker />}
           </div>
           {campaign.assets.map((asset) => {
             const { code, off } = cell(copy, asset);
@@ -164,6 +176,7 @@ export const VariantsByCopy: FC<{ campaign: AdCampaignView }> = ({
                       ? t('ads_paused', 'Paused')
                       : t('ads_no_results', 'No results yet')}
                   </small>
+                  {asset.pending && <PendingMarker />}
                 </span>
                 <code className="font-mono text-[12px] text-textItemBlur">
                   {code}

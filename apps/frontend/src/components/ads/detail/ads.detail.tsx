@@ -106,9 +106,16 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         return;
       }
       if ('checks' in data) {
-        setFailedChecks(
-          data.checks.filter(({ ok, blocking }) => !ok && blocking)
+        const blocking = data.checks.filter(
+          ({ ok, blocking }) => !ok && blocking
         );
+        setFailedChecks(blocking);
+        if (!blocking.length) {
+          toaster.show(
+            t('ads_action_failed', 'Could not update the campaign.'),
+            'warning'
+          );
+        }
         refresh();
         return;
       }
@@ -203,25 +210,26 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       endButton,
     ],
   };
-  const pendingButtons = campaign.hasPendingChanges
-    ? [
-        button(t('ads_discard_changes', 'Discard changes'), () =>
-          execute(
-            () => actions.discardChanges(id),
-            t('ads_discarded_done', 'Changes discarded')
-          )
-        ),
-        button(
-          t('ads_approve_changes', 'Approve changes'),
-          () =>
+  const pendingButtons =
+    campaign.hasPendingChanges && (status === 'APPROVED' || status === 'PAUSED')
+      ? [
+          button(t('ads_discard_changes', 'Discard changes'), () =>
             execute(
-              () => actions.approveChanges(id),
-              t('ads_changes_approved_done', 'Changes approved')
-            ),
-          'primary'
-        ),
-      ]
-    : [];
+              () => actions.discardChanges(id),
+              t('ads_discarded_done', 'Changes discarded')
+            )
+          ),
+          button(
+            t('ads_approve_changes', 'Approve changes'),
+            () =>
+              execute(
+                () => actions.approveChanges(id),
+                t('ads_changes_approved_done', 'Changes approved')
+              ),
+            'primary'
+          ),
+        ]
+      : [];
   const actionButtons = (
     <>
       {pendingButtons}
