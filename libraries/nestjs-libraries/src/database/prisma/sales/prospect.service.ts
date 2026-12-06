@@ -717,7 +717,7 @@ export class ProspectService {
       company: enriched,
       website,
       cnpj,
-      signals: this._signals(enriched, website, site),
+      signals: this.signalsFor(enriched, website, site),
     };
   }
 
@@ -789,6 +789,45 @@ export class ProspectService {
     } catch (err) {
       return failed;
     }
+  }
+
+  // A finished search of imported rows, scored already, for the review list.
+  // It starts no workflow
+  async saveImport(
+    orgId: string,
+    userId: string,
+    data: {
+      planId?: string;
+      query: ProspectSearchQuery;
+      rows: { sourceRef: string; raw: RawCandidate; fit: FitResult }[];
+    }
+  ) {
+    const { id } = await this._prospectRepository.createSearch(orgId, userId, {
+      planId: data.planId,
+      query: data.query,
+      provider: 'csv',
+    });
+    const ids = await this._prospectRepository.createCandidates(
+      orgId,
+      id,
+      data.rows.map(({ sourceRef, raw }) => ({
+        sourceRef,
+        raw: raw as unknown as Prisma.InputJsonValue,
+      }))
+    );
+    for (const [index, { fit }] of data.rows.entries()) {
+      await this._prospectRepository.updateCandidate(ids[index], {
+        fitScore: fit.score,
+        fitParts: { parts: fit.parts, disqualified: fit.disqualified },
+      });
+    }
+    await this._prospectRepository.updateSearch(id, {
+      status: 'DONE',
+      found: data.rows.length,
+      finishedAt: new Date(),
+    });
+
+    return id;
   }
 
   // ---- Review: accept and discard ----
@@ -1271,7 +1310,7 @@ export class ProspectService {
   }
 
   // `website` is the business's own site, never a shared host
-  private _signals(
+  signalsFor(
     company: EnrichedCandidate,
     website: string | null | undefined,
     site: WebsiteCheck | null

@@ -1,5 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import dayjs from 'dayjs';
+import { createHash } from 'crypto';
 import {
   Prisma,
   SalesCompany,
@@ -11,6 +12,7 @@ import {
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import {
   CompanySignals,
+  EnrichedCandidate,
   FitResult,
   ProspectService,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
@@ -22,6 +24,10 @@ import {
   SalesNoteDto,
   SalesStageDto,
 } from '@gitroom/nestjs-libraries/dtos/sales/sales.deal.dto';
+import {
+  SalesImportDto,
+  SalesSuppressionDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.import.dto';
 
 // Lowest to highest: the order a deal travels in, for furthestStage
 const STAGE_ORDER: SalesStage[] = [
@@ -371,10 +377,7 @@ export class SalesService {
   // The LOST deal is only read: the win-back is a separate deal that points at it
   async sweepWinBack(now = new Date()): Promise<{ created: number }> {
     // The sweep crosses organizations, each one is read once per run
-    const settings = new Map<
-      string,
-      ReturnType<ProspectService['settings']>
-    >();
+    const settings = new Map<string, ReturnType<ProspectService['settings']>>();
     let created = 0;
     let after: { stageChangedAt: Date; id: string } | undefined;
 
@@ -834,7 +837,257 @@ export class SalesService {
     });
   }
 
+  // ---- Opt-out list ----
+
+  async suppression(orgId: string) {
+    const [rows, members] = await Promise.all([
+      this._salesRepository.listSuppression(orgId),
+      this._salesRepository.members(orgId),
+    ]);
+
+    return rows.map((row) => {
+      const by = members.find((member) => member.id === row.byId);
+      return {
+        id: row.id,
+        kind: row.kind,
+        valueHint: row.valueHint,
+        reason: row.reason,
+        by: by ? { name: by.name } : null,
+        at: row.at.toISOString(),
+      };
+    });
+  }
+
+  // Never deletes: a value already on the list is skipped quietly
+  async addSuppression(
+    orgId: string,
+    userId: string,
+    dto: SalesSuppressionDto
+  ) {
+    const key = this._prospectService.normalizeKey(dto.kind, dto.value);
+    if (!key) {
+      throw new HttpException('This value is not valid.', 400);
+    }
+
+    await this._salesRepository.addSuppression(orgId, {
+      kind: dto.kind,
+      valueHash: this._prospectService.hashKey(dto.kind, key),
+      valueHint: this._prospectService.hintFor(dto.kind, key),
+      reason: dto.reason,
+      byId: userId,
+    });
+  }
+
+  // ---- CSV import ----
+
+  async previewImport(orgId: string, dto: SalesImportDto) {
+    const rows = await this._classify(orgId, dto.rows);
+    const counts = { new: 0, existing: 0, suppressed: 0, invalid: 0 };
+    for (const row of rows) {
+      counts[row.status]++;
+    }
+
+    return {
+      rows: rows.map(({ index, status, reason }) => ({
+        index,
+        status,
+        ...(reason ? { reason } : {}),
+      })),
+      counts,
+    };
+  }
+
+  // The rows land in a review list; a person still accepts each one
+  async import(orgId: string, userId: string, dto: SalesImportDto) {
+    if (!dto.legalBasis?.trim()) {
+      throw new HttpException('The legal basis is required.', 400);
+    }
+
+    const plan = dto.planId
+      ? await this._salesRepository.getPlan(orgId, dto.planId)
+      : null;
+    if (dto.planId && !plan) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    const legalBasis = dto.legalBasis.trim();
+    const classified = await this._classify(orgId, dto.rows);
+    const candidates: Parameters<ProspectService['saveImport']>[2]['rows'] = [];
+    let contactsAdded = 0;
+    for (const row of classified) {
+      const input = dto.rows[row.index];
+      if (row.status === 'new') {
+        const signals = this._prospectService.signalsFor(
+          {
+            sourceRef: row.sourceRef,
+            name: row.name,
+            address: '',
+            city: '',
+            lat: null,
+            lng: null,
+            phone: input.phone,
+            categories: [],
+            extra: {},
+            email: input.email,
+          },
+          input.website,
+          null
+        );
+        const raw: EnrichedCandidate & {
+          contactName?: string;
+          signals: CompanySignals;
+        } = {
+          sourceRef: row.sourceRef,
+          name: row.name,
+          address: '',
+          city: input.city || '',
+          lat: null,
+          lng: null,
+          phone: input.phone || undefined,
+          website: input.website || undefined,
+          email: input.email || undefined,
+          cnpj: row.cnpj || undefined,
+          contactName: input.contactName || undefined,
+          categories: [],
+          extra: input.role ? { role: input.role } : {},
+          signals,
+        };
+        candidates.push({
+          sourceRef: row.sourceRef,
+          raw,
+          fit: this._prospectService.fitFor(raw, plan, {
+            customer: false,
+            suppressed: false,
+          }),
+        });
+      }
+
+      if (row.status === 'existing' && row.company) {
+        const known = (await this._salesRepository.getCompany(
+          orgId,
+          row.company.id
+        ))!;
+        const contactId = await this._contactFor(
+          orgId,
+          known.id,
+          known.contacts,
+          {
+            name: input.contactName,
+            role: input.role,
+            email: input.email,
+            phone: input.phone,
+            emailKey: row.emailKey,
+            phoneKey: row.phoneKey,
+            source: dto.source,
+            legalBasis,
+          }
+        );
+        if (contactId && !known.contacts.some(({ id }) => id === contactId)) {
+          contactsAdded++;
+        }
+      }
+    }
+
+    const searchId = await this._prospectService.saveImport(orgId, userId, {
+      planId: plan?.id,
+      query: {
+        text: dto.origin,
+        origin: dto.origin,
+        legalBasis,
+        limit: dto.rows.length,
+      },
+      rows: candidates,
+    });
+
+    return {
+      searchId,
+      added: candidates.length,
+      contactsAdded,
+      suppressed: classified.filter(({ status }) => status === 'suppressed')
+        .length,
+      invalid: classified.filter(({ status }) => status === 'invalid').length,
+    };
+  }
+
   // ---- Private ----
+
+  // What each CSV row is, with no writes and no network call. Invalid wins
+  // over suppressed, which wins over a repeat or a match in Sales
+  private async _classify(orgId: string, rows: SalesImportDto['rows']) {
+    const seen = new Set<string>();
+    const out: {
+      index: number;
+      status: 'new' | 'existing' | 'suppressed' | 'invalid';
+      reason?: string;
+      name: string;
+      cnpj: string | null;
+      emailKey: string | null;
+      phoneKey: string | null;
+      sourceRef: string;
+      company?: SalesCompany;
+    }[] = [];
+
+    for (const [index, row] of rows.entries()) {
+      const name = (row.company || '').trim();
+      const cnpj = row.cnpj ? CnpjLookupProvider.normalize(row.cnpj) : null;
+      const emailKey = this._prospectService.normalizeKey('EMAIL', row.email);
+      const phoneKey = this._prospectService.normalizeKey('PHONE', row.phone);
+      const domainKey = this._prospectService.normalizeKey(
+        'DOMAIN',
+        row.website
+      );
+      const sourceRef = `csv:${createHash('sha256')
+        .update(`${name.toLowerCase()}${domainKey ?? ''}${phoneKey ?? ''}`)
+        .digest('hex')}`;
+      const base = { index, name, cnpj, emailKey, phoneKey, sourceRef };
+
+      const invalid = !name
+        ? 'No company name'
+        : row.cnpj && !cnpj
+        ? 'This CNPJ is not valid'
+        : row.email && !emailKey
+        ? 'This e-mail is not valid'
+        : null;
+      if (invalid) {
+        out.push({ ...base, status: 'invalid', reason: invalid });
+        continue;
+      }
+
+      if (
+        await this._prospectService.suppressed(orgId, {
+          EMAIL: emailKey,
+          PHONE: phoneKey,
+          DOMAIN: domainKey,
+        })
+      ) {
+        out.push({
+          ...base,
+          status: 'suppressed',
+          reason: 'On the opt-out list',
+        });
+        continue;
+      }
+
+      if (seen.has(sourceRef)) {
+        out.push({ ...base, status: 'existing', reason: 'duplicate in file' });
+        continue;
+      }
+      seen.add(sourceRef);
+
+      const company = await this._salesRepository.findCompany(orgId, {
+        cnpj: cnpj || undefined,
+        phoneKey: phoneKey ?? undefined,
+        domainKey: domainKey ?? undefined,
+      });
+      out.push(
+        company
+          ? { ...base, status: 'existing', company }
+          : { ...base, status: 'new' }
+      );
+    }
+
+    return out;
+  }
 
   // The hash and a masked hint go on the list, never the value itself
   private async _optOut(
