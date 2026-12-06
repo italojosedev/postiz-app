@@ -783,6 +783,9 @@ model BrandDna {
   visualIdentity            Json?
   visualIdentityUpdatedAt   DateTime?
   visualIdentityUpdatedById String?
+  audienceAgeMin            Int?
+  audienceAgeMax            Int?
+  audienceInterests         String[]     @default([])
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @updatedAt
   organization              Organization @relation(fields: [organizationId], references: [id])
@@ -820,6 +823,7 @@ model Product {
   name               String
   description        String       @default("")
   valuePropositionMd String
+  landingUrl         String?
   active             Boolean      @default(true)
   updatedById        String?
   createdAt          DateTime     @default(now())

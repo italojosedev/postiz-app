@@ -155,6 +155,15 @@ describe('AdsList desktop', () => {
     expect(push).toHaveBeenCalledWith('/ads/c2');
   });
 
+  it('a DRAFTING row opens the form while the agent writes', () => {
+    state.rows = [
+      campaign({ id: 'c3', name: 'Agent at work', status: 'DRAFTING' }),
+    ];
+    render(<AdsList />);
+    fireEvent.click(screen.getByText('Agent at work'));
+    expect(push).toHaveBeenCalledWith('/ads/c3/edit');
+  });
+
   it('spend and ROAS read — and the Active variants tile counts approved variants', () => {
     render(<AdsList />);
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(5);
@@ -232,5 +241,15 @@ describe('AdsList mobile', () => {
     expect(push).toHaveBeenCalledWith('/ads/new');
     fireEvent.click(screen.getByText('Spring teaser'));
     expect(push).toHaveBeenCalledWith('/ads/c2');
+  });
+
+  it('a DRAFTING card opens the form while the agent writes', () => {
+    state.mobile = true;
+    state.rows = [
+      campaign({ id: 'c3', name: 'Agent at work', status: 'DRAFTING' }),
+    ];
+    render(<AdsList />);
+    fireEvent.click(screen.getByText('Agent at work'));
+    expect(push).toHaveBeenCalledWith('/ads/c3/edit');
   });
 });

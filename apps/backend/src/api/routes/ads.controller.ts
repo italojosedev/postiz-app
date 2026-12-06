@@ -3,12 +3,16 @@ import { ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import {
+  AdCopyWriteDto,
   AdDraftDto,
+  AdDraftStartDto,
   AdLandingDto,
   AdLimitsDto,
   AdListQueryDto,
   AdMediaQueryDto,
+  AdRedraftDto,
   AdRunningEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
@@ -18,7 +22,10 @@ const orgIdsOf = (orgs?: string) => (orgs ? orgs.split(',') : undefined);
 @ApiTags('Ads')
 @Controller('/ads')
 export class AdsController {
-  constructor(private _adsService: AdsService) {}
+  constructor(
+    private _adsService: AdsService,
+    private _adsDraftService: AdsDraftService
+  ) {}
 
   @Get('/organizations')
   async organizations(@GetUserFromRequest() user: User) {
@@ -61,6 +68,21 @@ export class AdsController {
     @Body() body: AdLandingDto
   ) {
     return this._adsService.landing(user.id, body);
+  }
+
+  // The agent drafts a new campaign from the brief, in the background
+  @Post('/draft')
+  async draft(@GetUserFromRequest() user: User, @Body() body: AdDraftStartDto) {
+    return this._adsDraftService.draft(user.id, body);
+  }
+
+  // One copy written with AI for the form: nothing is saved
+  @Post('/copies/write')
+  async writeCopy(
+    @GetUserFromRequest() user: User,
+    @Body() body: AdCopyWriteDto
+  ) {
+    return this._adsDraftService.writeCopy(user.id, body);
   }
 
   @Get('/')
@@ -145,5 +167,24 @@ export class AdsController {
     @Param('id') id: string
   ) {
     return this._adsService.discardChanges(user.id, id);
+  }
+
+  @Post('/:id/draft/stop')
+  async stopDraft(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsDraftService.stopDraft(user.id, id);
+  }
+
+  @Post('/:id/draft/retry')
+  async retryDraft(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsDraftService.retryDraft(user.id, id);
+  }
+
+  @Post('/:id/draft/again')
+  async draftAgain(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdRedraftDto
+  ) {
+    return this._adsDraftService.draftAgain(user.id, id, body);
   }
 }

@@ -13,8 +13,9 @@ import {
   Prisma,
   Role,
 } from '@prisma/client';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { extname } from 'path';
+import { PRODUCT_ASSET_SLOTS } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 
 export type AdAudience = {
   ageMin: number | null;
@@ -38,9 +39,111 @@ export type AdDraftInput = {
     text: string;
     author: AdAuthor;
     originalAiText?: string | null;
+    // an existing copy keeps its author unless the save decided it again
+    setAuthor?: boolean;
+    // the id a new copy is created with, when a line of the agent draft
+    // points at it
+    newId?: string;
   }[];
   assets: { id?: string; mediaId: string }[];
 };
+
+// The lines the agent writes
+export type AdDraftLineKey =
+  | 'name'
+  | 'objective'
+  | 'dailyBudget'
+  | 'landingUrl'
+  | 'audience'
+  | 'platforms'
+  | 'copyShort'
+  | 'copyLong'
+  | 'copyAggressive'
+  | 'assets';
+
+// Why a line the agent did not reason about has its value: the screen
+// translates the code
+export type AdDraftNote =
+  | 'BRIEF_URL'
+  | 'PRODUCT_URL'
+  | 'PLATFORMS_ALL'
+  | 'ASSETS_PRODUCT'
+  | 'ASSETS_NEWEST'
+  | 'BUDGET_MINIMUM'
+  | 'BUDGET_LOWERED';
+
+// value: name string, objective AdObjective, dailyBudget cents, landingUrl
+// string, audience AdAudience, platforms AdPlatform[], a copy its text (the
+// row in copyId), assets mediaId[]. writtenAt (ISO) is when the agent, or the
+// person who filled a line it never wrote, wrote it
+export interface AdDraftLine {
+  key: AdDraftLineKey;
+  author: 'AI' | 'HUMAN';
+  value: unknown;
+  originalAi: unknown;
+  rationale: string;
+  note: AdDraftNote | null;
+  editedById: string | null;
+  writtenAt: string;
+  copyId?: string;
+}
+
+// What the agent read: the "The agent read" chips
+export interface AdDraftSources {
+  brandVoice: boolean;
+  positioning: boolean;
+  productId: string | null;
+  productName: string | null;
+  mediaCount: number | null;
+}
+
+// AdCampaign.draftLines. Every run of the agent (a new draft, Try again,
+// Draft again) has its own runId and startedAt, and starts at the 1-based
+// line from; sources is null until the agent read the Brand Hub
+export interface AdDraftState {
+  runId: string;
+  startedAt: string;
+  from: number;
+  sources: AdDraftSources | null;
+  lines: AdDraftLine[];
+}
+
+export type AdDraftFailureReason =
+  | 'NO_AUDIENCE'
+  | 'NO_LANDING'
+  | 'NO_MEDIA'
+  | 'LIMIT_FULL'
+  | 'TIMEOUT'
+  | 'ERROR';
+
+// AdCampaign.draftFailure: line is 1-based, as people see it
+export interface AdDraftFailure {
+  line: number;
+  key: AdDraftLineKey;
+  reason: AdDraftFailureReason;
+}
+
+// What a save decided about who wrote the lines of an agent draft (Ruling
+// B-8), written with the campaign. clearFailure: a person wrote the line the
+// agent stopped at
+export interface AdDraftProvenance {
+  draftLines: AdDraftState;
+  editedByIds: string[];
+  clearFailure: boolean;
+}
+
+// The campaign columns a line of the agent writes
+export type AdDraftColumns = Partial<
+  Pick<
+    AdDraftInput,
+    | 'name'
+    | 'objective'
+    | 'landingUrl'
+    | 'platforms'
+    | 'audience'
+    | 'dailyBudgetCents'
+  >
+>;
 
 const mediaSelect = {
   id: true,
@@ -89,6 +192,21 @@ export type AdCampaignRow = Prisma.AdCampaignGetPayload<{
   include: typeof rowInclude;
 }>;
 
+const orgLimitSelect = {
+  id: true,
+  name: true,
+  adsCurrency: true,
+  adsMonthlyLimitCents: true,
+  adsWarnPercent: true,
+} satisfies Prisma.OrganizationSelect;
+
+// The files the media library shows: not deleted, not still being normalized
+const readyMedia = (orgId: string) => ({
+  organizationId: orgId,
+  deletedAt: null as null,
+  status: { not: 'processing' },
+});
+
 const liveStatuses = [
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
@@ -97,11 +215,43 @@ const liveStatuses = [
 
 const newTrackingKey = () => `uc_${randomBytes(3).toString('hex')}`;
 
+// A tracking key that is already taken aborts the write, so it is tried again
+// with a new key
+const withTrackingKey = async <T>(
+  write: (trackingKey: string) => Promise<T>
+) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write(newTrackingKey());
+    } catch (err) {
+      const taken =
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002';
+      if (!taken || attempt >= 4) {
+        throw err;
+      }
+    }
+  }
+};
+
+// The Draft tab shows the drafts the agent is still writing
+const withDrafting = (statuses: AdCampaignStatus[]) =>
+  statuses.includes(AdCampaignStatus.DRAFT)
+    ? [...statuses, AdCampaignStatus.DRAFTING]
+    : statuses;
+
 // "Image A", "Video B": the letter comes from the position
 const assetLabel = (kind: AdAssetKind, position: number) =>
   `${kind === AdAssetKind.VIDEO ? 'Video' : 'Image'} ${String.fromCharCode(
     65 + (position % 26)
   )}`;
+
+// Who wrote a copy: a person is its author, a copy of the agent has none
+const copyAuthor = (copy: AdDraftInput['copies'][number], userId: string) => ({
+  author: copy.author,
+  authorId: copy.author === AdAuthor.HUMAN ? userId : null,
+  originalAiText: copy.originalAiText,
+});
 
 const campaignData = (data: AdDraftInput) => ({
   name: data.name,
@@ -120,6 +270,8 @@ export class AdsRepository {
     private _user: PrismaRepository<'user'>,
     private _organization: PrismaRepository<'organization'>,
     private _media: PrismaRepository<'media'>,
+    private _brandDna: PrismaRepository<'brandDna'>,
+    private _product: PrismaRepository<'product'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -133,75 +285,91 @@ export class AdsRepository {
           role: { in: [Role.ADMIN, Role.SUPERADMIN] },
           organization: { deletedAt: null },
         },
-        select: {
-          organization: {
-            select: {
-              id: true,
-              name: true,
-              adsCurrency: true,
-              adsMonthlyLimitCents: true,
-              adsWarnPercent: true,
-            },
-          },
-        },
+        select: { organization: { select: orgLimitSelect } },
       });
 
     return memberships.map(({ organization }) => organization);
   }
 
+  // The limit settings of one organization, whoever asks
+  orgLimit(orgId: string) {
+    return this._organization.model.organization.findFirst({
+      where: { id: orgId, deletedAt: null },
+      select: orgLimitSelect,
+    });
+  }
+
   // Campaign, copies and assets in one transaction. A tracking key that is
   // already taken aborts the transaction, so the whole write is tried again
-  async create(orgId: string, userId: string, data: AdDraftInput) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await this._transaction.model.$transaction(async (tx) => {
-          const media = await this.mediaKinds(tx, orgId, data.assets);
-          const { id } = await tx.adCampaign.create({
-            data: {
-              organizationId: orgId,
-              createdById: userId,
-              trackingKey: newTrackingKey(),
-              ...campaignData(data),
-              copies: {
-                create: data.copies.map((copy, position) => ({
-                  position,
-                  name: copy.name,
-                  text: copy.text,
-                  author: copy.author,
-                  authorId: copy.author === AdAuthor.HUMAN ? userId : null,
-                  originalAiText: copy.originalAiText,
-                })),
-              },
-              assets: {
-                create: data.assets.map((asset, position) => ({
-                  position,
-                  mediaId: asset.mediaId,
-                  kind: media[asset.mediaId],
-                  label: assetLabel(media[asset.mediaId], position),
-                })),
-              },
+  create(orgId: string, userId: string, data: AdDraftInput) {
+    return withTrackingKey((trackingKey) =>
+      this._transaction.model.$transaction(async (tx) => {
+        const media = await this.mediaKinds(tx, orgId, data.assets);
+        const { id } = await tx.adCampaign.create({
+          data: {
+            organizationId: orgId,
+            createdById: userId,
+            trackingKey,
+            ...campaignData(data),
+            copies: {
+              create: data.copies.map((copy, position) => ({
+                position,
+                name: copy.name,
+                text: copy.text,
+                ...copyAuthor(copy, userId),
+              })),
             },
-            select: { id: true },
-          });
-
-          return { id };
+            assets: {
+              create: data.assets.map((asset, position) => ({
+                position,
+                mediaId: asset.mediaId,
+                kind: media[asset.mediaId],
+                label: assetLabel(media[asset.mediaId], position),
+              })),
+            },
+          },
+          select: { id: true },
         });
-      } catch (err) {
-        const taken =
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === 'P2002';
-        if (!taken || attempt >= 4) {
-          throw err;
-        }
-      }
-    }
+
+        return { id };
+      })
+    );
+  }
+
+  // An empty campaign the agent drafts from the brief: nobody created it.
+  // Its first run starts with it
+  createDrafting(orgId: string, brief: string) {
+    const draftLines: AdDraftState = {
+      runId: randomUUID(),
+      startedAt: new Date().toISOString(),
+      from: 1,
+      sources: null,
+      lines: [],
+    };
+
+    return withTrackingKey((trackingKey) =>
+      this._campaign.model.adCampaign.create({
+        data: {
+          organizationId: orgId,
+          status: AdCampaignStatus.DRAFTING,
+          createdByAi: true,
+          brief,
+          trackingKey,
+          audience: { ageMin: null, ageMax: null, interests: [] },
+          draftLines: draftLines as unknown as Prisma.InputJsonValue,
+        },
+        select: { id: true },
+      })
+    );
   }
 
   // Rows that are not in the input are soft-deleted, the others are updated by
   // id (an id of another campaign is created new), and positions are renumbered
   // With a guard, the status and organization change in the same transaction,
-  // only while the status is one of guard.from: false means somebody changed it
-  // first and nothing was written
+  // only while the status is one of guard.from (and the campaign is as it was
+  // read, when expectedUpdatedAt is given): false means somebody changed it
+  // first and nothing was written. The lines of an agent draft and who edited
+  // them are written with it
   replaceDraft(
     id: string,
     userId: string,
@@ -210,15 +378,33 @@ export class AdsRepository {
       from: AdCampaignStatus[];
       status: AdCampaignStatus;
       organizationId: string;
-    }
+      expectedUpdatedAt?: Date;
+    },
+    provenance?: AdDraftProvenance
   ) {
     return this._transaction.model.$transaction(async (tx) => {
+      const lines = provenance
+        ? {
+            draftLines:
+              provenance.draftLines as unknown as Prisma.InputJsonValue,
+            editedByIds: provenance.editedByIds,
+            ...(provenance.clearFailure ? { draftFailure: Prisma.DbNull } : {}),
+          }
+        : {};
       let organizationId: string;
       if (guard) {
         const { count } = await tx.adCampaign.updateMany({
-          where: { id, status: { in: guard.from }, deletedAt: null },
+          where: {
+            id,
+            status: { in: guard.from },
+            deletedAt: null,
+            ...(guard.expectedUpdatedAt
+              ? { updatedAt: guard.expectedUpdatedAt }
+              : {}),
+          },
           data: {
             ...campaignData(data),
+            ...lines,
             status: guard.status,
             organizationId: guard.organizationId,
           },
@@ -230,7 +416,7 @@ export class AdsRepository {
       } else {
         ({ organizationId } = await tx.adCampaign.update({
           where: { id },
-          data: campaignData(data),
+          data: { ...campaignData(data), ...lines },
           select: { organizationId: true },
         }));
       }
@@ -252,20 +438,22 @@ export class AdsRepository {
       for (const [position, copy] of data.copies.entries()) {
         const fields = { position, name: copy.name, text: copy.text };
         if (copy.id && copyIds.has(copy.id)) {
-          // an existing copy keeps its author, authorId and originalAiText
+          // an existing copy keeps its author, authorId and originalAiText,
+          // unless the save decided them again
           await tx.adCopy.update({
             where: { id: copy.id },
-            data: fields,
+            data: copy.setAuthor
+              ? { ...fields, ...copyAuthor(copy, userId) }
+              : fields,
             select: { id: true },
           });
         } else {
           await tx.adCopy.create({
             data: {
+              ...(copy.newId ? { id: copy.newId } : {}),
               adCampaignId: id,
               ...fields,
-              author: copy.author,
-              authorId: copy.author === AdAuthor.HUMAN ? userId : null,
-              originalAiText: copy.originalAiText,
+              ...copyAuthor(copy, userId),
             },
             select: { id: true },
           });
@@ -317,7 +505,9 @@ export class AdsRepository {
       where: {
         organizationId: { in: orgIds },
         deletedAt: null,
-        ...(filter.statuses ? { status: { in: filter.statuses } } : {}),
+        ...(filter.statuses
+          ? { status: { in: withDrafting(filter.statuses) } }
+          : {}),
         ...(filter.madeBy ? { createdByAi: filter.madeBy === 'AI' } : {}),
       },
       include: rowInclude,
@@ -349,6 +539,9 @@ export class AdsRepository {
     for (const group of groups) {
       counts[group.status] = group._count._all;
     }
+    // counted once, in the Draft tab
+    counts[AdCampaignStatus.DRAFT] += counts[AdCampaignStatus.DRAFTING];
+    counts[AdCampaignStatus.DRAFTING] = 0;
 
     return counts;
   }
@@ -749,6 +942,251 @@ export class AdsRepository {
     return this._media.model.media.findMany({
       where: { organizationId: orgId, id: { in: ids }, deletedAt: null },
       select: mediaSelect,
+    });
+  }
+
+  // What the agent reads of a campaign it drafts
+  draftCampaign(id: string) {
+    return this._campaign.model.adCampaign.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        brief: true,
+        draftLines: true,
+        updatedAt: true,
+        organization: { select: { adsCurrency: true } },
+        copies: {
+          where: { deletedAt: null },
+          orderBy: { position: 'asc' },
+          select: { id: true, text: true, author: true },
+        },
+      },
+    });
+  }
+
+  // What the agent reads of the Brand Hub: which texts exist (the brand
+  // context has the texts), the audience and the Active Products
+  async draftSources(orgId: string) {
+    const [brandDna, products] = await Promise.all([
+      this._brandDna.model.brandDna.findUnique({
+        where: { organizationId: orgId },
+        select: {
+          brandVoiceMd: true,
+          positioningMd: true,
+          audienceAgeMin: true,
+          audienceAgeMax: true,
+          audienceInterests: true,
+        },
+      }),
+      this._product.model.product.findMany({
+        where: { organizationId: orgId, active: true, deletedAt: null },
+        select: {
+          id: true,
+          name: true,
+          valuePropositionMd: true,
+          landingUrl: true,
+          files: {
+            where: {
+              organizationId: orgId,
+              slot: { in: PRODUCT_ASSET_SLOTS },
+              publicUrl: { not: null },
+            },
+            select: { publicUrl: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+
+    return {
+      brandVoice: !!brandDna?.brandVoiceMd?.trim(),
+      positioning: !!brandDna?.positioningMd?.trim(),
+      audience: {
+        ageMin: brandDna?.audienceAgeMin ?? null,
+        ageMax: brandDna?.audienceAgeMax ?? null,
+        interests: brandDna?.audienceInterests ?? [],
+      },
+      products,
+    };
+  }
+
+  // The Media rows behind these addresses (the files of a Product)
+  mediaByPaths(orgId: string, paths: string[]) {
+    return this._media.model.media.findMany({
+      where: { ...readyMedia(orgId), path: { in: paths } },
+      select: { id: true, path: true },
+    });
+  }
+
+  newestMedia(orgId: string, take: number) {
+    return this._media.model.media.findMany({
+      where: readyMedia(orgId),
+      orderBy: { createdAt: 'desc' },
+      take,
+      select: { id: true, path: true },
+    });
+  }
+
+  // One line of the agent: the line in draftLines (in place of the one with
+  // the same key), its columns, and the copy or the assets it wrote, in one
+  // transaction. Only while the campaign is DRAFTING in the run that wrote
+  // it, as it was read, and the line (or its copy) is not written by a
+  // person: false means nothing was written
+  writeDraftLine(
+    id: string,
+    runId: string | undefined,
+    line: AdDraftLine,
+    columns: AdDraftColumns,
+    rows: { copy?: { name: string; text: string }; mediaIds?: string[] } = {}
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const campaign = await tx.adCampaign.findFirst({
+        where: { id, status: AdCampaignStatus.DRAFTING, deletedAt: null },
+        select: { organizationId: true, updatedAt: true, draftLines: true },
+      });
+      const state = campaign?.draftLines as unknown as AdDraftState | null;
+      if (!campaign || !state || state.runId !== runId) {
+        return false;
+      }
+
+      // a person may have written the line since the agent read it (a run
+      // that was ended can still have a call in flight)
+      const stored = state.lines.find(({ key }) => key === line.key);
+      const copy =
+        rows.copy && line.copyId
+          ? await tx.adCopy.findFirst({
+              where: { id: line.copyId, adCampaignId: id, deletedAt: null },
+              select: { id: true, author: true },
+            })
+          : null;
+      if (stored?.author === 'HUMAN' || copy?.author === AdAuthor.HUMAN) {
+        return false;
+      }
+
+      // the AI copy of this line is rewritten, a missing one gets a new row
+      const entry = rows.copy
+        ? { ...line, copyId: copy?.id ?? randomUUID() }
+        : line;
+      const lines = state.lines.some(({ key }) => key === line.key)
+        ? state.lines.map((item) => (item.key === line.key ? entry : item))
+        : [...state.lines, entry];
+      const draftLines: AdDraftState = {
+        ...state,
+        sources:
+          rows.mediaIds && state.sources
+            ? { ...state.sources, mediaCount: rows.mediaIds.length }
+            : state.sources,
+        lines,
+      };
+
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: AdCampaignStatus.DRAFTING,
+          deletedAt: null,
+          updatedAt: campaign.updatedAt,
+        },
+        data: {
+          ...columns,
+          audience: columns.audience as unknown as Prisma.InputJsonValue,
+          draftLines: draftLines as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      if (rows.copy) {
+        const fields = {
+          name: rows.copy.name,
+          text: rows.copy.text,
+          originalAiText: rows.copy.text,
+        };
+        if (copy) {
+          await tx.adCopy.update({
+            where: { id: copy.id },
+            data: fields,
+            select: { id: true },
+          });
+        } else {
+          const last = await tx.adCopy.aggregate({
+            where: { adCampaignId: id, deletedAt: null },
+            _max: { position: true },
+          });
+          await tx.adCopy.create({
+            data: {
+              id: entry.copyId,
+              adCampaignId: id,
+              position: (last._max.position ?? -1) + 1,
+              ...fields,
+              author: AdAuthor.AI,
+            },
+            select: { id: true },
+          });
+        }
+      }
+
+      // the assets line picks all the files: they replace the ones there
+      if (rows.mediaIds) {
+        const assets = rows.mediaIds.map((mediaId) => ({ mediaId }));
+        const media = await this.mediaKinds(
+          tx,
+          campaign.organizationId,
+          assets
+        );
+        await tx.adAsset.updateMany({
+          where: { adCampaignId: id, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+        for (const [position, { mediaId }] of assets.entries()) {
+          await tx.adAsset.create({
+            data: {
+              adCampaignId: id,
+              position,
+              mediaId,
+              kind: media[mediaId],
+              label: assetLabel(media[mediaId], position),
+            },
+            select: { id: true },
+          });
+        }
+      }
+
+      return true;
+    });
+  }
+
+  // The failure of a line, only while the campaign is DRAFTING in the run
+  // that failed: a run that was ended cannot fail the next one. false means
+  // nothing was written
+  failDraft(id: string, runId: string | undefined, failure: AdDraftFailure) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const campaign = await tx.adCampaign.findFirst({
+        where: { id, status: AdCampaignStatus.DRAFTING, deletedAt: null },
+        select: { updatedAt: true, draftLines: true },
+      });
+      const state = campaign?.draftLines as unknown as AdDraftState | null;
+      if (!campaign || state?.runId !== runId) {
+        return false;
+      }
+
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: AdCampaignStatus.DRAFTING,
+          deletedAt: null,
+          updatedAt: campaign.updatedAt,
+        },
+        data: {
+          status: AdCampaignStatus.DRAFT,
+          draftFailure: failure as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return count > 0;
     });
   }
 

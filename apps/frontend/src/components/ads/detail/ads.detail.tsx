@@ -168,6 +168,14 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const endButton = button(t('ads_end', 'End'), end);
 
   const byStatus: Partial<Record<AdCampaignView['status'], ReactNode[]>> = {
+    // The agent is writing it: the form shows the lines and can stop it
+    DRAFTING: [
+      button(
+        t('ads_open_draft', 'Open draft'),
+        () => router.push(`/ads/${id}/edit`),
+        'primary'
+      ),
+    ],
     DRAFT: [edit],
     AWAITING_APPROVAL: [
       button(t('ads_back_to_draft', 'Back to draft'), () =>

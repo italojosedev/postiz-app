@@ -22,3 +22,4 @@ export * from './clipping.workflow';
 export * from './encrypt.tokens.workflow';
 export * from './sales.prospect.search.workflow';
 export * from './sales.win.back.sweep.workflow';
+export * from './ads.draft.workflow';

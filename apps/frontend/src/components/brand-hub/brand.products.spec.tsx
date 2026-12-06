@@ -79,6 +79,7 @@ const product = (id: string, name: string, assets: any[] = []) => ({
   name,
   description: `${name} description`,
   valueProposition: '## Pains it solves\n- Posting by hand.',
+  landingUrl: null as string | null,
   active: true,
   createdAt: '2026-12-01T10:00:00.000Z',
   updatedAt: '2026-12-01T10:00:00.000Z',
@@ -294,6 +295,7 @@ describe('BrandProducts', () => {
       name: 'Postiz Cloud Pro',
       description: 'Postiz Cloud description',
       valueProposition: '## Pains it solves\n- Posting by hand.',
+      landingUrl: '',
     });
     expect(calls[1][0]).toBe('/brand-hub/products/p1/assets/a1');
     expect(calls[1][1].method).toBe('DELETE');
@@ -905,6 +907,7 @@ describe('BrandProducts', () => {
         name: 'Postiz Studio',
         description: '',
         valueProposition: '## Pains it solves\n- Editing by hand.',
+        landingUrl: '',
         active: false,
       });
       expect(state.fetch.mock.calls[1][0]).toBe(
@@ -912,6 +915,31 @@ describe('BrandProducts', () => {
       );
       expect(state.mutateProducts).toHaveBeenCalled();
       expect(state.mutateExport).toHaveBeenCalled();
+    });
+
+    it('sends landingUrl on save', async () => {
+      state.fetch = vi.fn(async () =>
+        jsonResponse(201, product('p9', 'Postiz Studio'))
+      );
+      const { modal } = await openModal();
+
+      fireEvent.change(field('Name', modal), {
+        target: { value: 'Postiz Studio' },
+      });
+      fireEvent.change(field('Value proposition', modal), {
+        target: { value: '## Pains it solves\n- Editing by hand.' },
+      });
+      fireEvent.change(field('Landing page', modal), {
+        target: { value: 'https://postiz.com/studio' },
+      });
+      await act(async () => {
+        fireEvent.click(button('Add product', modal));
+      });
+
+      await waitFor(() => expect(state.fetch).toHaveBeenCalled());
+      expect(JSON.parse(state.fetch.mock.calls[0][1].body).landingUrl).toBe(
+        'https://postiz.com/studio'
+      );
     });
 
     it('keeps the Product on a partial upload and offers Retry and Done', async () => {

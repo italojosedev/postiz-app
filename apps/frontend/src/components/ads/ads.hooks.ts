@@ -30,6 +30,77 @@ export interface AdAudience {
   }[];
 }
 
+// The lines of an agent draft, see AdDraftLine of the backend ads.repository
+export type AdDraftLineKey =
+  | 'name'
+  | 'objective'
+  | 'dailyBudget'
+  | 'landingUrl'
+  | 'audience'
+  | 'platforms'
+  | 'copyShort'
+  | 'copyLong'
+  | 'copyAggressive'
+  | 'assets';
+
+// Why a line the agent did not reason about has its value; the screen
+// translates it (Ruling B-2)
+export type AdDraftNote =
+  | 'BRIEF_URL'
+  | 'PRODUCT_URL'
+  | 'PLATFORMS_ALL'
+  | 'ASSETS_PRODUCT'
+  | 'ASSETS_NEWEST'
+  | 'BUDGET_MINIMUM'
+  | 'BUDGET_LOWERED';
+
+export type AdDraftFailureReason =
+  | 'NO_AUDIENCE'
+  | 'NO_LANDING'
+  | 'NO_MEDIA'
+  | 'LIMIT_FULL'
+  | 'TIMEOUT'
+  | 'ERROR';
+
+// value: name string, objective AdObjective, dailyBudget cents, landingUrl
+// string, audience AdAudience, platforms AdPlatform[], a copy its text (the
+// copy in copyId), assets mediaId[]. writtenAt (ISO) is when it was written
+export interface AdDraftLineView {
+  key: AdDraftLineKey;
+  author: AdAuthor;
+  value: unknown;
+  originalAi: unknown;
+  rationale: string;
+  note: AdDraftNote | null;
+  editedById: string | null;
+  writtenAt: string;
+  copyId?: string;
+  editedBy: { id: string; name: string } | null;
+}
+
+export interface AdDraftSources {
+  brandVoice: boolean;
+  positioning: boolean;
+  productId: string | null;
+  productName: string | null;
+  mediaCount: number | null;
+}
+
+// null for a campaign written by hand. startedAt and from (1-based) are the
+// run that wrote last, or writes now
+export interface AdDraftView {
+  startedAt: string | null;
+  from: number;
+  sources: AdDraftSources | null;
+  lines: AdDraftLineView[];
+  // line is 1-based, as people see it
+  failure: {
+    line: number;
+    key: AdDraftLineKey;
+    reason: AdDraftFailureReason;
+  } | null;
+}
+
 // Mirrors AdCampaignView of the backend AdsService
 export interface AdCampaignView {
   id: string;
@@ -77,6 +148,8 @@ export interface AdCampaignView {
   }[];
   variants: { id: string; code: string; copyId: string; assetId: string }[];
   hasPendingChanges: boolean;
+  brief: string | null;
+  draft: AdDraftView | null;
 }
 
 export interface AdCheck {
@@ -152,8 +225,39 @@ export interface AdDraftBody {
   platforms: AdPlatform[];
   audience: AdAudience;
   dailyBudgetCents: number;
-  copies: { id?: string; name: string; text: string }[];
+  // A copy written with AI is sent with author AI and the text the agent wrote
+  // (Ruling B-7); any other copy as { id, name, text }
+  copies: {
+    id?: string;
+    name: string;
+    text: string;
+    author?: AdAuthor;
+    originalAiText?: string;
+  }[];
   assets: { id?: string; mediaId: string }[];
+}
+
+// One copy written with AI for the form, with what the form holds now as
+// context; nothing is saved
+export interface AdCopyWriteBody {
+  organizationId: string;
+  name: string;
+  // The text to rewrite; without it a new copy is written
+  rewrite?: string;
+  context: {
+    name?: string;
+    objective?: AdObjective;
+    landingUrl?: string;
+    interests?: string[];
+    otherCopies: string[];
+  };
+}
+
+export interface AdWrittenCopy {
+  name: string;
+  text: string;
+  author: 'AI';
+  originalAiText: string;
 }
 
 export interface AdRunningBody {
@@ -247,12 +351,15 @@ export const useAdCounts = (
   return useSWR<AdCounts>(noOrgs(orgIds) ? null : `ads-${url}`, load);
 };
 
+// While the agent writes, the lines are read again every 2 seconds
 export const useAdCampaign = (id: string | null) => {
   const fetch = useFetch();
   const load = useCallback(async () => {
     return (await fetch(`/ads/${id}`)).json();
   }, [id]);
-  return useSWR<AdCampaignView>(id ? `ads-/ads/${id}` : null, load);
+  return useSWR<AdCampaignView>(id ? `ads-/ads/${id}` : null, load, {
+    refreshInterval: (data) => (data?.status === 'DRAFTING' ? 2000 : 0),
+  });
 };
 
 export const useAdLimits = (orgIds: string[] | null) => {
@@ -326,6 +433,16 @@ export const useAdActions = () => {
       call<AdCampaignView>(`/ads/${id}/changes/discard`, 'POST'),
     saveLimits: (body: AdLimitsBody) =>
       call<AdLimitView[]>('/ads/limits', 'PUT', body),
+    draft: (body: { organizationId: string; brief: string }) =>
+      call<AdCampaignView>('/ads/draft', 'POST', body),
+    stopDraft: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/draft/stop`, 'POST'),
+    retryDraft: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/draft/retry`, 'POST'),
+    draftAgain: (id: string, brief: string) =>
+      call<AdCampaignView>(`/ads/${id}/draft/again`, 'POST', { brief }),
+    writeCopy: (body: AdCopyWriteBody) =>
+      call<AdWrittenCopy>('/ads/copies/write', 'POST', body),
     checkLanding: (organizationId: string, url: string) =>
       call<{ ok: boolean; status: number | null }>(
         '/ads/check-landing',
