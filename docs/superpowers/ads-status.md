@@ -11,7 +11,7 @@ Last update: 2026-12-06
 |---|---|---|
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
-| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | In progress: Task 1 of 9 done (data model and provider contract). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
+| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | In progress: Tasks 1-2 of 9 done (data model and provider contract, Meta sign-in). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Not started |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
