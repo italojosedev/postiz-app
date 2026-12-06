@@ -32,6 +32,8 @@ import { MobileSearch } from '@gitroom/frontend/components/sales/search/mobile.s
 const RADII = [1, 5, 15, 30, 50];
 const LIMITS = [20, 40, 60];
 const ESTIMATE_DEBOUNCE_MS = 400;
+// the longest text ProspectSearchDto accepts
+const SEARCH_TEXT_MAX = 120;
 
 // "Enterprise (phone, website, rating)" is named "Enterprise" in a sentence
 const skuName = (label: string) => label.split(' (')[0];
@@ -93,7 +95,13 @@ export const SearchForm: FC = () => {
     if (!plan) {
       return;
     }
-    setText(plan.icp.categories.join(', '));
+    // the categories that fit the search text, whole ones only
+    setText(
+      plan.icp.categories.reduce((text, category) => {
+        const next = text ? `${text}, ${category}` : category;
+        return next.length <= SEARCH_TEXT_MAX ? next : text;
+      }, '')
+    );
     if (plan.icp.city) {
       setCity(plan.icp.city);
     }
@@ -217,7 +225,7 @@ export const SearchForm: FC = () => {
             id="search-text"
             className={inputClass}
             value={text}
-            maxLength={120}
+            maxLength={SEARCH_TEXT_MAX}
             onChange={(event) => setText(event.target.value)}
           />
           <button

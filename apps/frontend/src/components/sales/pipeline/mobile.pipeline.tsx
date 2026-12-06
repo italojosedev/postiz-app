@@ -51,7 +51,7 @@ const SwipeCard: FC<{
         <button
           type="button"
           onClick={() => move(deal, next)}
-          className="absolute inset-y-0 end-0 w-[110px] bg-[#612bd3] text-white flex flex-col items-center justify-center text-[12px]"
+          className="absolute inset-y-0 end-0 w-[110px] bg-btnPrimary text-white flex flex-col items-center justify-center text-[12px]"
         >
           {t('sales_move_to', 'Move to')}
           <b className="text-[15px]">{nextLabel}</b>
@@ -72,7 +72,7 @@ const SwipeCard: FC<{
   );
 };
 
-// Mobile (#18): the stages as tabs that scroll sideways, the cards of the
+// Mobile: the stages as tabs that scroll sideways, the cards of the
 // current one below
 export const MobilePipeline: FC<{
   stages: StageKey[];

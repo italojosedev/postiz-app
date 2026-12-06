@@ -3,7 +3,7 @@
 import { FC, ReactNode } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
-// Mobile (#21): the same form and recent searches on a single column, under a
+// Mobile: the same form and recent searches on a single column, under a
 // short heading and above the note on the hard limit
 export const MobileSearch: FC<{ children: ReactNode }> = ({ children }) => {
   const t = useT();

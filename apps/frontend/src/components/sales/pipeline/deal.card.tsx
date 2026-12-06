@@ -96,7 +96,7 @@ export const DealCard: FC<{
         </span>
         <span
           title={deal.owner.name || ''}
-          className="w-[22px] h-[22px] rounded-full bg-[#612bd3] text-white text-[9px] font-[600] flex items-center justify-center"
+          className="w-[22px] h-[22px] rounded-full bg-btnPrimary text-white text-[9px] font-[600] flex items-center justify-center"
         >
           {initialsOf(deal.owner.name)}
         </span>

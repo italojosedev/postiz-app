@@ -3,7 +3,7 @@
 import { FC, ReactNode } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
-// Mobile (#24): only the manual form; a spreadsheet is a computer's job
+// Mobile: only the manual form; a spreadsheet is a computer's job
 export const MobileAdd: FC<{ children: ReactNode }> = ({ children }) => {
   const t = useT();
 

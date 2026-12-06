@@ -4,7 +4,7 @@ import { FC, ReactNode } from 'react';
 import Link from 'next/link';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
-// Mobile (#27): a back link, then the list and the add form in one column
+// Mobile: a back link, then the list and the add form in one column
 export const MobileOptOut: FC<{ children: ReactNode }> = ({ children }) => {
   const t = useT();
 

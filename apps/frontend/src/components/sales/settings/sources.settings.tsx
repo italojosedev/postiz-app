@@ -26,7 +26,6 @@ import {
   LOST_REASONS,
   useLostReasonLabels,
 } from '@gitroom/frontend/components/sales/pipeline/lost.reason.modal';
-import { MobileSettings } from '@gitroom/frontend/components/sales/settings/mobile.settings';
 
 const QUOTAS_URL = 'https://console.cloud.google.com/google/maps-apis/quotas';
 
@@ -585,7 +584,7 @@ export const SourcesSettings: FC = () => {
 
   return (
     <SalesLayout active="settings">
-      {mobile ? <MobileSettings>{body}</MobileSettings> : body}
+      {mobile ? <div className="flex flex-col gap-[14px]">{body}</div> : body}
     </SalesLayout>
   );
 };

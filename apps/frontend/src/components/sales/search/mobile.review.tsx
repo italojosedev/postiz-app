@@ -134,7 +134,7 @@ const Group: FC<{ title: string; children: ReactNode }> = ({
   );
 };
 
-// Mobile (#19): one card per business, with the pipeline duplicates and the
+// Mobile: one card per business, with the pipeline duplicates and the
 // disqualified in collapsed groups below
 export const MobileReview: FC<
   CandidateActions & {

@@ -7,7 +7,7 @@ import { useSalesDeal } from '@gitroom/frontend/components/sales/sales.hooks';
 import { DealBody } from '@gitroom/frontend/components/sales/deal/deal.panel';
 import { CloseIcon } from '@gitroom/frontend/components/ui/icons';
 
-// Mobile (#23): the deal as a full screen
+// Mobile: the deal as a full screen
 export const MobileDeal: FC<{
   id: string;
   onClose: () => void;

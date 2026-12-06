@@ -86,6 +86,17 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
           exclude: [] as string[],
         },
       },
+      {
+        id: 'p2',
+        name: 'Everything',
+        icp: {
+          categories: Array.from(
+            { length: 30 },
+            (_v, i) => `category number ${String(i).padStart(2, '0')}`
+          ),
+          exclude: [] as string[],
+        },
+      },
     ],
   }),
   useSalesSearches: () => ({ data: [] as any[] }),
@@ -179,6 +190,24 @@ describe('Find businesses', () => {
     expect(
       screen.getByRole('link', { name: /Google key/ }).getAttribute('href')
     ).toBe('/sales/settings');
+  });
+
+  it('Use plan ICP keeps the search text within 120 characters, whole categories only', () => {
+    render(<SearchForm />);
+    fireEvent.change(screen.getByLabelText('Sales plan'), {
+      target: { value: 'p2' },
+    });
+    fireEvent.click(screen.getByText('Use plan ICP'));
+
+    const text = (screen.getByLabelText('What to look for') as HTMLInputElement)
+      .value;
+    expect(text.length).toBeLessThanOrEqual(120);
+    expect(text.startsWith('category number 00, category number 01')).toBe(
+      true
+    );
+    expect(
+      text.split(', ').every((part) => /^category number \d\d$/.test(part))
+    ).toBe(true);
   });
 
   it('the estimate text shows 60 of 1,000', async () => {
