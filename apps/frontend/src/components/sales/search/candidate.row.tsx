@@ -150,7 +150,10 @@ export const CandidateRow: FC<
         ) : candidate.duplicateOfDealId ? (
           <span className="text-[12px]">
             {t('sales_already_in_pipeline', 'Already in the pipeline')}{' '}
-            <Link href="/sales" className="underline">
+            <Link
+              href={`/sales?deal=${candidate.duplicateOfDealId}`}
+              className="underline"
+            >
               {t('sales_open_pipeline', 'Open')}
             </Link>
           </span>

@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, useRef, useState } from 'react';
+import { FC, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -148,6 +148,7 @@ export const PipelineBoard: FC<{ pipeline: SalesPipeline }> = ({
 }) => {
   const t = useT();
   const mobile = useIsMobile();
+  const router = useRouter();
   const params = useSearchParams();
   const winBack = pipeline === 'WIN_BACK';
   const owner = params.get('owner') || undefined;
@@ -166,7 +167,17 @@ export const PipelineBoard: FC<{ pipeline: SalesPipeline }> = ({
   const run = useDealCommand();
   const move = useMoveStage();
   const dragged = useRef<SalesDealView | null>(null);
-  const [selected, setSelected] = useState<string>();
+  // the open deal lives in the query, so a link opens its panel
+  const selected = params.get('deal') || undefined;
+  const setSelected = (id?: string) => {
+    const next = new URLSearchParams(params.toString());
+    if (id) {
+      next.set('deal', id);
+    } else {
+      next.delete('deal');
+    }
+    router.replace(`?${next.toString()}`);
+  };
 
   const stages: StageKey[] = winBack ? SALES_WIN_BACK_STAGES : SALES_STAGES;
   const reopen = async (deal: SalesDealView) => {

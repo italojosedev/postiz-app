@@ -244,6 +244,12 @@ describe('PipelineBoard', () => {
     expect(screen.getByText('Reopen')).toBeTruthy();
   });
 
+  it('?deal=x opens the panel of that deal', () => {
+    state.query = 'deal=x';
+    renderBoard();
+    expect(screen.getByLabelText('Close')).toBeTruthy();
+  });
+
   it('mobile renders tabs and Move to', () => {
     state.mobile = true;
     renderBoard();

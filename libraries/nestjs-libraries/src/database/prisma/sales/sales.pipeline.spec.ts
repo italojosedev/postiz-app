@@ -537,6 +537,30 @@ describe('SalesService pipeline', () => {
     expect(view.activities.some((item) => item.kind === 'NOTE')).toBe(true);
   });
 
+  it('company says whether its phone is on the opt-out list and never shows the organization', async () => {
+    const phone = `1190000${String(unique()).slice(-4)}`;
+    const phoneKey = prospect.normalizeKey('PHONE', phone)!;
+    const listed = await ctx.seedCompany(ctx.a.id, { phone, phoneKey });
+    const clean = await ctx.seedCompany(ctx.a.id, {
+      phone: '11911112222',
+      phoneKey: prospect.normalizeKey(
+        'PHONE',
+        `1191${String(unique()).slice(-7)}`
+      ),
+    });
+    await service.addSuppression(ctx.a.id, ctx.a.admin, {
+      kind: 'PHONE',
+      value: phone,
+      reason: 'asked to stop',
+    });
+
+    const view = await service.company(ctx.a.id, listed);
+    expect(view.suppressed).toBe(true);
+    expect((await service.company(ctx.a.id, clean)).suppressed).toBe(false);
+    expect(view).not.toHaveProperty('organizationId');
+    expect(view).not.toHaveProperty('deletedAt');
+  });
+
   it('deal of org B is 404 for org A', async () => {
     const id = await ctx.seedDeal(ctx.b.id);
     const companyId = await ctx.seedCompany(ctx.b.id);

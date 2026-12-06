@@ -1340,6 +1340,26 @@ export class ProspectService {
     return false;
   }
 
+  // True when any of the stored keys is on the opt-out list: one read per kind
+  async anySuppressed(
+    orgId: string,
+    keys: Record<SalesSuppressionKind, (string | null)[]>
+  ) {
+    for (const kind of Object.keys(keys) as SalesSuppressionKind[]) {
+      const hashes = keys[kind]
+        .filter((key): key is string => !!key)
+        .map((key) => this.hashKey(kind, key));
+      if (
+        hashes.length &&
+        (await this._salesRepository.suppressed(orgId, kind, hashes)).length
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   // `website` is the business's own site, never a shared host
   signalsFor(
     company: EnrichedCandidate,

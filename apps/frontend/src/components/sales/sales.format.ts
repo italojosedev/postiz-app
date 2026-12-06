@@ -1,7 +1,11 @@
 import dayjs from 'dayjs';
-import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  formatAdMoney,
+  serverMessage,
+} from '@gitroom/frontend/components/ads/ads.format';
 import type { AdCurrency } from '@gitroom/frontend/components/ads/ads.hooks';
 import type {
+  SalesActionResult,
   SalesPeriod,
   SalesPlanRates,
 } from '@gitroom/frontend/components/sales/sales.hooks';
@@ -47,3 +51,7 @@ export const daysIn = (date: string | Date) =>
 const CLOSED_STAGES = ['WON', 'LOST', 'CLOSED', 'REOPENED'];
 export const isClosedStage = (stage: string | null) =>
   !!stage && CLOSED_STAGES.includes(stage);
+
+// The reason a refused call gave, if it gave one
+export const failureReason = (result: SalesActionResult<unknown>) =>
+  'body' in result ? serverMessage(result.body) : '';

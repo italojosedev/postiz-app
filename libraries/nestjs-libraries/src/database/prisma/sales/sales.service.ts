@@ -207,12 +207,35 @@ export class SalesService {
       throw new HttpException('Company not found', 404);
     }
 
-    const { contacts, deals, activities, ...fields } = company;
+    const { contacts, deals, activities } = company;
+    const suppressed = await this._prospectService.anySuppressed(orgId, {
+      EMAIL: contacts.map((contact) => contact.emailKey),
+      PHONE: [company.phoneKey, ...contacts.map((contact) => contact.phoneKey)],
+      DOMAIN: [company.domainKey],
+    });
+
     return {
-      ...fields,
-      createdAt: fields.createdAt.toISOString(),
-      updatedAt: fields.updatedAt.toISOString(),
-      sourceFetchedAt: fields.sourceFetchedAt.toISOString(),
+      id: company.id,
+      name: company.name,
+      legalName: company.legalName,
+      cnpj: company.cnpj,
+      address: company.address,
+      city: company.city,
+      phone: company.phone,
+      website: company.website,
+      rating: company.rating,
+      reviewsCount: company.reviewsCount,
+      categories: company.categories,
+      cnae: company.cnae,
+      openedAt: company.openedAt?.toISOString() ?? null,
+      signals: company.signals,
+      source: company.source,
+      sourceRef: company.sourceRef,
+      sourceFetchedAt: company.sourceFetchedAt.toISOString(),
+      legalBasis: company.legalBasis,
+      createdAt: company.createdAt.toISOString(),
+      updatedAt: company.updatedAt.toISOString(),
+      suppressed,
       contacts: contacts.map((contact) => ({
         id: contact.id,
         name: contact.name,

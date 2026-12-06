@@ -313,6 +313,9 @@ describe('Review list', () => {
     expect(within(row).queryByRole('checkbox')).toBeNull();
     expect(within(row).getByText('Already in the pipeline')).toBeTruthy();
     expect(
+      within(row).getByText('Open').closest('a')!.getAttribute('href')
+    ).toBe('/sales?deal=d1');
+    expect(
       within(screen.getByTestId('candidate-a')).getByRole('checkbox')
     ).toBeTruthy();
   });

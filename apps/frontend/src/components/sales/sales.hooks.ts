@@ -174,6 +174,8 @@ export interface SalesCompanyView {
   sourceRef: string | null;
   sourceFetchedAt: string;
   legalBasis: string;
+  // the company, a contact or its domain is on the opt-out list
+  suppressed: boolean;
   createdAt: string;
   updatedAt: string;
   contacts: SalesContactView[];
