@@ -25,6 +25,8 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import {
+  AD_DRAFT_LINES,
+  AdDraftFailure,
   AdDraftLine,
   AdDraftState,
   AdsDraftService,
@@ -42,6 +44,22 @@ const AI_COPY = 'Run faster this spring.';
 
 const openai = { draftAdLine: vi.fn() };
 const brand = { buildForAgent: vi.fn() };
+// No real Temporal: a run is started and ended without a worker
+const temporal = {
+  client: {
+    getRawClient: () => ({ workflow: { start: async () => ({}) } }),
+    getWorkflowHandle: async () => ({ terminate: async () => undefined }),
+  },
+};
+
+// What the model answers for each kind of line
+const answers: Record<string, unknown> = {
+  product: { productId: null },
+  name: { value: 'Agent name', rationale: 'Names the offer.' },
+  objective: { value: AdObjective.SALES, rationale: 'It sells shoes.' },
+  budget: { amount: 25, rationale: 'The brief says 25 a day.' },
+  copy: { text: AI_COPY, rationale: 'Short and direct.' },
+};
 
 describe('Ads line provenance', () => {
   let ctx: AdsOrgs;
@@ -154,6 +172,66 @@ describe('Ads line provenance', () => {
       (line) => line.key === key
     )!;
 
+  // A draft of the agent that stopped at a line: the lines before it are AI
+  const failedDraft = async (
+    failure: AdDraftFailure,
+    lines: AdDraftLine[],
+    columns: {
+      name?: string;
+      objective?: AdObjective;
+      landingUrl?: string;
+      dailyBudgetCents?: number;
+    }
+  ) => {
+    const id = await ctx.seedCampaign(ctx.a.id, {
+      name: columns.name ?? '',
+      dailyBudgetCents: columns.dailyBudgetCents ?? 0,
+      status: AdCampaignStatus.DRAFT,
+      createdByAi: true,
+      brief: 'Spring sale.',
+    });
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: {
+        objective: columns.objective ?? null,
+        landingUrl: columns.landingUrl ?? '',
+        draftFailure: { ...failure },
+        draftLines: {
+          runId: 'run-1',
+          startedAt: new Date(Date.now() - 60000).toISOString(),
+          from: 1,
+          sources: {
+            brandVoice: false,
+            positioning: false,
+            productId: null,
+            productName: null,
+            mediaCount: null,
+          },
+          lines,
+        } as never,
+      },
+    });
+
+    return id;
+  };
+
+  // What adDraftWorkflow does after a run starts
+  const runLines = async (id: string, from: number) => {
+    const steps: Record<string, string> = {};
+    if (from === 1 && (await draft.start(id)) !== 'started') {
+      return steps;
+    }
+    for (const key of AD_DRAFT_LINES.slice(from - 1)) {
+      steps[key] = await draft.writeLine(id, key);
+      if (steps[key] === 'stopped' || steps[key] === 'failed') {
+        return steps;
+      }
+    }
+    await draft.finish(id);
+
+    return steps;
+  };
+
   const writeBody = (
     overrides: Partial<AdCopyWriteDto> = {}
   ): AdCopyWriteDto => ({
@@ -184,7 +262,7 @@ describe('Ads line provenance', () => {
       ads,
       brand as unknown as BrandContextService,
       openai as unknown as OpenaiService,
-      {} as TemporalService
+      temporal as unknown as TemporalService
     );
     imageA = await ctx.seedMedia(ctx.a.id, 'image');
     editor = ctx.b.admin;
@@ -566,5 +644,185 @@ describe('Ads line provenance', () => {
       status: 502,
       body: { reason: 'ERROR' },
     });
+  });
+
+  // A line the agent never wrote has no line yet: what a person writes there
+  // is theirs, so Draft again and Try again leave it alone
+  it('lines filled by hand after a failure are HUMAN and clear the failure; Draft again keeps them', async () => {
+    const id = await failedDraft(
+      { line: 5, key: 'audience', reason: 'NO_AUDIENCE' },
+      [
+        aiLine('name', 'Spring sale'),
+        aiLine('objective', AdObjective.SALES),
+        aiLine('dailyBudget', 1000),
+        aiLine('landingUrl', LANDING),
+      ],
+      {
+        name: 'Spring sale',
+        objective: AdObjective.SALES,
+        landingUrl: LANDING,
+        dailyBudgetCents: 1000,
+      }
+    );
+    const audience = {
+      ageMin: 25,
+      ageMax: 35,
+      interests: [{ label: 'Running' }],
+    };
+
+    const view = await ads.update(ctx.a.admin, id, {
+      ...form('', {
+        audience,
+        platforms: [AdPlatform.META],
+        copies: [{ name: 'Mine', text: 'Written by hand.' }],
+      }),
+    });
+
+    const saved = await campaign(id);
+    expect(saved.draftFailure).toBeNull();
+    expect(view.draft?.failure).toBeNull();
+    expect(saved.editedByIds).toEqual([ctx.a.admin]);
+    const human = {
+      author: 'HUMAN',
+      originalAi: null,
+      editedById: ctx.a.admin,
+      note: null,
+      rationale: '',
+    };
+    expect(await lineOf(id, 'audience')).toMatchObject({
+      ...human,
+      value: audience,
+    });
+    expect(await lineOf(id, 'platforms')).toMatchObject({
+      ...human,
+      value: [AdPlatform.META],
+    });
+    expect(await lineOf(id, 'assets')).toMatchObject({
+      ...human,
+      value: [imageA],
+    });
+    // the first copy by hand takes the first copy line
+    expect(await lineOf(id, 'copyShort')).toMatchObject({
+      ...human,
+      value: 'Written by hand.',
+      copyId: saved.copies[0].id,
+    });
+    expect(await lineOf(id, 'copyLong')).toBeUndefined();
+    // the lines the agent wrote stay its own
+    expect(await lineOf(id, 'name')).toMatchObject({ author: 'AI' });
+    const assetBefore = await ctx.prisma.adAsset.findFirstOrThrow({
+      where: { adCampaignId: id, deletedAt: null },
+    });
+
+    openai.draftAdLine.mockImplementation(
+      async (kind: string) => answers[kind]
+    );
+    await draft.draftAgain(ctx.a.admin, id, {
+      brief: `Autumn sale on ${LANDING}.`,
+    });
+    const steps = await runLines(id, 1);
+
+    expect(steps).toEqual({
+      name: 'written',
+      objective: 'written',
+      dailyBudget: 'written',
+      landingUrl: 'written',
+      audience: 'skipped',
+      platforms: 'skipped',
+      copyShort: 'skipped',
+      copyLong: 'written',
+      copyAggressive: 'written',
+      assets: 'skipped',
+    });
+    const after = await campaign(id);
+    expect(after.status).toBe(AdCampaignStatus.DRAFT);
+    expect(after.draftFailure).toBeNull();
+    expect(after.name).toBe('Agent name');
+    expect(after.audience).toEqual(audience);
+    expect(after.platforms).toEqual([AdPlatform.META]);
+    expect(after.copies.map(({ text, author }) => [text, author])).toEqual([
+      ['Written by hand.', AdAuthor.HUMAN],
+      [AI_COPY, AdAuthor.AI],
+      [AI_COPY, AdAuthor.AI],
+    ]);
+    const assets = await ctx.prisma.adAsset.findMany({
+      where: { adCampaignId: id, deletedAt: null },
+    });
+    expect(assets.map(({ id: assetId }) => assetId)).toEqual([assetBefore.id]);
+  });
+
+  it('a save that leaves the failed line empty keeps the failure; Try again keeps what was written by hand', async () => {
+    const id = await failedDraft(
+      { line: 2, key: 'objective', reason: 'TIMEOUT' },
+      [aiLine('name', 'Spring sale')],
+      { name: 'Spring sale' }
+    );
+    const audience = {
+      ageMin: 25,
+      ageMax: 35,
+      interests: [{ label: 'Running' }],
+    };
+    const page = 'https://shop.example.com/mine';
+
+    await ads.update(ctx.a.admin, id, {
+      ...form('', {
+        objective: null,
+        dailyBudgetCents: 0,
+        landingUrl: page,
+        audience,
+        copies: [
+          { name: 'Mine', text: 'Written by hand.' },
+          { name: 'Also mine', text: 'Also by hand.' },
+        ],
+      }),
+    });
+
+    const saved = await campaign(id);
+    expect(saved.draftFailure).toEqual({
+      line: 2,
+      key: 'objective',
+      reason: 'TIMEOUT',
+    });
+    expect(await lineOf(id, 'objective')).toBeUndefined();
+    expect(await lineOf(id, 'dailyBudget')).toBeUndefined();
+    expect(await lineOf(id, 'landingUrl')).toMatchObject({
+      author: 'HUMAN',
+      value: page,
+    });
+    expect(await lineOf(id, 'copyShort')).toMatchObject({
+      author: 'HUMAN',
+      copyId: saved.copies[0].id,
+    });
+    expect(await lineOf(id, 'copyLong')).toMatchObject({
+      author: 'HUMAN',
+      copyId: saved.copies[1].id,
+    });
+
+    openai.draftAdLine.mockImplementation(
+      async (kind: string) => answers[kind]
+    );
+    await draft.retryDraft(ctx.a.admin, id);
+    const steps = await runLines(id, 2);
+
+    expect(steps).toEqual({
+      objective: 'written',
+      dailyBudget: 'written',
+      landingUrl: 'skipped',
+      audience: 'skipped',
+      platforms: 'skipped',
+      copyShort: 'skipped',
+      copyLong: 'skipped',
+      copyAggressive: 'written',
+      assets: 'skipped',
+    });
+    const after = await campaign(id);
+    expect(after.status).toBe(AdCampaignStatus.DRAFT);
+    expect(after.objective).toBe(AdObjective.SALES);
+    expect(after.landingUrl).toBe(page);
+    expect(after.copies.map(({ text }) => text)).toEqual([
+      'Written by hand.',
+      'Also by hand.',
+      AI_COPY,
+    ]);
   });
 });

@@ -830,4 +830,131 @@ describe('AdsDraftService', () => {
     expect(campaign.name).toBe('My own name');
     expect((await line(id, 'name')).author).toBe('HUMAN');
   });
+
+  it('stamps writtenAt on each line it writes, not before the run started', async () => {
+    const id = await drafting(ctx.a.id);
+    await draft.start(id);
+
+    await draft.writeLine(id, 'name');
+
+    const { startedAt } = await state(id);
+    const { writtenAt } = await line(id, 'name');
+    expect(typeof writtenAt).toBe('string');
+    expect(new Date(writtenAt).getTime()).toBeGreaterThanOrEqual(
+      new Date(startedAt).getTime()
+    );
+  });
+
+  // Ending a workflow does not end the call it has in flight: when it comes
+  // back after Stop and Draft again, the new run is not touched
+  describe('a run that was ended', () => {
+    const temporal = {
+      client: {
+        getRawClient: () => ({ workflow: { start: async () => ({}) } }),
+        getWorkflowHandle: async () => ({ terminate: async () => undefined }),
+      },
+    };
+    let runs: AdsDraftService;
+
+    beforeAll(() => {
+      runs = new AdsDraftService(
+        ctx.repository,
+        ads,
+        brand as unknown as BrandContextService,
+        openai as unknown as OpenaiService,
+        temporal as unknown as TemporalService
+      );
+    });
+
+    // Stop, then Draft again, while the old run waits on the model
+    const stopAndDraftAgain = async (id: string) => {
+      await runs.stopDraft(ctx.a.admin, id);
+      await runs.draftAgain(ctx.a.admin, id, { brief: 'A new brief.' });
+      return row(id);
+    };
+
+    it('a line that arrives after Stop and Draft again writes nothing', async () => {
+      const id = await drafting(ctx.a.id);
+      await runs.start(id);
+      const old = (await state(id)).runId;
+      let restarted!: Awaited<ReturnType<typeof row>>;
+      openai.draftAdLine.mockImplementation(async () => {
+        restarted = await stopAndDraftAgain(id);
+        return answers.name;
+      });
+
+      expect(await runs.writeLine(id, 'name')).toBe('stopped');
+
+      const after = await row(id);
+      expect(after.status).toBe(AdCampaignStatus.DRAFTING);
+      expect(after.draftFailure).toBeNull();
+      expect(after.name).toBe(restarted.name);
+      expect(after.draftLines).toEqual(restarted.draftLines);
+      expect((await state(id)).runId).not.toBe(old);
+    });
+
+    it('a line that fails after Stop and Draft again does not fail the new run', async () => {
+      const id = await drafting(ctx.a.id);
+      await runs.start(id);
+      let restarted!: Awaited<ReturnType<typeof row>>;
+      openai.draftAdLine.mockImplementation(async () => {
+        restarted = await stopAndDraftAgain(id);
+        throw new APIConnectionTimeoutError();
+      });
+
+      expect(await runs.writeLine(id, 'objective')).toBe('stopped');
+
+      const after = await row(id);
+      expect(after.status).toBe(AdCampaignStatus.DRAFTING);
+      expect(after.draftFailure).toBeNull();
+      expect(after.draftLines).toEqual(restarted.draftLines);
+    });
+
+    it('a line the agent cannot write after Stop and Draft again does not fail the new run', async () => {
+      const id = await drafting(ctx.a.id);
+      await runs.start(id);
+      vi.spyOn(ctx.repository, 'draftSources').mockImplementationOnce(
+        async (orgId) => {
+          await stopAndDraftAgain(id);
+          return {
+            ...(await ctx.repository.draftSources(orgId)),
+            audience: { ageMin: null, ageMax: null, interests: [] },
+          };
+        }
+      );
+
+      expect(await runs.writeLine(id, 'audience')).toBe('stopped');
+
+      const after = await row(id);
+      expect(after.status).toBe(AdCampaignStatus.DRAFTING);
+      expect(after.draftFailure).toBeNull();
+    });
+
+    it('a product pick that fails after Stop and Draft again does not fail the new run', async () => {
+      const product = await ctx.prisma.product.create({
+        data: {
+          organizationId: ctx.a.id,
+          name: 'Stale shoes',
+          valuePropositionMd: 'Something to pick.',
+        },
+        select: { id: true },
+      });
+      const id = await drafting(ctx.a.id);
+      openai.draftAdLine.mockImplementation(async () => {
+        await stopAndDraftAgain(id);
+        throw new Error('boom');
+      });
+
+      const started = await runs.start(id);
+      await ctx.prisma.product.update({
+        where: { id: product.id },
+        data: { deletedAt: new Date() },
+      });
+
+      expect(started).toBe('stopped');
+      const after = await row(id);
+      expect(after.status).toBe(AdCampaignStatus.DRAFTING);
+      expect(after.draftFailure).toBeNull();
+    });
+  });
 });

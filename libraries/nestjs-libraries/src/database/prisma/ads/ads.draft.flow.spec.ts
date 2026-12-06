@@ -110,8 +110,10 @@ describe('AdsDraftService runs', () => {
     expect(view.createdByAi).toBe(true);
     expect(view.createdBy).toBeNull();
     expect(view.brief).toBe('Spring sale on running shoes.');
+    // the run starts with the campaign; what the agent read comes with start
     expect(view.draft).toEqual({
-      startedAt: null,
+      startedAt: expect.any(String),
+      from: 1,
       sources: null,
       lines: [],
       failure: null,
@@ -253,6 +255,77 @@ describe('AdsDraftService runs', () => {
       key: 'copyShort',
       reason: 'ERROR',
     });
+  });
+
+  // Every run has its own id and start: a call of an ended run writes
+  // nothing, and the screen counts only the lines of this run
+  const seedRun = async (id: string) => {
+    const startedAt = new Date(Date.now() - 600000).toISOString();
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: {
+        draftLines: {
+          runId: 'old-run',
+          startedAt,
+          from: 1,
+          sources: null,
+          lines: [],
+        },
+      },
+    });
+
+    return startedAt;
+  };
+
+  const runOf = async (id: string) =>
+    (await row(id)).draftLines as {
+      runId: string;
+      startedAt: string;
+      from: number;
+    };
+
+  it('retry is a new run from the failed line, after the old one ended', async () => {
+    const id = await aiDraft(ctx.a.id, {
+      line: 4,
+      key: 'landingUrl',
+      reason: 'NO_LANDING',
+    });
+    const before = await seedRun(id);
+    // the old run is ended while the campaign is still a DRAFT
+    const seen: string[] = [];
+    handle.terminate.mockImplementation(async () => {
+      seen.push((await row(id)).status);
+    });
+
+    const view = await draft.retryDraft(ctx.a.admin, id);
+
+    expect(seen[0]).toBe(AdCampaignStatus.DRAFT);
+    const run = await runOf(id);
+    expect(run.runId).not.toBe('old-run');
+    expect(run.from).toBe(4);
+    expect(new Date(run.startedAt).getTime()).toBeGreaterThan(
+      new Date(before).getTime()
+    );
+    expect(view.draft).toMatchObject({ startedAt: run.startedAt, from: 4 });
+  });
+
+  it('again is a new run from line 1, after the old one ended', async () => {
+    const id = await aiDraft(ctx.a.id);
+    const before = await seedRun(id);
+    const seen: string[] = [];
+    handle.terminate.mockImplementation(async () => {
+      seen.push((await row(id)).status);
+    });
+
+    await draft.draftAgain(ctx.a.admin, id, { brief: 'Autumn sale.' });
+
+    expect(seen[0]).toBe(AdCampaignStatus.DRAFT);
+    const run = await runOf(id);
+    expect(run.runId).not.toBe('old-run');
+    expect(run.from).toBe(1);
+    expect(new Date(run.startedAt).getTime()).toBeGreaterThan(
+      new Date(before).getTime()
+    );
   });
 
   it('retry without a failure is 409', async () => {

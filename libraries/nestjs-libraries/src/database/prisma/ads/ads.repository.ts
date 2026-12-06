@@ -41,6 +41,9 @@ export type AdDraftInput = {
     originalAiText?: string | null;
     // an existing copy keeps its author unless the save decided it again
     setAuthor?: boolean;
+    // the id a new copy is created with, when a line of the agent draft
+    // points at it
+    newId?: string;
   }[];
   assets: { id?: string; mediaId: string }[];
 };
@@ -71,7 +74,8 @@ export type AdDraftNote =
 
 // value: name string, objective AdObjective, dailyBudget cents, landingUrl
 // string, audience AdAudience, platforms AdPlatform[], a copy its text (the
-// row in copyId), assets mediaId[]
+// row in copyId), assets mediaId[]. writtenAt (ISO) is when the agent, or the
+// person who filled a line it never wrote, wrote it
 export interface AdDraftLine {
   key: AdDraftLineKey;
   author: 'AI' | 'HUMAN';
@@ -80,6 +84,7 @@ export interface AdDraftLine {
   rationale: string;
   note: AdDraftNote | null;
   editedById: string | null;
+  writtenAt: string;
   copyId?: string;
 }
 
@@ -92,10 +97,14 @@ export interface AdDraftSources {
   mediaCount: number | null;
 }
 
-// AdCampaign.draftLines
+// AdCampaign.draftLines. Every run of the agent (a new draft, Try again,
+// Draft again) has its own runId and startedAt, and starts at the 1-based
+// line from; sources is null until the agent read the Brand Hub
 export interface AdDraftState {
+  runId: string;
   startedAt: string;
-  sources: AdDraftSources;
+  from: number;
+  sources: AdDraftSources | null;
   lines: AdDraftLine[];
 }
 
@@ -115,10 +124,12 @@ export interface AdDraftFailure {
 }
 
 // What a save decided about who wrote the lines of an agent draft (Ruling
-// B-8), written with the campaign
+// B-8), written with the campaign. clearFailure: a person wrote the line the
+// agent stopped at
 export interface AdDraftProvenance {
   draftLines: AdDraftState;
   editedByIds: string[];
+  clearFailure: boolean;
 }
 
 // The campaign columns a line of the agent writes
@@ -325,8 +336,17 @@ export class AdsRepository {
     );
   }
 
-  // An empty campaign the agent drafts from the brief: nobody created it
+  // An empty campaign the agent drafts from the brief: nobody created it.
+  // Its first run starts with it
   createDrafting(orgId: string, brief: string) {
+    const draftLines: AdDraftState = {
+      runId: randomUUID(),
+      startedAt: new Date().toISOString(),
+      from: 1,
+      sources: null,
+      lines: [],
+    };
+
     return withTrackingKey((trackingKey) =>
       this._campaign.model.adCampaign.create({
         data: {
@@ -336,6 +356,7 @@ export class AdsRepository {
           brief,
           trackingKey,
           audience: { ageMin: null, ageMax: null, interests: [] },
+          draftLines: draftLines as unknown as Prisma.InputJsonValue,
         },
         select: { id: true },
       })
@@ -367,6 +388,7 @@ export class AdsRepository {
             draftLines:
               provenance.draftLines as unknown as Prisma.InputJsonValue,
             editedByIds: provenance.editedByIds,
+            ...(provenance.clearFailure ? { draftFailure: Prisma.DbNull } : {}),
           }
         : {};
       let organizationId: string;
@@ -427,7 +449,12 @@ export class AdsRepository {
           });
         } else {
           await tx.adCopy.create({
-            data: { adCampaignId: id, ...fields, ...copyAuthor(copy, userId) },
+            data: {
+              ...(copy.newId ? { id: copy.newId } : {}),
+              adCampaignId: id,
+              ...fields,
+              ...copyAuthor(copy, userId),
+            },
             select: { id: true },
           });
         }
@@ -1005,11 +1032,12 @@ export class AdsRepository {
 
   // One line of the agent: the line in draftLines (in place of the one with
   // the same key), its columns, and the copy or the assets it wrote, in one
-  // transaction. Only while the campaign is DRAFTING, as it was read, and the
-  // line (or its copy) is not written by a person: false means nothing was
-  // written
+  // transaction. Only while the campaign is DRAFTING in the run that wrote
+  // it, as it was read, and the line (or its copy) is not written by a
+  // person: false means nothing was written
   writeDraftLine(
     id: string,
+    runId: string | undefined,
     line: AdDraftLine,
     columns: AdDraftColumns,
     rows: { copy?: { name: string; text: string }; mediaIds?: string[] } = {}
@@ -1020,7 +1048,7 @@ export class AdsRepository {
         select: { organizationId: true, updatedAt: true, draftLines: true },
       });
       const state = campaign?.draftLines as unknown as AdDraftState | null;
-      if (!campaign || !state) {
+      if (!campaign || !state || state.runId !== runId) {
         return false;
       }
 
@@ -1047,9 +1075,10 @@ export class AdsRepository {
         : [...state.lines, entry];
       const draftLines: AdDraftState = {
         ...state,
-        sources: rows.mediaIds
-          ? { ...state.sources, mediaCount: rows.mediaIds.length }
-          : state.sources,
+        sources:
+          rows.mediaIds && state.sources
+            ? { ...state.sources, mediaCount: rows.mediaIds.length }
+            : state.sources,
         lines,
       };
 
@@ -1127,6 +1156,37 @@ export class AdsRepository {
       }
 
       return true;
+    });
+  }
+
+  // The failure of a line, only while the campaign is DRAFTING in the run
+  // that failed: a run that was ended cannot fail the next one. false means
+  // nothing was written
+  failDraft(id: string, runId: string | undefined, failure: AdDraftFailure) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const campaign = await tx.adCampaign.findFirst({
+        where: { id, status: AdCampaignStatus.DRAFTING, deletedAt: null },
+        select: { updatedAt: true, draftLines: true },
+      });
+      const state = campaign?.draftLines as unknown as AdDraftState | null;
+      if (!campaign || state?.runId !== runId) {
+        return false;
+      }
+
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: AdCampaignStatus.DRAFTING,
+          deletedAt: null,
+          updatedAt: campaign.updatedAt,
+        },
+        data: {
+          status: AdCampaignStatus.DRAFT,
+          draftFailure: failure as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return count > 0;
     });
   }
 

@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { APIConnectionTimeoutError } from 'openai';
 import { TemporalService } from 'nestjs-temporal-core';
 import {
@@ -199,7 +200,8 @@ export class AdsDraftService {
       );
     }
 
-    await this._restart(id, {});
+    await this._end(id);
+    await this._restart(id, failure.line, {});
     await this._run(view, failure.line);
 
     return this._adsService.get(userId, id);
@@ -214,7 +216,8 @@ export class AdsDraftService {
       );
     }
 
-    await this._restart(id, { brief: body.brief });
+    await this._end(id);
+    await this._restart(id, 1, { brief: body.brief });
     await this._run(view, 1);
 
     return this._adsService.get(userId, id);
@@ -222,7 +225,7 @@ export class AdsDraftService {
 
   // What the agent reads and the product the brief is about. Lines already
   // there are kept: Draft again rewrites the AI ones, never the human ones. A
-  // product pick that fails fails line 1, like writeLine would
+  // product pick that fails fails line 1 of its run, like writeLine would
   async start(campaignId: string): Promise<'started' | 'stopped' | 'failed'> {
     const campaign = await this._adsRepository.draftCampaign(campaignId);
     if (!campaign || campaign.status !== AdCampaignStatus.DRAFTING) {
@@ -233,6 +236,7 @@ export class AdsDraftService {
       campaign.organizationId
     );
     const previous = campaign.draftLines as unknown as AdDraftState | null;
+    const runId = previous?.runId;
     let product: DraftProduct | null;
     try {
       product = await this._pickProduct({
@@ -245,21 +249,25 @@ export class AdsDraftService {
       this._logger.error(
         `Ad draft ${campaignId} could not pick a product: ${err}`
       );
-      await this.fail(
+      const failed = await this._failRun(
         campaignId,
+        runId,
         AD_DRAFT_LINES[0],
         this._isTimeout(err) ? 'TIMEOUT' : 'ERROR'
       );
-      return 'failed';
+      return failed ? 'failed' : 'stopped';
     }
+    // the run got its id and start when it was created or restarted
     const state: AdDraftState = {
-      startedAt: new Date().toISOString(),
+      runId: runId ?? randomUUID(),
+      startedAt: previous?.startedAt ?? new Date().toISOString(),
+      from: 1,
       sources: {
         brandVoice: sources.brandVoice,
         positioning: sources.positioning,
         productId: product?.id ?? null,
         productName: product?.name ?? null,
-        mediaCount: previous?.sources.mediaCount ?? null,
+        mediaCount: previous?.sources?.mediaCount ?? null,
       },
       lines: previous?.lines ?? [],
     };
@@ -277,17 +285,22 @@ export class AdsDraftService {
     return started ? 'started' : 'stopped';
   }
 
-  // Never throws: a line that cannot be written fails the draft
+  // Never throws: a line that cannot be written fails the draft. A call of
+  // a run that was ended (Stop, then Try again or Draft again, while the
+  // model answers) writes and fails nothing: it is stopped
   async writeLine(
     campaignId: string,
     key: AdDraftLineKey
   ): Promise<AdDraftStep> {
+    // the run of this call, once the campaign is read
+    let run: { runId: string | undefined } | null = null;
     try {
       const campaign = await this._adsRepository.draftCampaign(campaignId);
       if (!campaign || campaign.status !== AdCampaignStatus.DRAFTING) {
         return 'stopped';
       }
       const state = campaign.draftLines as unknown as AdDraftState | null;
+      run = { runId: state?.runId };
       if (!state) {
         throw new Error('The draft was not started.');
       }
@@ -305,17 +318,18 @@ export class AdsDraftService {
         state,
         sources,
         product:
-          sources.products.find(({ id }) => id === state.sources.productId) ??
+          sources.products.find(({ id }) => id === state.sources?.productId) ??
           null,
       };
       const line = await this._line(key, read, current);
       if (typeof line === 'string') {
-        await this.fail(campaignId, key, line);
-        return 'failed';
+        const failed = await this._failRun(campaignId, run.runId, key, line);
+        return failed ? 'failed' : 'stopped';
       }
 
       const written = await this._adsRepository.writeDraftLine(
         campaignId,
+        run.runId,
         {
           key,
           author: 'AI',
@@ -324,6 +338,7 @@ export class AdsDraftService {
           rationale: line.rationale,
           note: line.note,
           editedById: null,
+          writtenAt: new Date().toISOString(),
           ...(current?.copyId ? { copyId: current.copyId } : {}),
         },
         line.columns,
@@ -334,13 +349,17 @@ export class AdsDraftService {
         return 'written';
       }
 
-      // nothing was written: stopped, or a person wrote the line meanwhile.
-      // Anything else would leave the campaign drafting forever
+      // nothing was written: stopped, a new run, or a person wrote the line
+      // meanwhile. Anything else would leave the campaign drafting forever
       const now = await this._adsRepository.draftCampaign(campaignId);
-      if (!now || now.status !== AdCampaignStatus.DRAFTING) {
+      const nowState = now?.draftLines as unknown as AdDraftState | null;
+      if (
+        !now ||
+        now.status !== AdCampaignStatus.DRAFTING ||
+        nowState?.runId !== run.runId
+      ) {
         return 'stopped';
       }
-      const nowState = now.draftLines as unknown as AdDraftState | null;
       if (nowState && this._isHuman(now, nowState, key)) {
         return 'skipped';
       }
@@ -349,12 +368,15 @@ export class AdsDraftService {
       this._logger.error(
         `Ad draft ${campaignId} could not write the line ${key}: ${err}`
       );
+      const reason = this._isTimeout(err) ? 'TIMEOUT' : 'ERROR';
       try {
-        await this.fail(
-          campaignId,
-          key,
-          this._isTimeout(err) ? 'TIMEOUT' : 'ERROR'
-        );
+        if (!run) {
+          // a call that could not even read its campaign fails the line
+          await this.fail(campaignId, key, reason);
+          return 'failed';
+        }
+        const failed = await this._failRun(campaignId, run.runId, key, reason);
+        return failed ? 'failed' : 'stopped';
       } catch (failErr) {
         this._logger.error(
           `Ad draft ${campaignId} could not store its failure: ${failErr}`
@@ -446,6 +468,20 @@ export class AdsDraftService {
     );
   }
 
+  // The failure of a line of one run: false when that run was ended
+  private _failRun(
+    campaignId: string,
+    runId: string | undefined,
+    key: AdDraftLineKey,
+    reason: AdDraftFailureReason
+  ) {
+    return this._adsRepository.failDraft(campaignId, runId, {
+      line: AD_DRAFT_LINES.indexOf(key) + 1,
+      key,
+      reason,
+    });
+  }
+
   // A line a person wrote, or whose copy a person edited, is theirs
   private _isHuman(
     campaign: DraftCampaign,
@@ -458,28 +494,42 @@ export class AdsDraftService {
     return current?.author === 'HUMAN' || copy?.author === AdAuthor.HUMAN;
   }
 
-  // Back to DRAFTING for a new run, without the failure of the last one
-  private async _restart(id: string, data: { brief?: string }) {
-    const done = await this._adsRepository.transition(
-      id,
-      [AdCampaignStatus.DRAFT],
-      {
-        ...data,
-        status: AdCampaignStatus.DRAFTING,
-        draftFailure: Prisma.DbNull,
-      }
-    );
+  // Back to DRAFTING for a new run from the 1-based line from, without the
+  // failure of the last one. The lines written stay; the run gets its own id
+  // and start, so a call of the last run cannot write into it
+  private async _restart(id: string, from: number, data: { brief?: string }) {
+    const campaign = await this._adsRepository.draftCampaign(id);
+    const state = campaign?.draftLines as unknown as AdDraftState | null;
+    const draftLines: AdDraftState = {
+      runId: randomUUID(),
+      startedAt: new Date().toISOString(),
+      from,
+      sources: state?.sources ?? null,
+      lines: state?.lines ?? [],
+    };
+    const done =
+      !!campaign &&
+      (await this._adsRepository.transition(
+        id,
+        [AdCampaignStatus.DRAFT],
+        {
+          ...data,
+          status: AdCampaignStatus.DRAFTING,
+          draftLines: draftLines as unknown as Prisma.InputJsonValue,
+          draftFailure: Prisma.DbNull,
+        },
+        campaign.updatedAt
+      ));
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
     }
   }
 
-  // A run that is still there ends first, so two runs never write the same
-  // campaign. A workflow that cannot start fails the line it would start
-  // from, so the campaign never stays DRAFTING without an agent
+  // The caller ended the run that was there (Try again, Draft again), so two
+  // runs never write the same campaign. A workflow that cannot start fails
+  // the line it would start from, so the campaign never stays DRAFTING
+  // without an agent; a failure that cannot be stored is only logged
   private async _run(view: AdCampaignView, from: number) {
-    await this._end(view.id);
-
     try {
       const client = this._temporalService.client.getRawClient();
       if (!client) {
@@ -497,7 +547,13 @@ export class AdsDraftService {
       });
     } catch (err) {
       this._logger.error(`Ad draft ${view.id} could not start: ${err}`);
-      await this.fail(view.id, AD_DRAFT_LINES[from - 1], 'ERROR');
+      try {
+        await this.fail(view.id, AD_DRAFT_LINES[from - 1], 'ERROR');
+      } catch (failErr) {
+        this._logger.error(
+          `Ad draft ${view.id} could not store its failure: ${failErr}`
+        );
+      }
     }
   }
 
