@@ -117,9 +117,7 @@ describe('SalesService win-back', () => {
     // a run that read the batch before the first one wrote its row
     const spy = vi
       .spyOn(ctx.sales, 'lostDealsForWinBack')
-      .mockResolvedValueOnce([
-        { ...original, lostReason: 'TIMING' as const },
-      ])
+      .mockResolvedValueOnce([{ ...original, lostReason: 'TIMING' as const }])
       .mockResolvedValueOnce([]);
 
     await service.sweepWinBack();
@@ -131,6 +129,35 @@ describe('SalesService win-back', () => {
         where: { dealId: id, kind: 'WIN_BACK' },
       })
     ).toBe(1);
+  });
+
+  it('one deal that fails is logged and the sweep goes on with the rest', async () => {
+    const bad = await lost(ctx.a.id, 'TIMING', 100);
+    const good = await lost(ctx.a.id, 'TIMING', 100);
+    const create = ctx.sales.createDeal.bind(ctx.sales);
+    vi.spyOn(ctx.sales, 'createDeal').mockImplementation((org, data) => {
+      if (data.winBackOfId === bad) {
+        throw new Error('connection reset');
+      }
+      return create(org, data);
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await service.sweepWinBack();
+    expect(log).toHaveBeenCalledWith(
+      `Win-back of deal ${bad} failed:`,
+      expect.any(Error)
+    );
+    vi.restoreAllMocks();
+
+    expect(result.failed).toBe(1);
+    expect(result.created).toBeGreaterThanOrEqual(1);
+    expect(await winBackOf(bad)).toHaveLength(0);
+    expect(await winBackOf(good)).toHaveLength(1);
+
+    // the next run picks the failed one up again
+    await service.sweepWinBack();
+    expect(await winBackOf(bad)).toHaveLength(1);
   });
 
   it('the LOST deal is unchanged after the sweep', async () => {

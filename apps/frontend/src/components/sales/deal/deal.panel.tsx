@@ -71,8 +71,9 @@ export const useDealCommand = () => {
   };
 };
 
-// Moves a deal to a stage; Lost first asks for the reason
-export const useMoveStage = () => {
+// Moves a deal to a stage; Lost first asks for the reason, and Reopened
+// reopens the deal (it also creates the new deal, which a move never does)
+export const useMoveStage = (onReopened?: (id: string) => void) => {
   const t = useT();
   const run = useDealCommand();
   const modals = useModals();
@@ -85,6 +86,13 @@ export const useMoveStage = () => {
     const from = stageOf(deal);
     if (!from || from === to || isClosedStage(from)) {
       return;
+    }
+    if (to === 'REOPENED') {
+      return run(actions.reopen(deal.id)).then((result) => {
+        if (result.ok && result.data?.id) {
+          onReopened?.(result.data.id);
+        }
+      });
     }
     if (to === 'LOST') {
       return modals.openModal({
@@ -133,7 +141,7 @@ export const DealBody: FC<{
   const t = useT();
   const toaster = useToaster();
   const run = useDealCommand();
-  const move = useMoveStage();
+  const move = useMoveStage(onOpen);
   const actions = useSalesActions();
   const stageLabels = useStageLabels();
   const lostLabels = useLostReasonLabels();

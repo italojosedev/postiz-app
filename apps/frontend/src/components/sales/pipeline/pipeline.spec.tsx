@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
 const toast = vi.hoisted(() => vi.fn());
 const revalidate = vi.hoisted(() => vi.fn());
 const moveStage = vi.hoisted(() => vi.fn());
+const reopen = vi.hoisted(() => vi.fn());
 const useSalesDeals = vi.hoisted(() => vi.fn());
 const modal = vi.hoisted(() => ({ open: vi.fn() }));
 
@@ -69,7 +70,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
       winBackDays: { PRICE: 60, TIMING: 90, NOT_ICP: null as any },
     },
   }),
-  useSalesActions: () => ({ moveStage }),
+  useSalesActions: () => ({ moveStage, reopen }),
 }));
 
 import { PipelineBoard } from '@gitroom/frontend/components/sales/pipeline/pipeline.board';
@@ -242,6 +243,33 @@ describe('PipelineBoard', () => {
     renderBoard('WIN_BACK');
     expect(screen.queryByText('Min Fit')).toBeNull();
     expect(screen.getByText('Reopen')).toBeTruthy();
+  });
+
+  it('dropping a win-back card on Reopened reopens it instead of moving it', async () => {
+    reopen.mockResolvedValue({ ok: true, data: { id: 'd2' } });
+    state.deals = [
+      deal({ pipeline: 'WIN_BACK', stage: null, winBackStage: 'REENGAGED' }),
+    ];
+    renderBoard('WIN_BACK');
+    fireEvent.dragStart(screen.getByText('Studio Pilates'), { dataTransfer });
+    fireEvent.drop(screen.getByTestId('stage-REOPENED'), { dataTransfer });
+
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith('d1'));
+    expect(moveStage).not.toHaveBeenCalled();
+  });
+
+  it('swiping a REENGAGED card on mobile to Reopened reopens it', async () => {
+    reopen.mockResolvedValue({ ok: true, data: { id: 'd2' } });
+    state.mobile = true;
+    state.deals = [
+      deal({ pipeline: 'WIN_BACK', stage: null, winBackStage: 'REENGAGED' }),
+    ];
+    renderBoard('WIN_BACK');
+    fireEvent.click(screen.getByRole('tab', { name: /Reengaged/ }));
+    fireEvent.click(screen.getByText('Move to'));
+
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith('d1'));
+    expect(moveStage).not.toHaveBeenCalled();
   });
 
   it('?deal=x opens the panel of that deal', () => {

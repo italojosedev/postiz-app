@@ -29,7 +29,7 @@ const SwipeCard: FC<{
   onReopen: (deal: SalesDealView) => void;
 }> = ({ deal, next, nextLabel, onOpen, onReopen }) => {
   const t = useT();
-  const move = useMoveStage();
+  const move = useMoveStage(onOpen);
   const [start, setStart] = useState<number | null>(null);
   const [dx, setDx] = useState(0);
   const closed = isClosedStage(stageOf(deal));

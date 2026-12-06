@@ -494,6 +494,35 @@ describe('SalesService pipeline', () => {
     expect(await status(service.deal(ctx.a.id, dealId))).toBe(404);
   });
 
+  it('moveStage to the stage the deal is in is 400 and writes nothing', async () => {
+    const id = await ctx.seedDeal(ctx.a.id, { stage: 'MEETING' });
+    const before = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+
+    expect(await status(move(id, 'MEETING', 'MEETING'))).toBe(400);
+
+    const after = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(after.stageChangedAt).toEqual(before.stageChangedAt);
+    expect(await activities(id)).toHaveLength(0);
+  });
+
+  it('moveStage to REOPENED is 400: only Reopen creates the new deal', async () => {
+    const id = await ctx.seedDeal(ctx.a.id, { pipeline: 'WIN_BACK' });
+
+    expect(await status(move(id, 'ELIGIBLE', 'REOPENED'))).toBe(400);
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(deal.winBackStage).toBe('ELIGIBLE');
+    // the deal can still be reopened the right way
+    const view = await service.reopen(ctx.a.id, ctx.a.admin, id);
+    expect(view.reopenedFrom).toEqual({ id });
+  });
+
   it('deleteCompany frees its place and CNPJ, so the same company can be added again', async () => {
     vi.spyOn(cnpj, 'lookupCnpj').mockResolvedValue(null);
     const taxId = newCnpj();

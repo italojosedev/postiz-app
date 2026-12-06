@@ -165,7 +165,6 @@ export const PipelineBoard: FC<{ pipeline: SalesPipeline }> = ({
   const labels = useStageLabels();
   const actions = useSalesActions();
   const run = useDealCommand();
-  const move = useMoveStage();
   const dragged = useRef<SalesDealView | null>(null);
   // the open deal lives in the query, so a link opens its panel
   const selected = params.get('deal') || undefined;
@@ -178,6 +177,8 @@ export const PipelineBoard: FC<{ pipeline: SalesPipeline }> = ({
     }
     router.replace(`?${next.toString()}`);
   };
+  // a card dropped on Reopened opens the deal it reopened into
+  const move = useMoveStage(setSelected);
 
   const stages: StageKey[] = winBack ? SALES_WIN_BACK_STAGES : SALES_STAGES;
   const reopen = async (deal: SalesDealView) => {

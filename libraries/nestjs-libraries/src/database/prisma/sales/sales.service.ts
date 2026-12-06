@@ -365,6 +365,15 @@ export class SalesService {
       throw new HttpException('This stage is not in the deal pipeline', 400);
     }
 
+    if (dto.from === dto.to) {
+      throw new HttpException('The deal is already in this stage', 400);
+    }
+
+    // Reopened also creates the new deal, which only Reopen does
+    if (dto.to === SalesWinBackStage.REOPENED) {
+      throw new HttpException('Use Reopen to reopen this deal', 400);
+    }
+
     if (!isLive(deal)) {
       throw new HttpException('This deal is closed', 409);
     }
@@ -474,11 +483,15 @@ export class SalesService {
 
   // ---- Win-back ----
 
-  // The LOST deal is only read: the win-back is a separate deal that points at it
-  async sweepWinBack(now = new Date()): Promise<{ created: number }> {
+  // The LOST deal is only read: the win-back is a separate deal that points at it.
+  // A deal that fails is logged and left for the next run; the others go on
+  async sweepWinBack(
+    now = new Date()
+  ): Promise<{ created: number; failed: number }> {
     // The sweep crosses organizations, each one is read once per run
     const settings = new Map<string, ReturnType<ProspectService['settings']>>();
     let created = 0;
+    let failed = 0;
     let after: { stageChangedAt: Date; id: string } | undefined;
 
     while (true) {
@@ -489,33 +502,38 @@ export class SalesService {
       );
 
       for (const deal of batch) {
-        if (!settings.has(deal.organizationId)) {
-          settings.set(
-            deal.organizationId,
-            this._prospectService.settings(deal.organizationId)
-          );
-        }
+        try {
+          if (!settings.has(deal.organizationId)) {
+            settings.set(
+              deal.organizationId,
+              this._prospectService.settings(deal.organizationId)
+            );
+          }
 
-        const days = (
-          (await settings.get(deal.organizationId)!).winBackDays as Record<
-            string,
-            number | null | undefined
-          >
-        )[deal.lostReason];
-        if (
-          days == null ||
-          dayjs(deal.stageChangedAt).add(days, 'day').isAfter(now)
-        ) {
-          continue;
-        }
+          const days = (
+            (await settings.get(deal.organizationId)!).winBackDays as Record<
+              string,
+              number | null | undefined
+            >
+          )[deal.lostReason];
+          if (
+            days == null ||
+            dayjs(deal.stageChangedAt).add(days, 'day').isAfter(now)
+          ) {
+            continue;
+          }
 
-        if (await this._createWinBack(deal, now)) {
-          created++;
+          if (await this._createWinBack(deal, now)) {
+            created++;
+          }
+        } catch (err) {
+          failed++;
+          console.error(`Win-back of deal ${deal.id} failed:`, err);
         }
       }
 
       if (batch.length < WIN_BACK_BATCH) {
-        return { created };
+        return { created, failed };
       }
 
       const last = batch[batch.length - 1];

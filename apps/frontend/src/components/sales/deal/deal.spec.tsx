@@ -18,6 +18,8 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
 
 const state = vi.hoisted(() => ({ deal: {} as any }));
 const updateDeal = vi.hoisted(() => vi.fn());
+const moveStage = vi.hoisted(() => vi.fn());
+const reopen = vi.hoisted(() => vi.fn());
 
 vi.mock('@gitroom/react/toaster/toaster', () => ({
   useToaster: () => ({ show: vi.fn() }),
@@ -46,7 +48,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   useSalesSettings: () => ({
     data: { currency: 'BRL', staleDays: { MEETING: 7 }, winBackDays: {} },
   }),
-  useSalesActions: () => ({ updateDeal }),
+  useSalesActions: () => ({ updateDeal, moveStage, reopen }),
 }));
 
 import { DealPanel } from '@gitroom/frontend/components/sales/deal/deal.panel';
@@ -123,6 +125,24 @@ describe('DealPanel', () => {
     await waitFor(() =>
       expect(updateDeal).toHaveBeenCalledWith('d1', { valueCents: 125000 })
     );
+  });
+
+  it('picking Reopened in the stage select reopens the deal and opens the new one', async () => {
+    reopen.mockResolvedValue({ ok: true, data: { id: 'd9' } });
+    state.deal = detail({
+      pipeline: 'WIN_BACK',
+      stage: null,
+      winBackStage: 'NEW_OFFER',
+    });
+    const onOpen = vi.fn();
+    render(<DealPanel id="d1" onClose={vi.fn()} onOpen={onOpen} />);
+    fireEvent.change(screen.getByLabelText('Stage'), {
+      target: { value: 'REOPENED' },
+    });
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('d9'));
+    expect(reopen).toHaveBeenCalledWith('d1');
+    expect(moveStage).not.toHaveBeenCalled();
   });
 
   it('a won deal offers Add to win-back and a reopened one links back', () => {

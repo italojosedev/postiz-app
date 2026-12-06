@@ -15,9 +15,13 @@ const { sweepSalesWinBack } = proxyActivities<SalesTasksActivity>({
   },
 });
 
+// A day whose sweep failed even after the retries is skipped, never the
+// daily loop: the next day picks its deals up again
+const sweep = () => sweepSalesWinBack({}).catch(() => undefined);
+
 export async function salesWinBackSweepWorkflow() {
   let loops = 0;
-  await sweepSalesWinBack({});
+  await sweep();
   while (true) {
     await sleep('1 day');
 
@@ -26,6 +30,6 @@ export async function salesWinBackSweepWorkflow() {
       return await continueAsNew<typeof salesWinBackSweepWorkflow>();
     }
 
-    await sweepSalesWinBack({});
+    await sweep();
   }
 }
