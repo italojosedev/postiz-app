@@ -18,7 +18,7 @@ const MAX_AUDIENCE_INTERESTS = 20;
 const MAX_AUDIENCE_INTEREST_LENGTH = 40;
 
 const inputClass =
-  'w-full rounded-[8px] border border-newTableBorder bg-newBgColor px-[12px] py-[8px] text-[14px] text-newTextColor outline-none';
+  'w-full rounded-[8px] border border-newBorder bg-newBgColorInner px-[12px] py-[8px] text-[14px] text-newTextColor outline-none';
 
 interface AudienceForm {
   ageMin: string;

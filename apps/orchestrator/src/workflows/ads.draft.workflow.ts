@@ -2,8 +2,9 @@ import { proxyActivities } from '@temporalio/workflow';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
 
-// A line waits on the agent for up to a minute. It is never retried: a line
-// that fails is shown to the person, who decides to try again
+// A line's agent call gives up after a minute; the 3 minutes cover that call
+// plus its reads and writes. It is never retried: a line that fails is shown
+// to the person, who decides to try again
 const { adDraftStart, adDraftLine } = proxyActivities<AdsActivity>({
   startToCloseTimeout: '3 minutes',
   taskQueue: 'main',
