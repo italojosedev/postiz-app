@@ -133,6 +133,12 @@ export class AdsController {
     return this._adsService.approve(user.id, id);
   }
 
+  // Approved campaigns go out to their connected platforms
+  @Post('/:id/start')
+  async start(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.start(user.id, id);
+  }
+
   @Post('/:id/back-to-draft')
   async backToDraft(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsService.backToDraft(user.id, id);

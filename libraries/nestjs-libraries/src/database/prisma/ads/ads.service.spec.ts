@@ -23,6 +23,7 @@ import {
   createAdsOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { AdDraftDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
@@ -36,7 +37,11 @@ describe('AdsService', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    service = new AdsService(ctx.repository, media as unknown as MediaService);
+    service = new AdsService(
+      ctx.repository,
+      media as unknown as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService
+    );
     imageA = await ctx.seedMedia(ctx.a.id, 'image');
     imageB = await ctx.seedMedia(ctx.b.id, 'image');
   });

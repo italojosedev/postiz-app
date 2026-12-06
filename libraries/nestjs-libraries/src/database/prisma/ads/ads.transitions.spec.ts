@@ -23,6 +23,8 @@ import {
   AdLimitView,
   AdsService,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { AdDraftDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 describe('AdsService transitions and limits', () => {
@@ -33,7 +35,11 @@ describe('AdsService transitions and limits', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    service = new AdsService(ctx.repository);
+    service = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService
+    );
     imageA1 = await ctx.seedMedia(ctx.a.id, 'image');
     imageA2 = await ctx.seedMedia(ctx.a.id, 'image');
   });

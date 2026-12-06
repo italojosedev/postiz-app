@@ -39,6 +39,10 @@ import {
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import {
+  AdsSyncService,
+  budgetShares,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 
 // One minimum for every currency: 5.00 a day per platform
 export const MIN_DAILY_PER_PLATFORM_CENTS = 500;
@@ -140,7 +144,8 @@ export interface AdLimitView {
 export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
-  | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null };
+  | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null }
+  | { ok: false; reason: 'NO_ACCOUNT' };
 
 // What a running edit changed, as short keys the screen translates:
 //   copy_off:<id> copy_on:<id> asset_off:<id> asset_on:<id>
@@ -155,7 +160,14 @@ export interface AdRunningResult {
 
 const RUNNING: AdCampaignStatus[] = [
   AdCampaignStatus.APPROVED,
+  AdCampaignStatus.ACTIVE,
   AdCampaignStatus.PAUSED,
+];
+
+// The statuses whose budget is committed and that can be paused
+const LIVE: AdCampaignStatus[] = [
+  AdCampaignStatus.APPROVED,
+  AdCampaignStatus.ACTIVE,
 ];
 
 const EDITABLE: AdCampaignStatus[] = [
@@ -167,6 +179,7 @@ const EDITABLE: AdCampaignStatus[] = [
 const STATUS_RANK: AdCampaignStatus[] = [
   AdCampaignStatus.AWAITING_APPROVAL,
   AdCampaignStatus.APPROVED,
+  AdCampaignStatus.ACTIVE,
   AdCampaignStatus.PAUSED,
   AdCampaignStatus.DRAFT,
   AdCampaignStatus.ENDED,
@@ -230,7 +243,8 @@ const rankOf = (status: AdCampaignStatus) => {
 export class AdsService {
   constructor(
     private _adsRepository: AdsRepository,
-    private _mediaService: MediaService
+    private _mediaService: MediaService,
+    private _adsSyncService: AdsSyncService
   ) {}
 
   organizations(userId: string) {
@@ -397,8 +411,75 @@ export class AdsService {
     );
   }
 
-  resume(userId: string, id: string) {
-    return this._decide(userId, id, [AdCampaignStatus.PAUSED], 'resume');
+  // A campaign that was started is ACTIVE again, its platforms follow
+  async resume(userId: string, id: string) {
+    const decision = await this._decide(
+      userId,
+      id,
+      [AdCampaignStatus.PAUSED],
+      'resume'
+    );
+    if (decision.ok) {
+      await this._adsSyncService.request(id);
+    }
+
+    return decision;
+  }
+
+  // C1-11: the campaign goes out to the platforms it has a connected account
+  // for, and stays APPROVED until one of them runs it. Decided like approve,
+  // against the checks and the limit of now; the campaign is already in the
+  // committed budget
+  async start(userId: string, id: string): Promise<AdDecision> {
+    const orgIds = await this._allowedOrgIds(userId);
+    const campaign = await this._find(orgIds, id);
+    if (campaign.status !== AdCampaignStatus.APPROVED) {
+      throw new ConflictException(
+        `The campaign is ${campaign.status}, it cannot be started.`
+      );
+    }
+
+    const [view] = await this._toViews([campaign]);
+    const checks = await this.checks(view, true);
+    if (checks.some(({ ok, blocking }) => !ok && blocking)) {
+      return { ok: false, checks, campaign: view };
+    }
+
+    const [limit] = await this.limits(userId, [campaign.organizationId]);
+    const { fits, maxDailyCents } = this.fits(
+      limit,
+      view.dailyBudgetCents,
+      view.dailyBudgetCents
+    );
+    if (!fits) {
+      return { ok: false, reason: 'OVER_LIMIT', maxDailyCents };
+    }
+
+    const accounts = await this._adsRepository.connectedAccounts(
+      campaign.organizationId
+    );
+    const targets = accounts.filter(({ platform }) =>
+      view.platforms.includes(platform)
+    );
+    if (!targets.length) {
+      return { ok: false, reason: 'NO_ACCOUNT' };
+    }
+
+    const shares = budgetShares(
+      view.dailyBudgetCents,
+      targets.map(({ platform }) => platform)
+    );
+    await this._adsRepository.deploy(
+      id,
+      targets.map(({ id: adAccountId, platform }) => ({
+        platform,
+        adAccountId,
+        dailyBudgetCents: shares[platform]!,
+      }))
+    );
+    await this._adsSyncService.request(id);
+
+    return { ok: true, campaign: await this._view(orgIds, id) };
   }
 
   backToDraft(userId: string, id: string) {
@@ -411,24 +492,32 @@ export class AdsService {
     );
   }
 
-  pause(userId: string, id: string) {
-    return this._move(
+  // The status is written at once; the sync turns the platforms off
+  async pause(userId: string, id: string) {
+    const view = await this._move(
       userId,
       id,
-      [AdCampaignStatus.APPROVED],
+      LIVE,
       { status: AdCampaignStatus.PAUSED },
       'paused'
     );
+    await this._adsSyncService.request(id);
+
+    return view;
   }
 
-  end(userId: string, id: string) {
-    return this._move(
+  // Ended is paused on the platforms: nothing is deleted, the results stay
+  async end(userId: string, id: string) {
+    const view = await this._move(
       userId,
       id,
-      [AdCampaignStatus.APPROVED, AdCampaignStatus.PAUSED],
+      RUNNING,
       { status: AdCampaignStatus.ENDED, endedAt: new Date() },
       'ended'
     );
+    await this._adsSyncService.request(id);
+
+    return view;
   }
 
   // Toggles, the audience and a lower budget apply right away. A higher budget
@@ -617,12 +706,16 @@ export class AdsService {
       ...removedCopyIds.map((copy) => `copy_removed:${copy}`),
       ...removedAssetIds.map((asset) => `asset_removed:${asset}`)
     );
+    // what applies right away reaches the platforms, what waits does not
+    if (applied.length) {
+      await this._adsSyncService.request(id);
+    }
 
     return { campaign: await this._view(orgIds, id), applied, pending };
   }
 
-  // The limit is checked against the budget that will run; an APPROVED
-  // campaign is already in the committed amount, a PAUSED one is not
+  // The limit is checked against the budget that will run; an APPROVED or
+  // ACTIVE campaign is already in the committed amount, a PAUSED one is not
   async approveChanges(userId: string, id: string): Promise<AdDecision> {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
@@ -634,9 +727,7 @@ export class AdsService {
     const { fits, maxDailyCents } = this.fits(
       limit,
       dailyCents,
-      campaign.status === AdCampaignStatus.APPROVED
-        ? campaign.dailyBudgetCents
-        : 0
+      LIVE.includes(campaign.status) ? campaign.dailyBudgetCents : 0
     );
     if (!fits) {
       return { ok: false, reason: 'OVER_LIMIT', maxDailyCents };
@@ -652,6 +743,7 @@ export class AdsService {
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
     }
+    await this._adsSyncService.request(id);
 
     return { ok: true, campaign: await this._view(orgIds, id) };
   }
@@ -726,7 +818,8 @@ export class AdsService {
           // nothing runs in A
           spentCents: 0,
           committedDailyCents: committed[org.id] ?? 0,
-          runningCount: counts[AdCampaignStatus.APPROVED],
+          runningCount:
+            counts[AdCampaignStatus.APPROVED] + counts[AdCampaignStatus.ACTIVE],
           daysLeft: daysInMonth - now.getDate() + 1,
           resetsOn,
           currencyLocked,
@@ -840,11 +933,17 @@ export class AdsService {
       });
     }
 
-    // Nothing is deployed in A, so a missing account only warns
+    // A platform without a connected account only warns: Start runs the
+    // campaign on the others
+    const connected = new Set(
+      (await this._adsRepository.connectedAccounts(view.organization.id)).map(
+        ({ platform }) => platform
+      )
+    );
     for (const platform of view.platforms) {
       checks.push({
         key: 'platform_connected',
-        ok: false,
+        ok: connected.has(platform),
         blocking: false,
         params: { platform },
       });
@@ -936,6 +1035,10 @@ export class AdsService {
     }
 
     const now = new Date();
+    // C1-11: a resumed campaign that was started is ACTIVE again
+    const started =
+      action === 'resume' &&
+      !!(await this._adsRepository.deploymentPlatforms(id))?.deployments.length;
     const done =
       action === 'approve'
         ? await this._adsRepository.approve(
@@ -953,7 +1056,11 @@ export class AdsService {
         : await this._adsRepository.transition(
             id,
             from,
-            { status: AdCampaignStatus.APPROVED },
+            {
+              status: started
+                ? AdCampaignStatus.ACTIVE
+                : AdCampaignStatus.APPROVED,
+            },
             campaign.updatedAt
           );
     if (!done) {
@@ -966,7 +1073,7 @@ export class AdsService {
   private _assertRunning(status: AdCampaignStatus, what: string) {
     if (!RUNNING.includes(status)) {
       throw new ConflictException(
-        `The campaign is ${status}, only an approved or paused campaign can be ${what}.`
+        `The campaign is ${status}, only an approved, active or paused campaign can be ${what}.`
       );
     }
   }

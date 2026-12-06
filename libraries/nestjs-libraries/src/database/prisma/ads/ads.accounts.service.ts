@@ -341,7 +341,21 @@ export class AdsAccountsService {
     return toView((await this._adsAccountsRepository.get(id, [org.id]))!);
   }
 
-  // Task 8 puts the turn-off of the running campaigns in front of this
+  // An account of an organization this user administers, 404 otherwise
+  async owned(userId: string, id: string) {
+    const orgs = await this._orgs(userId);
+    const account = await this._adsAccountsRepository.get(
+      id,
+      orgs.map((o) => o.id)
+    );
+    if (!account) {
+      throw new NotFoundException();
+    }
+
+    return toView(account);
+  }
+
+  // AdsSyncService.disconnect turns the campaigns on it off first
   async disconnect(userId: string, id: string) {
     const orgs = await this._orgs(userId);
     const ids = orgs.map((o) => o.id);

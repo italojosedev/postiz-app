@@ -46,6 +46,7 @@ describe('AdsController', () => {
     ['saveRunning', RequestMethod.PUT, '/:id/running'],
     ['send', RequestMethod.POST, '/:id/send'],
     ['approve', RequestMethod.POST, '/:id/approve'],
+    ['start', RequestMethod.POST, '/:id/start'],
     ['backToDraft', RequestMethod.POST, '/:id/back-to-draft'],
     ['pause', RequestMethod.POST, '/:id/pause'],
     ['resume', RequestMethod.POST, '/:id/resume'],

@@ -2139,6 +2139,7 @@ model AdDeployment {
   adAccount        AdAccount    @relation(fields: [adAccountId], references: [id])
 
   @@unique([adCampaignId, platform])
+  @@index([adAccountId])
 }
 
 model AdCampaign {

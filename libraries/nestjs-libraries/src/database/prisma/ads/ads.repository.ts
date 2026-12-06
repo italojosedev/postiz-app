@@ -4,12 +4,14 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import {
+  AdAccountStatus,
   AdAssetKind,
   AdAuthor,
   AdCampaignStatus,
   AdCurrency,
   AdObjective,
   AdPlatform,
+  AdSyncStatus,
   Prisma,
   Role,
 } from '@prisma/client';
@@ -192,6 +194,41 @@ export type AdCampaignRow = Prisma.AdCampaignGetPayload<{
   include: typeof rowInclude;
 }>;
 
+// A campaign as the sync reads it: the row and its deployments, each with the
+// state of its account (never the tokens)
+const syncInclude = {
+  ...rowInclude,
+  deployments: {
+    select: {
+      id: true,
+      platform: true,
+      adAccountId: true,
+      nativeType: true,
+      externalIds: true,
+      texts: true,
+      interests: true,
+      syncStatus: true,
+      adAccount: { select: { status: true, deletedAt: true } },
+    },
+  },
+} satisfies Prisma.AdCampaignInclude;
+
+export type AdSyncCampaign = Prisma.AdCampaignGetPayload<{
+  include: typeof syncInclude;
+}>;
+
+// What a sync writes on a deployment
+export type AdDeploymentWrite = Partial<{
+  nativeType: string;
+  externalIds: Prisma.InputJsonValue;
+  texts: Prisma.InputJsonValue;
+  interests: Prisma.InputJsonValue;
+  dailyBudgetCents: number;
+  syncStatus: AdSyncStatus;
+  syncError: string | null;
+  syncedAt: Date;
+}>;
+
 const orgLimitSelect = {
   id: true,
   name: true,
@@ -272,6 +309,8 @@ export class AdsRepository {
     private _media: PrismaRepository<'media'>,
     private _brandDna: PrismaRepository<'brandDna'>,
     private _product: PrismaRepository<'product'>,
+    private _account: PrismaRepository<'adAccount'>,
+    private _deployment: PrismaRepository<'adDeployment'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -872,7 +911,7 @@ export class AdsRepository {
     });
   }
 
-  // What the APPROVED campaigns of each organization commit per day
+  // What the APPROVED and ACTIVE campaigns of each organization commit per day
   async committedDailyCents(orgIds: string[], excludeId?: string) {
     const committed: Record<string, number> = Object.fromEntries(
       orgIds.map((id) => [id, 0])
@@ -882,7 +921,7 @@ export class AdsRepository {
       by: ['organizationId'],
       where: {
         organizationId: { in: orgIds },
-        status: AdCampaignStatus.APPROVED,
+        status: { in: [AdCampaignStatus.APPROVED, AdCampaignStatus.ACTIVE] },
         deletedAt: null,
         ...(excludeId ? { id: { not: excludeId } } : {}),
       },
@@ -1188,6 +1227,102 @@ export class AdsRepository {
 
       return count > 0;
     });
+  }
+
+  // The ad accounts a campaign of this organization can run on
+  connectedAccounts(orgId: string) {
+    return this._account.model.adAccount.findMany({
+      where: {
+        organizationId: orgId,
+        status: AdAccountStatus.CONNECTED,
+        deletedAt: null,
+      },
+      select: { id: true, platform: true },
+    });
+  }
+
+  // One deployment per platform: a Start again points it at the account and
+  // budget of now and waits for the sync, what the platform has stays
+  deploy(
+    id: string,
+    rows: {
+      platform: AdPlatform;
+      adAccountId: string;
+      dailyBudgetCents: number;
+    }[]
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      for (const row of rows) {
+        const data = {
+          adAccountId: row.adAccountId,
+          dailyBudgetCents: row.dailyBudgetCents,
+          syncStatus: AdSyncStatus.PENDING,
+          syncError: null as string | null,
+        };
+        await tx.adDeployment.upsert({
+          where: {
+            adCampaignId_platform: { adCampaignId: id, platform: row.platform },
+          },
+          create: { adCampaignId: id, platform: row.platform, ...data },
+          update: data,
+          select: { id: true },
+        });
+      }
+    });
+  }
+
+  // Where a campaign was started, null for a campaign that does not exist
+  deploymentPlatforms(id: string) {
+    return this._campaign.model.adCampaign.findFirst({
+      where: { id },
+      select: {
+        organizationId: true,
+        deployments: { select: { platform: true } },
+      },
+    });
+  }
+
+  // Not filtered on deletedAt: a campaign removed while it runs still has to
+  // be turned off
+  syncCampaign(id: string) {
+    return this._campaign.model.adCampaign.findFirst({
+      where: { id },
+      include: syncInclude,
+    });
+  }
+
+  updateDeployment(id: string, data: AdDeploymentWrite) {
+    return this._deployment.model.adDeployment.updateMany({
+      where: { id },
+      data,
+    });
+  }
+
+  // The deployments on one ad account, with their campaign
+  accountDeployments(accountId: string) {
+    return this._deployment.model.adDeployment.findMany({
+      where: { adAccountId: accountId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        platform: true,
+        adCampaign: { select: { id: true, name: true, status: true } },
+      },
+    });
+  }
+
+  // Of these campaigns, the ones that still run on another account
+  async syncedElsewhere(campaignIds: string[], accountId: string) {
+    const rows = await this._deployment.model.adDeployment.findMany({
+      where: {
+        adCampaignId: { in: campaignIds },
+        adAccountId: { not: accountId },
+        syncStatus: AdSyncStatus.SYNCED,
+        adAccount: { deletedAt: null },
+      },
+      select: { adCampaignId: true },
+    });
+
+    return new Set(rows.map(({ adCampaignId }) => adCampaignId));
   }
 
   // The kind of each asset comes from its Media row, of this organization

@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import {
   AdAccountAuthDto,
   AdAccountCallbackDto,
@@ -12,7 +13,10 @@ import {
 @ApiTags('Ads')
 @Controller('/ads/accounts')
 export class AdsAccountsController {
-  constructor(private _adsAccountsService: AdsAccountsService) {}
+  constructor(
+    private _adsAccountsService: AdsAccountsService,
+    private _adsSyncService: AdsSyncService
+  ) {}
 
   @Get('/')
   async list(@GetUserFromRequest() user: User) {
@@ -59,8 +63,9 @@ export class AdsAccountsController {
     return this._adsAccountsService.connect(user.id, body);
   }
 
+  // The campaigns on the account are turned off there first
   @Delete('/:id')
   async disconnect(@GetUserFromRequest() user: User, @Param('id') id: string) {
-    return this._adsAccountsService.disconnect(user.id, id);
+    return this._adsSyncService.disconnect(user.id, id);
   }
 }

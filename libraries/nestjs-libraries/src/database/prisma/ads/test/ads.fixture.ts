@@ -69,6 +69,8 @@ export const buildAds = (prisma: PrismaService) =>
     new PrismaRepository<'media'>(prisma),
     new PrismaRepository<'brandDna'>(prisma),
     new PrismaRepository<'product'>(prisma),
+    new PrismaRepository<'adAccount'>(prisma),
+    new PrismaRepository<'adDeployment'>(prisma),
     new PrismaTransaction(prisma)
   );
 

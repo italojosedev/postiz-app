@@ -23,6 +23,7 @@ import {
   createAdsOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import {
   AdDraftFailure,
   AdDraftSources,
@@ -71,7 +72,11 @@ describe('AdsDraftService runs', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    ads = new AdsService(ctx.repository, {} as MediaService);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService
+    );
     draft = new AdsDraftService(
       ctx.repository,
       ads,
