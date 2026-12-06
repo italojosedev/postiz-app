@@ -153,6 +153,7 @@ export class SalesRepository {
       include: {
         company: true,
         contact: true,
+        plan: { select: { id: true, name: true } },
         activities: { orderBy: { at: 'desc' }, take: ACTIVITIES_SHOWN },
       },
     });
@@ -169,7 +170,13 @@ export class SalesRepository {
         fitScore:
           filter.minFit === undefined ? undefined : { gte: filter.minFit },
       },
-      include: { company: { select: { id: true, name: true, city: true } } },
+      include: {
+        company: {
+          select: { id: true, name: true, city: true, signals: true },
+        },
+        contact: { select: { id: true, name: true, email: true, phone: true } },
+        plan: { select: { id: true, name: true } },
+      },
       orderBy: { stageChangedAt: 'desc' },
     });
   }

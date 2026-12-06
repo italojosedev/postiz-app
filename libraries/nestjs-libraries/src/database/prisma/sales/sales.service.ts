@@ -1,0 +1,852 @@
+import { HttpException, Injectable } from '@nestjs/common';
+import dayjs from 'dayjs';
+import {
+  Prisma,
+  SalesCompany,
+  SalesPipeline,
+  SalesStage,
+  SalesSuppressionKind,
+  SalesWinBackStage,
+} from '@prisma/client';
+import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
+import {
+  CompanySignals,
+  FitResult,
+  ProspectService,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
+import {
+  SalesDealQueryDto,
+  SalesDealUpdateDto,
+  SalesManualDto,
+  SalesNoteDto,
+  SalesStageDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.deal.dto';
+
+// Lowest to highest: the order a deal travels in, for furthestStage
+const STAGE_ORDER: SalesStage[] = [
+  'NEW',
+  'IN_SEQUENCE',
+  'REPLIED',
+  'MEETING',
+  'QUALIFIED',
+  'PROPOSAL',
+  'NEGOTIATION',
+  'WON',
+];
+const CLOSED_STAGES: (SalesStage | SalesWinBackStage)[] = [
+  'WON',
+  'LOST',
+  'CLOSED',
+  'REOPENED',
+];
+const DELETED_ON_REQUEST = 'Deleted on request';
+
+const NO_SIGNALS: CompanySignals = {
+  noWebsite: false,
+  siteDown: false,
+  notHttps: false,
+  rating: null,
+  reviewsCount: null,
+  openedMonthsAgo: null,
+  hasPhone: false,
+  hasEmail: false,
+};
+
+type FitStored = {
+  parts: FitResult['parts'];
+  disqualified: FitResult['disqualified'];
+};
+
+type DealRow = Awaited<ReturnType<SalesRepository['listDeals']>>[number];
+
+export type DealView = {
+  id: string;
+  pipeline: SalesPipeline;
+  stage: SalesStage | null;
+  winBackStage: SalesWinBackStage | null;
+  valueCents: number | null;
+  currency: string;
+  owner: { id: string; name: string | null; picture: string | null };
+  company: {
+    id: string;
+    name: string;
+    city: string | null;
+    signals: CompanySignals;
+  };
+  contact: {
+    id: string;
+    name: string | null;
+    email: string | null;
+    phone: string | null;
+  } | null;
+  plan: { id: string; name: string } | null;
+  fitScore: number;
+  fitParts: FitStored;
+  engagement: number;
+  nextAction: string | null;
+  nextActionAt: string | null;
+  stageChangedAt: string;
+  stale: boolean;
+  ready: boolean;
+  lostReason: string | null;
+  lostNote: string | null;
+  winBackOf: { id: string } | null;
+  reopenedFrom: { id: string } | null;
+};
+
+export type ActivityView = {
+  id: string;
+  kind: string;
+  body: string | null;
+  meta: Prisma.JsonValue;
+  byId: string | null;
+  at: string;
+};
+
+const activityView = (row: {
+  id: string;
+  kind: string;
+  body: string | null;
+  meta: Prisma.JsonValue;
+  byId: string | null;
+  at: Date;
+}): ActivityView => ({
+  id: row.id,
+  kind: row.kind,
+  body: row.body,
+  meta: row.meta,
+  byId: row.byId,
+  at: row.at.toISOString(),
+});
+
+const isLive = (deal: {
+  pipeline: SalesPipeline;
+  stage: SalesStage | null;
+  winBackStage: SalesWinBackStage | null;
+}) => !CLOSED_STAGES.includes((deal.stage ?? deal.winBackStage)!);
+
+@Injectable()
+export class SalesService {
+  constructor(
+    private _prospectService: ProspectService,
+    private _salesRepository: SalesRepository
+  ) {}
+
+  // ---- Reading ----
+
+  async deals(orgId: string, query: SalesDealQueryDto): Promise<DealView[]> {
+    const [rows, members, settings] = await Promise.all([
+      this._salesRepository.listDeals(orgId, {
+        pipeline: query.pipeline,
+        ownerId: query.owner,
+        planId: query.plan,
+        minFit: query.minFit,
+      }),
+      this._salesRepository.members(orgId),
+      this._prospectService.settings(orgId),
+    ]);
+
+    return rows.map((row) => this._view(row, members, settings));
+  }
+
+  async deal(orgId: string, id: string) {
+    const [row, members, settings] = await Promise.all([
+      this._salesRepository.getDeal(orgId, id),
+      this._salesRepository.members(orgId),
+      this._prospectService.settings(orgId),
+    ]);
+    if (!row) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    return {
+      ...this._view(row, members, settings),
+      activities: row.activities.map(activityView),
+    };
+  }
+
+  members(orgId: string) {
+    return this._salesRepository.members(orgId);
+  }
+
+  async company(orgId: string, id: string) {
+    const company = await this._salesRepository.getCompany(orgId, id);
+    if (!company) {
+      throw new HttpException('Company not found', 404);
+    }
+
+    const { contacts, deals, activities, ...fields } = company;
+    return {
+      ...fields,
+      createdAt: fields.createdAt.toISOString(),
+      updatedAt: fields.updatedAt.toISOString(),
+      sourceFetchedAt: fields.sourceFetchedAt.toISOString(),
+      contacts: contacts.map((contact) => ({
+        id: contact.id,
+        name: contact.name,
+        role: contact.role,
+        email: contact.email,
+        emailStatus: contact.emailStatus,
+        phone: contact.phone,
+        whatsappOptInAt: contact.whatsappOptInAt?.toISOString() ?? null,
+        whatsappOptInSource: contact.whatsappOptInSource,
+        source: contact.source,
+        legalBasis: contact.legalBasis,
+      })),
+      deals: deals.map((deal) => ({
+        id: deal.id,
+        pipeline: deal.pipeline,
+        stage: deal.stage,
+        winBackStage: deal.winBackStage,
+        valueCents: deal.valueCents,
+        fitScore: deal.fitScore,
+        stageChangedAt: deal.stageChangedAt.toISOString(),
+      })),
+      activities: activities.map(activityView),
+    };
+  }
+
+  // ---- Writing ----
+
+  async updateDeal(
+    orgId: string,
+    userId: string,
+    id: string,
+    dto: SalesDealUpdateDto
+  ) {
+    const deal = await this._salesRepository.getDeal(orgId, id);
+    if (!deal) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    const next: Record<string, string | number | null | undefined> = {
+      valueCents: dto.valueCents,
+      ownerId: dto.ownerId,
+      nextAction: dto.nextAction,
+      nextActionAt: dto.nextActionAt
+        ? new Date(dto.nextActionAt).toISOString()
+        : undefined,
+      planId: dto.planId,
+    };
+    const before: Record<string, string | number | null> = {
+      valueCents: deal.valueCents,
+      ownerId: deal.ownerId,
+      nextAction: deal.nextAction,
+      nextActionAt: deal.nextActionAt?.toISOString() ?? null,
+      planId: deal.planId,
+    };
+    const changed = Object.keys(next).filter(
+      (field) => next[field] !== undefined && next[field] !== before[field]
+    );
+    if (!changed.length) {
+      return { id };
+    }
+
+    if (changed.includes('ownerId')) {
+      const members = await this._salesRepository.members(orgId);
+      if (!members.some((member) => member.id === dto.ownerId)) {
+        throw new HttpException('The owner is not in this organization', 400);
+      }
+    }
+
+    const data: Prisma.SalesDealUncheckedUpdateManyInput = {};
+    if (changed.includes('valueCents')) data.valueCents = dto.valueCents;
+    if (changed.includes('ownerId')) data.ownerId = dto.ownerId;
+    if (changed.includes('nextAction')) data.nextAction = dto.nextAction;
+    if (changed.includes('nextActionAt'))
+      data.nextActionAt = new Date(dto.nextActionAt!);
+    if (changed.includes('planId')) {
+      const plan = dto.planId
+        ? await this._salesRepository.getPlan(orgId, dto.planId)
+        : null;
+      if (dto.planId && !plan) {
+        throw new HttpException('Plan not found', 404);
+      }
+
+      const fit = await this._fit(
+        orgId,
+        deal.company,
+        plan,
+        deal.contact?.emailKey ?? null
+      );
+      data.planId = dto.planId;
+      data.fitScore = fit.score;
+      data.fitParts = this._stored(fit) as unknown as Prisma.InputJsonValue;
+    }
+
+    if (!(await this._salesRepository.updateDeal(orgId, id, data))) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    for (const field of changed) {
+      await this._salesRepository.addActivity(orgId, {
+        dealId: id,
+        kind: 'EDITED',
+        meta: { field, from: before[field], to: next[field] ?? null },
+        byId: userId,
+      });
+    }
+
+    return { id };
+  }
+
+  async moveStage(
+    orgId: string,
+    userId: string,
+    id: string,
+    dto: SalesStageDto
+  ) {
+    const deal = await this._salesRepository.getDeal(orgId, id);
+    if (!deal) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    const isNewBusiness = deal.pipeline === SalesPipeline.NEW_BUSINESS;
+    const field = isNewBusiness ? 'stage' : 'winBackStage';
+    const allowed: string[] = Object.values(
+      isNewBusiness ? SalesStage : SalesWinBackStage
+    );
+    if (!allowed.includes(dto.from) || !allowed.includes(dto.to)) {
+      throw new HttpException('This stage is not in the deal pipeline', 400);
+    }
+
+    if (!isLive(deal)) {
+      throw new HttpException('This deal is closed', 409);
+    }
+
+    if (dto.to === SalesStage.LOST && !dto.lostReason) {
+      throw new HttpException('A lost deal needs a reason', 400);
+    }
+
+    const data: Prisma.SalesDealUncheckedUpdateManyInput = {};
+    if (isNewBusiness && dto.to !== SalesStage.LOST) {
+      const rank = (stage: SalesStage) => STAGE_ORDER.indexOf(stage);
+      data.furthestStage =
+        rank(dto.to as SalesStage) > rank(deal.furthestStage)
+          ? (dto.to as SalesStage)
+          : deal.furthestStage;
+    }
+
+    if (dto.to === SalesStage.LOST) {
+      data.lostReason = dto.lostReason;
+      data.lostNote = dto.lostNote;
+    }
+
+    const moved = await this._salesRepository.moveDeal(
+      orgId,
+      id,
+      field,
+      dto.from,
+      dto.to,
+      data
+    );
+    if (!moved) {
+      throw new HttpException('This deal was moved by someone else', 409);
+    }
+
+    await this._salesRepository.addActivity(orgId, {
+      dealId: id,
+      kind:
+        dto.to === SalesStage.WON
+          ? 'WON'
+          : dto.to === SalesStage.LOST
+          ? 'LOST'
+          : 'STAGE',
+      body: dto.to === SalesStage.LOST ? dto.lostNote : undefined,
+      meta: {
+        from: dto.from,
+        to: dto.to,
+        ...(dto.to === SalesStage.LOST ? { reason: dto.lostReason } : {}),
+      },
+      byId: userId,
+    });
+
+    return { id };
+  }
+
+  async addNote(orgId: string, userId: string, id: string, dto: SalesNoteDto) {
+    if (!(await this._salesRepository.getDeal(orgId, id))) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    await this._salesRepository.addActivity(orgId, {
+      dealId: id,
+      kind: 'NOTE',
+      body: dto.body,
+      byId: userId,
+    });
+
+    return { id };
+  }
+
+  async createManual(orgId: string, userId: string, dto: SalesManualDto) {
+    const plan = dto.planId
+      ? await this._salesRepository.getPlan(orgId, dto.planId)
+      : null;
+    if (dto.planId && !plan) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    const input = dto.company;
+    const cnpj = input.cnpj ? CnpjLookupProvider.normalize(input.cnpj) : null;
+    if (input.cnpj && !cnpj) {
+      throw new HttpException('This CNPJ is not valid.', 400);
+    }
+
+    const phoneKey = this._prospectService.normalizeKey('PHONE', input.phone);
+    const domainKey = this._prospectService.normalizeKey(
+      'DOMAIN',
+      input.website
+    );
+    const contactEmail = dto.contact?.email;
+    const emailKey = this._prospectService.normalizeKey('EMAIL', contactEmail);
+    const contactPhoneKey = this._prospectService.normalizeKey(
+      'PHONE',
+      dto.contact?.phone
+    );
+    if (
+      (contactEmail && !emailKey) ||
+      (dto.contact?.phone && !contactPhoneKey) ||
+      (input.phone && !phoneKey)
+    ) {
+      throw new HttpException('This e-mail or phone is not valid.', 400);
+    }
+
+    const keys = {
+      cnpj: cnpj || undefined,
+      phoneKey: phoneKey ?? undefined,
+      domainKey: domainKey ?? undefined,
+    };
+    let company = await this._salesRepository.findCompany(orgId, keys);
+    let signals = company
+      ? this._signals(company)
+      : ({} as unknown as CompanySignals);
+    if (!company) {
+      const enriched = await this._prospectService.enrichCompanyData({
+        sourceRef: '',
+        name: input.name,
+        address: '',
+        city: input.city || '',
+        lat: null,
+        lng: null,
+        phone: input.phone,
+        website: input.website,
+        categories: [],
+        cnpj: cnpj || undefined,
+        email: contactEmail,
+        extra: {},
+      });
+      signals = enriched.signals;
+      const found = enriched.company;
+      try {
+        company = await this._salesRepository.createCompany(orgId, {
+          name: input.name,
+          legalName: found.legalName,
+          cnpj: enriched.cnpj,
+          address: found.address || null,
+          city: input.city,
+          phone: input.phone,
+          phoneKey,
+          website: input.website,
+          domainKey,
+          categories: [],
+          cnae: found.cnae,
+          openedAt: found.openedAt ? new Date(found.openedAt) : undefined,
+          signals: signals as unknown as Prisma.InputJsonValue,
+          source: dto.source,
+          legalBasis: dto.legalBasis,
+        });
+      } catch (err) {
+        // someone added the same company a moment ago
+        company = await this._salesRepository.findCompany(orgId, keys);
+        if (!company) {
+          throw err;
+        }
+        signals = this._signals(company);
+      }
+    }
+
+    const known = (await this._salesRepository.getCompany(orgId, company.id))!;
+    const contact = dto.contact;
+    const contactId = contact
+      ? await this._contactFor(orgId, company.id, known.contacts, {
+          ...contact,
+          emailKey,
+          phoneKey: contactPhoneKey,
+          source: dto.source,
+          legalBasis: dto.legalBasis,
+        })
+      : null;
+
+    const fit = await this._fit(
+      orgId,
+      { ...company, signals: signals as unknown as Prisma.JsonValue },
+      plan,
+      emailKey
+    );
+    const deal = await this._salesRepository.createDeal(orgId, {
+      companyId: company.id,
+      contactId,
+      planId: plan?.id ?? null,
+      pipeline: 'NEW_BUSINESS',
+      stage: 'NEW',
+      ownerId: userId,
+      valueCents: dto.valueCents,
+      fitScore: fit.score,
+      fitParts: this._stored(fit) as unknown as Prisma.InputJsonValue,
+    });
+    await this._salesRepository.addActivity(orgId, {
+      dealId: deal.id,
+      kind: 'CREATED',
+      byId: userId,
+    });
+
+    return { id: deal.id };
+  }
+
+  // ---- Refreshing ----
+
+  async refreshCompany(orgId: string, userId: string, id: string) {
+    const known = await this._salesRepository.getCompany(orgId, id);
+    if (!known) {
+      throw new HttpException('Company not found', 404);
+    }
+
+    const email = known.contacts.find((contact) => contact.email)?.email;
+    const enriched = await this._prospectService.enrichCompanyData({
+      sourceRef: known.sourceRef || '',
+      name: known.name,
+      address: known.address || '',
+      city: known.city || '',
+      lat: known.lat,
+      lng: known.lng,
+      phone: known.phone ?? undefined,
+      website: known.website ?? undefined,
+      rating: known.rating ?? undefined,
+      reviewsCount: known.reviewsCount ?? undefined,
+      categories: known.categories,
+      cnpj: known.cnpj ?? undefined,
+      openedAt: known.openedAt?.toISOString(),
+      email,
+      extra: {},
+    });
+
+    const data: Prisma.SalesCompanyUncheckedUpdateManyInput = {
+      signals: enriched.signals as unknown as Prisma.InputJsonValue,
+    };
+    const owner = enriched.cnpj
+      ? await this._salesRepository.findCompany(orgId, { cnpj: enriched.cnpj })
+      : null;
+    if (enriched.cnpj && (!owner || owner.id === id)) {
+      data.cnpj = enriched.cnpj;
+    }
+    if (!known.legalName && enriched.company.legalName) {
+      data.legalName = enriched.company.legalName;
+    }
+    if (!known.cnae && enriched.company.cnae) {
+      data.cnae = enriched.company.cnae;
+    }
+    if (!known.openedAt && enriched.company.openedAt) {
+      data.openedAt = new Date(enriched.company.openedAt);
+    }
+    await this._salesRepository.updateCompany(orgId, id, data);
+
+    const company = {
+      ...known,
+      signals: enriched.signals as unknown as Prisma.JsonValue,
+    };
+    const customer = known.deals.some((deal) => deal.stage === 'WON');
+    for (const deal of known.deals.filter(isLive)) {
+      const plan = deal.planId
+        ? await this._salesRepository.getPlan(orgId, deal.planId)
+        : null;
+      const contact = known.contacts.find((item) => item.id === deal.contactId);
+      const fit = await this._fit(
+        orgId,
+        company,
+        plan,
+        contact?.emailKey ?? null,
+        customer
+      );
+      await this._salesRepository.updateDeal(orgId, deal.id, {
+        fitScore: fit.score,
+        fitParts: this._stored(fit) as unknown as Prisma.InputJsonValue,
+      });
+      await this._salesRepository.addActivity(orgId, {
+        dealId: deal.id,
+        kind: 'REFRESHED',
+        byId: userId,
+      });
+    }
+
+    return { id };
+  }
+
+  async setCnpj(orgId: string, id: string, cnpj: string) {
+    const normalized = CnpjLookupProvider.normalize(cnpj);
+    if (!normalized) {
+      throw new HttpException('This CNPJ is not valid.', 400);
+    }
+
+    if (!(await this._salesRepository.getCompany(orgId, id))) {
+      throw new HttpException('Company not found', 404);
+    }
+
+    const owner = await this._salesRepository.findCompany(orgId, {
+      cnpj: normalized,
+    });
+    if (owner && owner.id !== id) {
+      throw new HttpException('Another company has this CNPJ', 409);
+    }
+
+    await this._salesRepository.updateCompany(orgId, id, {
+      cnpj: normalized,
+    });
+
+    return { id, cnpj: normalized };
+  }
+
+  // ---- Deleting (LGPD): soft-delete, then opt the values out ----
+
+  async deleteCompany(orgId: string, userId: string, id: string) {
+    const company = await this._salesRepository.getCompany(orgId, id);
+    if (!company) {
+      throw new HttpException('Company not found', 404);
+    }
+
+    await this._salesRepository.softDeleteCompany(orgId, id);
+    for (const deal of company.deals) {
+      await this._salesRepository.updateDeal(orgId, deal.id, {
+        deletedAt: new Date(),
+      });
+    }
+    for (const contact of company.contacts) {
+      await this._salesRepository.softDeleteContact(orgId, contact.id);
+      await this._optOut(orgId, userId, {
+        EMAIL: contact.emailKey,
+        PHONE: contact.phoneKey,
+      });
+    }
+
+    await this._optOut(orgId, userId, {
+      PHONE: company.phoneKey,
+      DOMAIN: company.domainKey,
+    });
+  }
+
+  async deleteContact(orgId: string, userId: string, id: string) {
+    const contact = await this._salesRepository.getContact(orgId, id);
+    if (!contact) {
+      throw new HttpException('Contact not found', 404);
+    }
+
+    await this._salesRepository.softDeleteContact(orgId, id);
+    await this._optOut(orgId, userId, {
+      EMAIL: contact.emailKey,
+      PHONE: contact.phoneKey,
+    });
+  }
+
+  // ---- Private ----
+
+  // The hash and a masked hint go on the list, never the value itself
+  private async _optOut(
+    orgId: string,
+    userId: string,
+    keys: Partial<Record<SalesSuppressionKind, string | null>>
+  ) {
+    for (const kind of Object.keys(keys) as SalesSuppressionKind[]) {
+      const key = keys[kind];
+      if (key) {
+        await this._salesRepository.addSuppression(orgId, {
+          kind,
+          valueHash: this._prospectService.hashKey(kind, key),
+          valueHint: this._prospectService.hintFor(kind, key),
+          reason: DELETED_ON_REQUEST,
+          byId: userId,
+        });
+      }
+    }
+  }
+
+  // The contact of a manual add: one the company already has, or a new one.
+  // An opted-out e-mail or phone is left out of it
+  private async _contactFor(
+    orgId: string,
+    companyId: string,
+    contacts: {
+      id: string;
+      emailKey: string | null;
+      phoneKey: string | null;
+    }[],
+    input: {
+      name?: string;
+      role?: string;
+      email?: string;
+      phone?: string;
+      emailKey: string | null;
+      phoneKey: string | null;
+      source: string;
+      legalBasis: string;
+    }
+  ) {
+    const emailKey = (await this._prospectService.suppressed(orgId, {
+      EMAIL: input.emailKey,
+      PHONE: null,
+      DOMAIN: null,
+    }))
+      ? null
+      : input.emailKey;
+    const phoneKey = (await this._prospectService.suppressed(orgId, {
+      EMAIL: null,
+      PHONE: input.phoneKey,
+      DOMAIN: null,
+    }))
+      ? null
+      : input.phoneKey;
+
+    const existing = contacts.find(
+      (contact) =>
+        (emailKey && contact.emailKey === emailKey) ||
+        (phoneKey && contact.phoneKey === phoneKey)
+    );
+    if (existing) {
+      return existing.id;
+    }
+
+    if (!input.name && !input.role && !emailKey && !phoneKey) {
+      return null;
+    }
+
+    return (
+      await this._salesRepository.createContact(orgId, {
+        companyId,
+        name: input.name,
+        role: input.role,
+        email: emailKey ? input.email : null,
+        emailKey,
+        phone: phoneKey ? input.phone : null,
+        phoneKey,
+        source: input.source,
+        legalBasis: input.legalBasis,
+      })
+    ).id;
+  }
+
+  private _signals(company: { signals: Prisma.JsonValue }): CompanySignals {
+    return { ...NO_SIGNALS, ...((company.signals as object) || {}) };
+  }
+
+  private _stored(fit: FitResult): FitStored {
+    return { parts: fit.parts, disqualified: fit.disqualified };
+  }
+
+  // Fit of a saved company against a plan
+  private async _fit(
+    orgId: string,
+    company: Pick<
+      SalesCompany,
+      | 'id'
+      | 'name'
+      | 'sourceRef'
+      | 'address'
+      | 'city'
+      | 'lat'
+      | 'lng'
+      | 'categories'
+      | 'signals'
+      | 'phoneKey'
+      | 'domainKey'
+    >,
+    plan: Parameters<ProspectService['fitFor']>[1],
+    emailKey: string | null,
+    customer?: boolean
+  ) {
+    const isCustomer =
+      customer ??
+      (
+        (await this._salesRepository.getCompany(orgId, company.id))?.deals ?? []
+      ).some((deal) => deal.stage === 'WON');
+
+    return this._prospectService.fitFor(
+      {
+        sourceRef: company.sourceRef || '',
+        name: company.name,
+        address: company.address || '',
+        city: company.city || '',
+        lat: company.lat,
+        lng: company.lng,
+        categories: company.categories,
+        extra: {},
+        signals: this._signals(company),
+      },
+      plan,
+      {
+        customer: isCustomer,
+        suppressed: await this._prospectService.suppressed(orgId, {
+          PHONE: company.phoneKey,
+          EMAIL: emailKey,
+          DOMAIN: company.domainKey,
+        }),
+      }
+    );
+  }
+
+  private _view(
+    row: DealRow,
+    members: { id: string; name: string | null; picture: string | null }[],
+    settings: Awaited<ReturnType<ProspectService['settings']>>
+  ): DealView {
+    const days = row.stage
+      ? (settings.staleDays as Record<string, number | undefined>)[row.stage]
+      : undefined;
+    const stored = row.fitParts as Partial<FitStored> | null;
+    const owner = members.find((member) => member.id === row.ownerId);
+
+    return {
+      id: row.id,
+      pipeline: row.pipeline,
+      stage: row.stage,
+      winBackStage: row.winBackStage,
+      valueCents: row.valueCents,
+      currency: row.currency,
+      owner: {
+        id: row.ownerId,
+        name: owner?.name ?? null,
+        picture: owner?.picture ?? null,
+      },
+      company: {
+        id: row.company.id,
+        name: row.company.name,
+        city: row.company.city,
+        signals: this._signals(row.company),
+      },
+      contact: row.contact && {
+        id: row.contact.id,
+        name: row.contact.name,
+        email: row.contact.email,
+        phone: row.contact.phone,
+      },
+      plan: row.plan && { id: row.plan.id, name: row.plan.name },
+      fitScore: row.fitScore,
+      fitParts: {
+        parts: stored?.parts ?? [],
+        disqualified: stored?.disqualified ?? null,
+      },
+      engagement: row.engagement,
+      nextAction: row.nextAction,
+      nextActionAt: row.nextActionAt?.toISOString() ?? null,
+      stageChangedAt: row.stageChangedAt.toISOString(),
+      stale:
+        days != null && dayjs().diff(row.stageChangedAt, 'day', true) > days,
+      ready:
+        row.fitScore >= settings.readyFit &&
+        row.engagement >= settings.readyEngagement,
+      lostReason: row.lostReason,
+      lostNote: row.lostNote,
+      winBackOf: row.winBackOfId ? { id: row.winBackOfId } : null,
+      reopenedFrom: row.reopenedFromId ? { id: row.reopenedFromId } : null,
+    };
+  }
+}

@@ -228,7 +228,7 @@ type PlanIcp = {
 };
 
 // A candidate while it is enriched: what the sources said about it so far
-type EnrichedCandidate = RawCandidate & CnpjLookupResult;
+export type EnrichedCandidate = RawCandidate & CnpjLookupResult;
 
 const isBlank = (value: unknown) =>
   value == null || value === '' || (Array.isArray(value) && !value.length);
@@ -655,17 +655,9 @@ export class ProspectService {
       company = fillMissing(company, details.candidates[0]);
     }
 
-    // an Instagram profile or a WhatsApp link is not a site of their own
-    const websiteHost = company.website ? hostOf(company.website) : null;
-    const website =
-      websiteHost && isSharedHost(websiteHost) ? null : company.website;
-    const site = website ? await this.checkWebsite(website) : null;
-    const cnpj =
-      site?.cnpj ||
-      (company.cnpj ? CnpjLookupProvider.normalize(company.cnpj) : null);
-    if (cnpj) {
-      company = fillMissing({ ...company, cnpj }, await this._lookupCnpj(cnpj));
-    }
+    const enriched = await this.enrichCompanyData(company);
+    company = enriched.company;
+    const { website, cnpj, signals } = enriched;
 
     const phoneKey = this.normalizeKey('PHONE', company.phone);
     const emailKey = this.normalizeKey('EMAIL', company.email);
@@ -685,13 +677,12 @@ export class ProspectService {
         : deal.winBackStage !== 'CLOSED' && deal.winBackStage !== 'REOPENED'
     );
 
-    const signals = this._signals(company, website, site);
     const plan = search.planId
       ? await this._salesRepository.getPlan(orgId, search.planId)
       : null;
     const fit = this.fitFor({ ...company, signals }, plan, {
       customer: deals.some((deal) => deal.stage === 'WON'),
-      suppressed: await this._suppressed(orgId, {
+      suppressed: await this.suppressed(orgId, {
         PHONE: phoneKey,
         EMAIL: emailKey,
         DOMAIN: domainKey,
@@ -705,6 +696,29 @@ export class ProspectService {
       companyId: match?.id ?? null,
       duplicateOfDealId: live?.id ?? null,
     });
+  }
+
+  // Website check, CNPJ lookup and signals of a company, for a new candidate
+  // and for a refresh of a saved company
+  async enrichCompanyData(company: EnrichedCandidate) {
+    // an Instagram profile or a WhatsApp link is not a site of their own
+    const websiteHost = company.website ? hostOf(company.website) : null;
+    const website =
+      websiteHost && isSharedHost(websiteHost) ? null : company.website;
+    const site = website ? await this.checkWebsite(website) : null;
+    const cnpj =
+      site?.cnpj ||
+      (company.cnpj ? CnpjLookupProvider.normalize(company.cnpj) : null);
+    const enriched = cnpj
+      ? fillMissing({ ...company, cnpj }, await this._lookupCnpj(cnpj))
+      : company;
+
+    return {
+      company: enriched,
+      website,
+      cnpj,
+      signals: this._signals(enriched, website, site),
+    };
   }
 
   // Workflow step
@@ -974,14 +988,14 @@ export class ProspectService {
     }
 
     const known = (await this._salesRepository.getCompany(orgId, company.id))!;
-    const contactPhone = (await this._suppressed(orgId, {
+    const contactPhone = (await this.suppressed(orgId, {
       PHONE: phoneKey,
       EMAIL: null,
       DOMAIN: null,
     }))
       ? null
       : phoneKey;
-    const contactEmail = (await this._suppressed(orgId, {
+    const contactEmail = (await this.suppressed(orgId, {
       PHONE: null,
       EMAIL: emailKey,
       DOMAIN: null,
@@ -1021,7 +1035,7 @@ export class ProspectService {
         : null;
       const scored = this.fitFor({ ...raw, signals: raw.signals }, plan, {
         customer: known.deals.some((deal) => deal.stage === 'WON'),
-        suppressed: await this._suppressed(orgId, {
+        suppressed: await this.suppressed(orgId, {
           PHONE: phoneKey,
           EMAIL: emailKey,
           DOMAIN: domainKey,
@@ -1235,7 +1249,7 @@ export class ProspectService {
     return (await lookup?.lookupCnpj?.(cnpj).catch(() => null)) ?? null;
   }
 
-  private async _suppressed(
+  async suppressed(
     orgId: string,
     keys: Record<SalesSuppressionKind, string | null>
   ) {

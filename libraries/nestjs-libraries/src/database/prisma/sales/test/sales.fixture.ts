@@ -28,6 +28,7 @@ export interface SeedDealOverrides {
   planId?: string;
   lostReason?: SalesLostReason;
   stageChangedAt?: Date;
+  ownerId?: string;
 }
 
 export interface SalesOrgs {
@@ -194,7 +195,7 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
         winBackStage: pipeline === SalesPipeline.WIN_BACK ? 'ELIGIBLE' : null,
         lostReason: overrides.lostReason,
         stageChangedAt: overrides.stageChangedAt,
-        ownerId: userIds[0] ?? 'fixture',
+        ownerId: overrides.ownerId ?? userIds[0] ?? 'fixture',
       } satisfies Prisma.SalesDealUncheckedCreateInput,
       select: { id: true },
     });

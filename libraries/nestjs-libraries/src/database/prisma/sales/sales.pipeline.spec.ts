@@ -1,0 +1,508 @@
+import 'reflect-metadata';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ModuleRef } from '@nestjs/core';
+import { SalesLostReason, SalesStage } from '@prisma/client';
+import { TemporalService } from 'nestjs-temporal-core';
+import dayjs from 'dayjs';
+import {
+  SalesOrgs,
+  createSalesOrgs,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
+import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
+import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
+import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
+import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
+
+const google = new GooglePlacesProvider();
+const cnpj = new CnpjLookupProvider();
+const manager = new ProspectSourceManager({
+  get: (target: any) => (target === GooglePlacesProvider ? google : cnpj),
+} as unknown as ModuleRef);
+
+let counter = 0;
+const unique = () => `${Date.now()}${++counter}`;
+
+const status = async (promise: Promise<unknown>) => {
+  try {
+    await promise;
+    return 200;
+  } catch (err: any) {
+    return err.getStatus?.() ?? 500;
+  }
+};
+
+describe('SalesService pipeline', () => {
+  let ctx: SalesOrgs;
+  let prospect: ProspectService;
+  let service: SalesService;
+
+  beforeAll(async () => {
+    ctx = await createSalesOrgs();
+    prospect = new ProspectService(
+      ctx.prospect,
+      ctx.sales,
+      manager,
+      {} as unknown as TemporalService
+    );
+    service = new SalesService(prospect, ctx.sales);
+  });
+
+  afterAll(async () => {
+    await ctx.cleanup();
+  });
+
+  const activities = (dealId: string, kind?: string) =>
+    ctx.prisma.salesActivity.findMany({
+      where: { dealId, kind },
+      orderBy: { at: 'asc' },
+    });
+
+  const move = (dealId: string, from: string, to: string, extra: object = {}) =>
+    service.moveStage(ctx.a.id, ctx.a.admin, dealId, {
+      from,
+      to,
+      ...extra,
+    } as any);
+
+  it('moveStage NEW → MEETING sets furthestStage MEETING and writes a STAGE activity', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await move(id, 'NEW', 'MEETING');
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(deal.stage).toBe('MEETING');
+    expect(deal.furthestStage).toBe('MEETING');
+    const [stage] = await activities(id, 'STAGE');
+    expect(stage.meta).toEqual({ from: 'NEW', to: 'MEETING' });
+    expect(stage.byId).toBe(ctx.a.admin);
+  });
+
+  it('moving back to REPLIED keeps furthestStage MEETING', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await move(id, 'NEW', 'MEETING');
+    await move(id, 'MEETING', 'REPLIED');
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(deal.stage).toBe('REPLIED');
+    expect(deal.furthestStage).toBe('MEETING');
+  });
+
+  it('moveStage with a stale from returns 409', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await move(id, 'NEW', 'MEETING');
+
+    expect(await status(move(id, 'NEW', 'REPLIED'))).toBe(409);
+    expect(await activities(id, 'STAGE')).toHaveLength(1);
+  });
+
+  it('two concurrent moves create one activity', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    const results = await Promise.all([
+      status(move(id, 'NEW', 'MEETING')),
+      status(move(id, 'NEW', 'REPLIED')),
+    ]);
+
+    expect(results.sort()).toEqual([200, 409]);
+    expect(await activities(id, 'STAGE')).toHaveLength(1);
+  });
+
+  it('LOST without a reason is 400', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+
+    expect(await status(move(id, 'NEW', 'LOST'))).toBe(400);
+    expect(
+      (await ctx.prisma.salesDeal.findUniqueOrThrow({ where: { id } })).stage
+    ).toBe('NEW');
+  });
+
+  it('LOST with a reason closes the deal and keeps furthestStage', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await move(id, 'NEW', 'PROPOSAL');
+    await move(id, 'PROPOSAL', 'LOST', {
+      lostReason: SalesLostReason.PRICE,
+      lostNote: 'Too expensive',
+    });
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(deal.stage).toBe('LOST');
+    expect(deal.furthestStage).toBe('PROPOSAL');
+    expect(deal.lostReason).toBe('PRICE');
+    expect(deal.lostNote).toBe('Too expensive');
+    expect(await activities(id, 'LOST')).toHaveLength(1);
+  });
+
+  it('a LOST deal cannot move (409)', async () => {
+    const id = await ctx.seedDeal(ctx.a.id, {
+      stage: SalesStage.LOST,
+      lostReason: SalesLostReason.PRICE,
+    });
+
+    expect(await status(move(id, 'LOST', 'NEW'))).toBe(409);
+  });
+
+  it('a WON deal cannot move (409) and WON writes a WON activity', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await move(id, 'NEW', 'WON');
+
+    expect(await activities(id, 'WON')).toHaveLength(1);
+    expect(await status(move(id, 'WON', 'NEW'))).toBe(409);
+  });
+
+  it('a stage of the other pipeline is 400', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+
+    expect(await status(move(id, 'NEW', 'REQUALIFY'))).toBe(400);
+  });
+
+  it('a win-back deal moves on winBackStage and never raises furthestStage', async () => {
+    const id = await ctx.seedDeal(ctx.a.id, { pipeline: 'WIN_BACK' });
+    await move(id, 'ELIGIBLE', 'REQUALIFY');
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(deal.winBackStage).toBe('REQUALIFY');
+    expect(deal.stage).toBeNull();
+    expect(deal.furthestStage).toBe('NEW');
+    expect(await status(move(id, 'NEW', 'MEETING'))).toBe(400);
+  });
+
+  it('deals marks stale after 7 days in NEW', async () => {
+    const old = await ctx.seedDeal(ctx.a.id, {
+      stageChangedAt: dayjs().subtract(8, 'day').toDate(),
+    });
+    const fresh = await ctx.seedDeal(ctx.a.id, {
+      stageChangedAt: dayjs().subtract(2, 'day').toDate(),
+    });
+
+    const views = await service.deals(ctx.a.id, { pipeline: 'NEW_BUSINESS' });
+    expect(views.find((view) => view.id === old)?.stale).toBe(true);
+    expect(views.find((view) => view.id === fresh)?.stale).toBe(false);
+  });
+
+  it('deals shows the owner, company and plan and nothing of another organization', async () => {
+    const plan = await ctx.seedPlan(ctx.a.id, ctx.a.admin);
+    const id = await ctx.seedDeal(ctx.a.id, { planId: plan });
+    const other = await ctx.seedDeal(ctx.b.id);
+
+    const views = await service.deals(ctx.a.id, { pipeline: 'NEW_BUSINESS' });
+    const view = views.find((item) => item.id === id)!;
+    expect(view.owner.id).toBe(ctx.a.admin);
+    expect(view.owner.name).toBe('Admin');
+    expect(view.plan?.id).toBe(plan);
+    expect(view.fitParts).toEqual({ parts: [], disqualified: null });
+    expect(views.some((item) => item.id === other)).toBe(false);
+    expect(JSON.stringify(view)).not.toMatch(/password|activated|credentials/i);
+  });
+
+  it('ready is true at Fit 84 Engagement 60', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await ctx.prisma.salesDeal.update({
+      where: { id },
+      data: { fitScore: 84, engagement: 60 },
+    });
+    const low = await ctx.seedDeal(ctx.a.id);
+    await ctx.prisma.salesDeal.update({
+      where: { id: low },
+      data: { fitScore: 84, engagement: 59 },
+    });
+
+    const views = await service.deals(ctx.a.id, { pipeline: 'NEW_BUSINESS' });
+    expect(views.find((view) => view.id === id)?.ready).toBe(true);
+    expect(views.find((view) => view.id === low)?.ready).toBe(false);
+  });
+
+  it('changing planId recomputes Fit', async () => {
+    const plan = await ctx.seedPlan(ctx.a.id, ctx.a.admin);
+    await ctx.prisma.salesPlan.update({
+      where: { id: plan },
+      data: { icp: { categories: ['bakery'], exclude: [] } },
+    });
+    const companyId = await ctx.seedCompany(ctx.a.id, {
+      categories: ['bakery'],
+      signals: {
+        noWebsite: true,
+        siteDown: false,
+        notHttps: false,
+        rating: 4.8,
+        reviewsCount: 50,
+        openedMonthsAgo: null,
+        hasPhone: false,
+        hasEmail: false,
+      },
+    });
+    const id = await ctx.seedDeal(ctx.a.id, { companyId });
+
+    await service.updateDeal(ctx.a.id, ctx.a.admin, id, { planId: plan });
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    // no_website 20 + icp_category 20
+    expect(deal.fitScore).toBe(40);
+    expect(deal.planId).toBe(plan);
+    expect((deal.fitParts as any).parts).toContainEqual({
+      key: 'icp_category',
+      points: 20,
+    });
+    const [edited] = await activities(id, 'EDITED');
+    expect(edited.meta).toMatchObject({ field: 'planId', to: plan });
+  });
+
+  it('updateDeal writes one EDITED activity per change and refuses an owner outside the organization', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await service.updateDeal(ctx.a.id, ctx.a.admin, id, {
+      valueCents: 150000,
+      nextAction: 'Call back',
+      ownerId: ctx.a.user,
+    });
+
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(deal.valueCents).toBe(150000);
+    expect(deal.ownerId).toBe(ctx.a.user);
+    expect(await activities(id, 'EDITED')).toHaveLength(3);
+    expect(
+      await status(
+        service.updateDeal(ctx.a.id, ctx.a.admin, id, { ownerId: ctx.b.user })
+      )
+    ).toBe(400);
+  });
+
+  it('addNote writes a NOTE activity', async () => {
+    const id = await ctx.seedDeal(ctx.a.id);
+    await service.addNote(ctx.a.id, ctx.a.user, id, { body: 'Called them' });
+
+    const [note] = await activities(id, 'NOTE');
+    expect(note.body).toBe('Called them');
+    expect(note.byId).toBe(ctx.a.user);
+  });
+
+  it('createManual with an existing domain reuses the company', async () => {
+    vi.spyOn(prospect, 'checkWebsite').mockResolvedValue({
+      ok: true,
+      https: true,
+      status: 200,
+      cnpj: null,
+    });
+    const host = `acme-${unique()}.com.br`;
+    const dto = (name: string, email: string) =>
+      ({
+        company: { name, website: `https://www.${host}/about` },
+        contact: { name: 'Ana', email },
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      } as any);
+
+    const first = await service.createManual(
+      ctx.a.id,
+      ctx.a.admin,
+      dto('Acme', `ana@${host}`)
+    );
+    const second = await service.createManual(
+      ctx.a.id,
+      ctx.a.admin,
+      dto('Acme Filial', `bia@${host}`)
+    );
+
+    const one = await service.deal(ctx.a.id, first.id);
+    const two = await service.deal(ctx.a.id, second.id);
+    expect(two.company.id).toBe(one.company.id);
+    expect(one.company.name).toBe('Acme');
+    expect(
+      await ctx.prisma.salesCompany.count({
+        where: { organizationId: ctx.a.id, domainKey: host },
+      })
+    ).toBe(1);
+    expect(one.stage).toBe('NEW');
+    expect(one.owner.id).toBe(ctx.a.admin);
+    expect(await activities(first.id, 'CREATED')).toHaveLength(1);
+    // two different people at the same company
+    expect(
+      await ctx.prisma.salesContact.count({
+        where: { companyId: one.company.id },
+      })
+    ).toBe(2);
+  });
+
+  it('createManual leaves a suppressed e-mail out of the contact', async () => {
+    const email = `gone-${unique()}@optout.test`;
+    await ctx.sales.addSuppression(ctx.a.id, {
+      kind: 'EMAIL',
+      valueHash: prospect.hashKey('EMAIL', email),
+      valueHint: 'g***@optout.test',
+      reason: 'Asked to stop',
+    });
+
+    const { id } = await service.createManual(ctx.a.id, ctx.a.admin, {
+      company: { name: `Optout ${unique()}` },
+      contact: { email },
+      source: 'manual',
+      legalBasis: 'LEGITIMATE_INTEREST',
+    } as any);
+
+    const deal = await service.deal(ctx.a.id, id);
+    expect(deal.contact).toBeNull();
+  });
+
+  it('deleteContact adds e-mail and phone hashes to the opt-out list and keeps a masked hint', async () => {
+    const companyId = await ctx.seedCompany(ctx.a.id);
+    const contact = await ctx.prisma.salesContact.create({
+      data: {
+        organizationId: ctx.a.id,
+        companyId,
+        name: 'Joana',
+        email: 'Joana@Acme.com.br',
+        emailKey: 'joana@acme.com.br',
+        phone: '(11) 98765-4321',
+        phoneKey: '5511987654321',
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      },
+    });
+
+    await service.deleteContact(ctx.a.id, ctx.a.admin, contact.id);
+
+    expect(
+      (
+        await ctx.prisma.salesContact.findUniqueOrThrow({
+          where: { id: contact.id },
+        })
+      ).deletedAt
+    ).not.toBeNull();
+    const rows = await ctx.sales.listSuppression(ctx.a.id);
+    const email = rows.find(
+      (row) => row.valueHash === prospect.hashKey('EMAIL', 'joana@acme.com.br')
+    );
+    const phone = rows.find(
+      (row) => row.valueHash === prospect.hashKey('PHONE', '5511987654321')
+    );
+    expect(email?.valueHint).toBe('j***@acme.com.br');
+    expect(email?.reason).toBe('Deleted on request');
+    expect(phone?.valueHint).toBe('+55 11 ****-4321');
+    expect(JSON.stringify(rows)).not.toContain('Joana@Acme');
+  });
+
+  it('deleteCompany soft-deletes its contacts and deals and suppresses its domain', async () => {
+    const companyId = await ctx.seedCompany(ctx.a.id, {
+      domainKey: `gone-${unique()}.test`,
+      phoneKey: '5511911112222',
+    });
+    const dealId = await ctx.seedDeal(ctx.a.id, { companyId });
+    const domain = (await ctx.prisma.salesCompany.findUniqueOrThrow({
+      where: { id: companyId },
+    }))!.domainKey!;
+
+    await service.deleteCompany(ctx.a.id, ctx.a.admin, companyId);
+
+    expect(
+      (
+        await ctx.prisma.salesCompany.findUniqueOrThrow({
+          where: { id: companyId },
+        })
+      ).deletedAt
+    ).not.toBeNull();
+    expect(
+      (await ctx.prisma.salesDeal.findUniqueOrThrow({ where: { id: dealId } }))
+        .deletedAt
+    ).not.toBeNull();
+    const rows = await ctx.sales.listSuppression(ctx.a.id);
+    expect(
+      rows.find((row) => row.valueHash === prospect.hashKey('DOMAIN', domain))
+        ?.valueHint
+    ).toBe(domain);
+    expect(
+      rows.some(
+        (row) => row.valueHash === prospect.hashKey('PHONE', '5511911112222')
+      )
+    ).toBe(true);
+    expect(await status(service.deal(ctx.a.id, dealId))).toBe(404);
+  });
+
+  it('setCnpj refuses an invalid CNPJ with 400', async () => {
+    const companyId = await ctx.seedCompany(ctx.a.id);
+
+    expect(await status(service.setCnpj(ctx.a.id, companyId, '123'))).toBe(400);
+    await service.setCnpj(ctx.a.id, companyId, '11.222.333/0001-81');
+    expect(
+      (
+        await ctx.prisma.salesCompany.findUniqueOrThrow({
+          where: { id: companyId },
+        })
+      ).cnpj
+    ).toBe('11222333000181');
+  });
+
+  it('refreshCompany checks the website, recomputes signals and live deals, and writes REFRESHED', async () => {
+    vi.spyOn(prospect, 'checkWebsite').mockResolvedValue({
+      ok: false,
+      https: true,
+      status: 500,
+      cnpj: null,
+    });
+    const companyId = await ctx.seedCompany(ctx.a.id, {
+      website: 'https://down.example.test',
+      domainKey: `down-${unique()}.test`,
+      signals: { noWebsite: true },
+    });
+    const id = await ctx.seedDeal(ctx.a.id, { companyId });
+
+    await service.refreshCompany(ctx.a.id, ctx.a.admin, companyId);
+
+    const company = await ctx.prisma.salesCompany.findUniqueOrThrow({
+      where: { id: companyId },
+    });
+    expect((company.signals as any).siteDown).toBe(true);
+    expect((company.signals as any).noWebsite).toBe(false);
+    const deal = await ctx.prisma.salesDeal.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(
+      (deal.fitParts as any).parts.find((part: any) => part.key === 'site_down')
+        .points
+    ).toBe(10);
+    expect(await activities(id, 'REFRESHED')).toHaveLength(1);
+  });
+
+  it('company shows the origin of the data, contacts and the timeline', async () => {
+    const companyId = await ctx.seedCompany(ctx.a.id);
+    const id = await ctx.seedDeal(ctx.a.id, { companyId });
+    await service.addNote(ctx.a.id, ctx.a.admin, id, { body: 'Hello' });
+
+    const view = await service.company(ctx.a.id, companyId);
+    expect(view.source).toBe('manual');
+    expect(view.sourceFetchedAt).toBeTruthy();
+    expect(view.deals).toHaveLength(1);
+    expect(view.activities.some((item) => item.kind === 'NOTE')).toBe(true);
+  });
+
+  it('deal of org B is 404 for org A', async () => {
+    const id = await ctx.seedDeal(ctx.b.id);
+    const companyId = await ctx.seedCompany(ctx.b.id);
+
+    expect(await status(service.deal(ctx.a.id, id))).toBe(404);
+    expect(await status(move(id, 'NEW', 'MEETING'))).toBe(404);
+    expect(
+      await status(
+        service.updateDeal(ctx.a.id, ctx.a.admin, id, { valueCents: 1 })
+      )
+    ).toBe(404);
+    expect(
+      await status(service.addNote(ctx.a.id, ctx.a.admin, id, { body: 'x' }))
+    ).toBe(404);
+    expect(await status(service.company(ctx.a.id, companyId))).toBe(404);
+    expect(
+      await status(service.deleteCompany(ctx.a.id, ctx.a.admin, companyId))
+    ).toBe(404);
+    expect(
+      (await ctx.prisma.salesDeal.findUniqueOrThrow({ where: { id } })).stage
+    ).toBe('NEW');
+  });
+});

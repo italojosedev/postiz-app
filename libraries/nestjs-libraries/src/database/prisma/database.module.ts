@@ -45,6 +45,7 @@ import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.se
 import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
+import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
@@ -109,6 +110,7 @@ import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources
     ProspectRepository,
     SalesRepository,
     ProspectService,
+    SalesService,
     BrandHubService,
     BrandContextService,
     MediaService,
