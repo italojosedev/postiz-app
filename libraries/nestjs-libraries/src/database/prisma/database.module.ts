@@ -65,10 +65,11 @@ import { ErrorsRepository } from '@gitroom/nestjs-libraries/database/prisma/erro
 import { ErrorsService } from '@gitroom/nestjs-libraries/database/prisma/errors/errors.service';
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
+import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.module';
 
 @Global()
 @Module({
-  imports: [],
+  imports: [ProspectSourceModule],
   controllers: [],
   providers: [
     PrismaService,
@@ -141,7 +142,7 @@ import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/adm
     AdminStatsService,
   ],
   get exports() {
-    return this.providers;
+    return [...this.providers, ProspectSourceModule];
   },
 })
 export class DatabaseModule {}
