@@ -21,3 +21,4 @@ export * from './process.media.workflow';
 export * from './clipping.workflow';
 export * from './encrypt.tokens.workflow';
 export * from './sales.prospect.search.workflow';
+export * from './sales.win.back.sweep.workflow';

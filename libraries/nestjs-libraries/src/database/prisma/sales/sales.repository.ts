@@ -228,7 +228,13 @@ export class SalesRepository {
   }
 
   // Lost deals that have no win-back deal yet, oldest first
-  async lostDealsForWinBack(now: Date, take: number) {
+  // `after` is the last row of the previous batch, so rows that stay out of
+  // the win-back (delay not due, reason never) are not read again
+  async lostDealsForWinBack(
+    now: Date,
+    take: number,
+    after?: { stageChangedAt: Date; id: string }
+  ) {
     const rows = await this._deal.model.salesDeal.findMany({
       where: {
         pipeline: SalesPipeline.NEW_BUSINESS,
@@ -237,12 +243,26 @@ export class SalesRepository {
         lostReason: { not: null },
         stageChangedAt: { lte: now },
         winBack: null,
+        ...(after
+          ? {
+              OR: [
+                { stageChangedAt: { gt: after.stageChangedAt } },
+                { stageChangedAt: after.stageChangedAt, id: { gt: after.id } },
+              ],
+            }
+          : {}),
       },
-      orderBy: { stageChangedAt: 'asc' },
+      orderBy: [{ stageChangedAt: 'asc' }, { id: 'asc' }],
       take,
       select: {
         id: true,
         organizationId: true,
+        companyId: true,
+        contactId: true,
+        ownerId: true,
+        planId: true,
+        valueCents: true,
+        currency: true,
         lostReason: true,
         stageChangedAt: true,
       },

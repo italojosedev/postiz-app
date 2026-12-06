@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 
 // Named apart from the SalesActivity model (the deal timeline). An activity
 // on main can never change its parameters, so every one takes a single object
@@ -8,7 +9,10 @@ import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales
 @Injectable()
 @Activity()
 export class SalesTasksActivity {
-  constructor(private _prospectService: ProspectService) {}
+  constructor(
+    private _prospectService: ProspectService,
+    private _salesService: SalesService
+  ) {}
 
   @ActivityMethod()
   async searchProspects({ searchId }: { searchId: string }) {
@@ -37,5 +41,10 @@ export class SalesTasksActivity {
     customer?: boolean;
   }) {
     return this._prospectService.failSearch({ searchId, reason, customer });
+  }
+
+  @ActivityMethod()
+  async sweepSalesWinBack(_: Record<string, never>) {
+    return this._salesService.sweepWinBack();
   }
 }

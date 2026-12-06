@@ -41,6 +41,7 @@ const CLOSED_STAGES: (SalesStage | SalesWinBackStage)[] = [
   'REOPENED',
 ];
 const DELETED_ON_REQUEST = 'Deleted on request';
+const WIN_BACK_BATCH = 500;
 
 const NO_SIGNALS: CompanySignals = {
   noWebsite: false,
@@ -363,6 +364,190 @@ export class SalesService {
     });
 
     return { id };
+  }
+
+  // ---- Win-back ----
+
+  // The LOST deal is only read: the win-back is a separate deal that points at it
+  async sweepWinBack(now = new Date()): Promise<{ created: number }> {
+    // The sweep crosses organizations, each one is read once per run
+    const settings = new Map<
+      string,
+      ReturnType<ProspectService['settings']>
+    >();
+    let created = 0;
+    let after: { stageChangedAt: Date; id: string } | undefined;
+
+    while (true) {
+      const batch = await this._salesRepository.lostDealsForWinBack(
+        now,
+        WIN_BACK_BATCH,
+        after
+      );
+
+      for (const deal of batch) {
+        if (!settings.has(deal.organizationId)) {
+          settings.set(
+            deal.organizationId,
+            this._prospectService.settings(deal.organizationId)
+          );
+        }
+
+        const days = (
+          (await settings.get(deal.organizationId)!).winBackDays as Record<
+            string,
+            number | null | undefined
+          >
+        )[deal.lostReason];
+        if (
+          days == null ||
+          dayjs(deal.stageChangedAt).add(days, 'day').isAfter(now)
+        ) {
+          continue;
+        }
+
+        if (await this._createWinBack(deal, now)) {
+          created++;
+        }
+      }
+
+      if (batch.length < WIN_BACK_BATCH) {
+        return { created };
+      }
+
+      const last = batch[batch.length - 1];
+      after = { stageChangedAt: last.stageChangedAt, id: last.id };
+    }
+  }
+
+  // A churned customer: a WON deal goes to win-back by hand
+  async addToWinBack(orgId: string, userId: string, id: string) {
+    const deal = await this._salesRepository.getDeal(orgId, id);
+    if (!deal) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    if (deal.stage !== SalesStage.WON) {
+      throw new HttpException('Only a won deal can be added to win-back', 409);
+    }
+
+    const created = await this._createWinBack(deal, new Date(), userId);
+    if (!created) {
+      throw new HttpException('This deal is already in win-back', 409);
+    }
+
+    return this.deal(orgId, created);
+  }
+
+  async reopen(orgId: string, userId: string, id: string) {
+    const winBack = await this._salesRepository.getDeal(orgId, id);
+    if (!winBack) {
+      throw new HttpException('Deal not found', 404);
+    }
+
+    if (winBack.pipeline !== SalesPipeline.WIN_BACK) {
+      throw new HttpException('This deal is not in win-back', 400);
+    }
+
+    if (!isLive(winBack)) {
+      throw new HttpException('This deal is closed', 409);
+    }
+
+    const from = winBack.winBackStage!;
+    const moved = await this._salesRepository.moveDeal(
+      orgId,
+      id,
+      'winBackStage',
+      from,
+      SalesWinBackStage.REOPENED,
+      {}
+    );
+    if (!moved) {
+      throw new HttpException('This deal was moved by someone else', 409);
+    }
+
+    const { id: created } = await this._salesRepository.createDeal(orgId, {
+      companyId: winBack.companyId,
+      contactId: winBack.contactId,
+      ownerId: winBack.ownerId,
+      planId: winBack.planId,
+      valueCents: winBack.valueCents,
+      currency: winBack.currency,
+      pipeline: SalesPipeline.NEW_BUSINESS,
+      stage: SalesStage.NEW,
+      reopenedFromId: id,
+    });
+
+    await Promise.all([
+      this._salesRepository.addActivity(orgId, {
+        dealId: id,
+        kind: 'STAGE',
+        meta: { from, to: SalesWinBackStage.REOPENED },
+        byId: userId,
+      }),
+      this._salesRepository.addActivity(orgId, {
+        dealId: created,
+        kind: 'REOPENED',
+        meta: { winBackId: id },
+        byId: userId,
+      }),
+    ]);
+
+    return this.deal(orgId, created);
+  }
+
+  // false when another run already made the win-back deal of this one
+  private async _createWinBack(
+    deal: {
+      id: string;
+      organizationId: string;
+      companyId: string;
+      contactId: string | null;
+      ownerId: string;
+      planId: string | null;
+      valueCents: number | null;
+      currency: string;
+    },
+    now: Date,
+    byId?: string
+  ) {
+    let created: { id: string };
+    try {
+      created = await this._salesRepository.createDeal(deal.organizationId, {
+        companyId: deal.companyId,
+        contactId: deal.contactId,
+        ownerId: deal.ownerId,
+        planId: deal.planId,
+        valueCents: deal.valueCents,
+        currency: deal.currency,
+        pipeline: SalesPipeline.WIN_BACK,
+        winBackStage: SalesWinBackStage.ELIGIBLE,
+        winBackOfId: deal.id,
+        stageChangedAt: now,
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        return null;
+      }
+      throw err;
+    }
+
+    await Promise.all([
+      this._salesRepository.addActivity(deal.organizationId, {
+        dealId: deal.id,
+        kind: 'WIN_BACK',
+        meta: { winBackId: created.id },
+        byId,
+      }),
+      this._salesRepository.addActivity(deal.organizationId, {
+        dealId: created.id,
+        kind: 'WIN_BACK',
+        meta: { winBackOfId: deal.id },
+        byId,
+      }),
+    ]);
+
+    return created.id;
   }
 
   async addNote(orgId: string, userId: string, id: string, dto: SalesNoteDto) {
