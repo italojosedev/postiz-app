@@ -1,16 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
+import { AdPlatform } from '@prisma/client';
 import {
   AdDraftFailureReason,
   AdDraftLineKey,
   AdsDraftService,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 
-// The agent that drafts an ad campaign, one line per call
+// The agent that drafts an ad campaign, one line per call, and the sync of a
+// started campaign with its platforms, one platform per call
 @Injectable()
 @Activity()
 export class AdsActivity {
-  constructor(private _adsDraftService: AdsDraftService) {}
+  constructor(
+    private _adsDraftService: AdsDraftService,
+    private _adsSyncService: AdsSyncService
+  ) {}
 
   @ActivityMethod()
   async adDraftStart(campaignId: string) {
@@ -34,5 +40,18 @@ export class AdsActivity {
       key as AdDraftLineKey,
       reason as AdDraftFailureReason
     );
+  }
+
+  @ActivityMethod()
+  async adSyncPlatform(campaignId: string, platform: string) {
+    return this._adsSyncService.syncPlatform(
+      campaignId,
+      platform as AdPlatform
+    );
+  }
+
+  @ActivityMethod()
+  async adSyncFinish(campaignId: string) {
+    return this._adsSyncService.finish(campaignId);
   }
 }
