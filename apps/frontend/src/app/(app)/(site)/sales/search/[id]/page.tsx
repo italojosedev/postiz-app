@@ -1,4 +1,4 @@
-import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
+import { ReviewList } from '@gitroom/frontend/components/sales/search/review.list';
 import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 
@@ -7,10 +7,11 @@ export const metadata: Metadata = {
   description: '',
 };
 
-export default async function Page() {
-  return (
-    <SalesLayout active="review">
-      <h3 className="text-[18px]">Review</h3>
-    </SalesLayout>
-  );
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <ReviewList id={id} />;
 }

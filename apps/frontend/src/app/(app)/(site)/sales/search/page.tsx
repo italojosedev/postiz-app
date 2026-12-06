@@ -1,4 +1,4 @@
-import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
+import { FindBusinesses } from '@gitroom/frontend/components/sales/search/search.form';
 import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 
@@ -8,9 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  return (
-    <SalesLayout active="find">
-      <h3 className="text-[18px]">Find businesses</h3>
-    </SalesLayout>
-  );
+  return <FindBusinesses />;
 }

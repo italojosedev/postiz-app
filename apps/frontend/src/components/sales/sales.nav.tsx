@@ -3,6 +3,7 @@
 import { FC, ReactNode } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
+import { useSalesSearches } from '@gitroom/frontend/components/sales/sales.hooks';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 export type SalesSection =
@@ -21,6 +22,9 @@ export const SalesNav: FC<{
   children?: ReactNode;
 }> = ({ active, compact, children }) => {
   const t = useT();
+  // Review opens the newest search's list, the first one of the API list
+  const { data: searches } = useSalesSearches();
+  const newest = searches?.[0];
   const tabs: { key: SalesSection; path: string; label: string }[] = [
     { key: 'pipeline', path: '/sales', label: t('sales_pipeline', 'Pipeline') },
     {
@@ -35,7 +39,7 @@ export const SalesNav: FC<{
     },
     {
       key: 'review',
-      path: '/sales/search',
+      path: newest ? `/sales/search/${newest.id}` : '/sales/search',
       label: t('sales_review', 'Review'),
     },
     { key: 'plans', path: '/sales/plans', label: t('sales_plans', 'Plans') },

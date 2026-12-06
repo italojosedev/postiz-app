@@ -13,6 +13,21 @@ const DOT: Record<ScoreTone, string> = {
   off: 'bg-textItemBlur',
 };
 
+// The label of each Fit row, shared by the popover and the mobile breakdown
+export const useFitLabels = (): Record<string, string> => {
+  const t = useT();
+  return {
+    no_website: t('sales_fit_no_website', 'No website'),
+    site_down: t('sales_fit_site_down', 'Website is down'),
+    low_rating: t('sales_fit_low_rating', 'Low rating'),
+    icp_category: t('sales_fit_icp_category', 'Category in the ideal profile'),
+    in_radius: t('sales_fit_in_radius', 'Inside the radius'),
+    new_company: t('sales_fit_new_company', 'New company'),
+    has_phone: t('sales_fit_has_phone', 'Has a phone'),
+    has_email: t('sales_fit_has_email', 'Has an e-mail'),
+  };
+};
+
 // A Fit or Engagement score as a chip; hovering it opens "Why this score"
 export const ScoreChip: FC<{
   kind: 'fit' | 'eng';
@@ -28,16 +43,7 @@ export const ScoreChip: FC<{
   const [pinned, setPinned] = useState(false);
   const explains = !!parts && (parts.length > 0 || !!noPlan);
 
-  const labels: Record<string, string> = {
-    no_website: t('sales_fit_no_website', 'No website'),
-    site_down: t('sales_fit_site_down', 'Website is down'),
-    low_rating: t('sales_fit_low_rating', 'Low rating'),
-    icp_category: t('sales_fit_icp_category', 'Category in the ideal profile'),
-    in_radius: t('sales_fit_in_radius', 'Inside the radius'),
-    new_company: t('sales_fit_new_company', 'New company'),
-    has_phone: t('sales_fit_has_phone', 'Has a phone'),
-    has_email: t('sales_fit_has_email', 'Has an e-mail'),
-  };
+  const labels = useFitLabels();
 
   return (
     <span
