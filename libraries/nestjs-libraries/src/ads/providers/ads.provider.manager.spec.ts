@@ -5,10 +5,11 @@ import { MetaAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/meta.ad
 import { GoogleAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/google.ads.provider';
 import { adTrackingUrl } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
 import { createAdsOrgs } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
+import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 
 describe('AdsProviderManager', () => {
   const meta = new MetaAdsProvider();
-  const google = new GoogleAdsProvider();
+  const google = new GoogleAdsProvider({} as OpenaiService);
   const manager = new AdsProviderManager(meta, google);
 
   it('get returns the provider of each platform', () => {

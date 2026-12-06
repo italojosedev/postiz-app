@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AdPlatform } from '@prisma/client';
+import { uniq, uniqBy } from 'lodash';
 import {
+  AdDeployedText,
   AdsAuth,
   AdsAuthExpiredError,
   AdsProvider,
@@ -9,7 +11,10 @@ import {
   AdsSyncError,
   AdsSyncInput,
   AdsSyncState,
+  AdWantedStatus,
+  adTrackingUrl,
 } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
+import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 
 const GOOGLE_ADS_API_VERSION = 'v26';
 const GOOGLE_ADS_SCOPES =
@@ -19,12 +24,48 @@ const GOOGLE_AUTH_EXPIRED_CODES = [
   'OAUTH_TOKEN_INVALID',
   'OAUTH_TOKEN_DISABLED',
 ];
+// C1-7: what a responsive search ad takes, and the least it needs
+const GOOGLE_TEXT_LIMITS = {
+  headlines: 5,
+  headlineMax: 30,
+  descriptions: 4,
+  descriptionMax: 90,
+};
+const GOOGLE_MIN_HEADLINES = 3;
+const GOOGLE_MIN_DESCRIPTIONS = 2;
+// C1-9: AdAccount.country to its geo target constant
+const GOOGLE_GEO_TARGETS: Record<string, number> = { US: 2840, BR: 2076 };
+// Google targets ages by bucket; the last one has no upper end
+const GOOGLE_AGE_RANGES = [
+  { type: 'AGE_RANGE_18_24', min: 18, max: 24 },
+  { type: 'AGE_RANGE_25_34', min: 25, max: 34 },
+  { type: 'AGE_RANGE_35_44', min: 35, max: 44 },
+  { type: 'AGE_RANGE_45_54', min: 45, max: 54 },
+  { type: 'AGE_RANGE_55_64', min: 55, max: 64 },
+  { type: 'AGE_RANGE_65_UP', min: 65, max: Infinity },
+];
+
+// What a Google sync keeps in AdDeployment.externalIds: the resource names
+// of what was created, the last budget and the last status sent
+interface GoogleExternalIds {
+  budget?: string;
+  campaign?: string;
+  adGroup?: string;
+  ad?: string;
+  budgetCents?: number;
+  status?: AdWantedStatus;
+}
+
+type GoogleMutate = (operations: unknown[]) => Promise<any>;
 
 @Injectable()
 export class GoogleAdsProvider implements AdsProvider {
+  private readonly _logger = new Logger(GoogleAdsProvider.name);
   platform: AdPlatform = AdPlatform.GOOGLE_ADS;
   name = 'Google Ads';
   needsPage = false;
+
+  constructor(private _openaiService: OpenaiService) {}
 
   available() {
     return (
@@ -209,8 +250,316 @@ export class GoogleAdsProvider implements AdsProvider {
     return { accounts, pages: [] };
   }
 
-  // Stub: the real sync comes in a later task
-  async sync(_input: AdsSyncInput): Promise<AdsSyncState> {
-    throw new Error('Not built yet');
+  // Creates the campaign in one atomic mutate, then sets budget and status;
+  // what was created is saved at once so a retry never creates it again
+  async sync(input: AdsSyncInput): Promise<AdsSyncState> {
+    const stored = input.state.externalIds as GoogleExternalIds;
+    const wanted = input.campaign.wanted;
+    // Nothing exists yet, so there is nothing to pause
+    if (wanted === 'PAUSED' && !stored.campaign) {
+      return input.state;
+    }
+
+    const ids: GoogleExternalIds = { ...stored };
+    const state: AdsSyncState = {
+      nativeType: 'SEARCH',
+      externalIds: ids as unknown as Record<string, unknown>,
+      texts: [...(input.state.texts || [])],
+      // C1-10: Google Search does not target interests
+      interests: [],
+    };
+    const save = () => input.save(state);
+
+    // One access token for the whole sync, asked for at the first call
+    let access: Promise<string> | undefined;
+    const mutate: GoogleMutate = async (operations) => {
+      if (!input.account.refreshToken) {
+        throw new AdsAuthExpiredError(
+          'Google access needs to be connected again'
+        );
+      }
+      access ??= this._access(input.account.refreshToken);
+      return this._ads(
+        `/customers/${input.account.externalId}/googleAds:mutate`,
+        await access,
+        { mutateOperations: operations, partialFailure: false }
+      );
+    };
+
+    if (wanted === 'ACTIVE' && !ids.campaign) {
+      await this._create(input, state, ids, mutate, save);
+    }
+
+    // Pausing first, so a budget edit Google refuses never keeps it spending
+    if (wanted === 'PAUSED') {
+      await this._status(input, ids, mutate, save);
+      await this._budget(input, ids, mutate, save);
+    } else {
+      await this._budget(input, ids, mutate, save);
+      await this._status(input, ids, mutate, save);
+    }
+    return state;
+  }
+
+  // Budget, campaign, location, ad group, ages and the ad in one mutate with
+  // temporary ids: Google creates all of it or nothing. The campaign starts
+  // PAUSED and is enabled by the status step
+  private async _create(
+    input: AdsSyncInput,
+    state: AdsSyncState,
+    ids: GoogleExternalIds,
+    mutate: GoogleMutate,
+    save: () => Promise<void>
+  ) {
+    const { campaign } = input;
+    const geoTarget = GOOGLE_GEO_TARGETS[input.account.country];
+    if (!geoTarget) {
+      throw new AdsSyncError(
+        'ERROR',
+        `Google Ads cannot target ${input.account.country} yet`
+      );
+    }
+    if (!input.variants.length) {
+      throw new AdsSyncError(
+        'NOT_ENOUGH_TEXT',
+        'Google needs an enabled copy to write its texts'
+      );
+    }
+
+    // Stored before the mutate, so a failed mutate never asks again
+    if (!state.texts.length) {
+      state.texts = await this._texts(input);
+      await save();
+    }
+    const sent = (kind: AdDeployedText['kind']) =>
+      state.texts
+        .filter((text) => text.kind === kind && text.sent)
+        .map(({ text }) => ({ text }));
+    const headlines = sent('HEADLINE');
+    const descriptions = sent('DESCRIPTION');
+    if (
+      headlines.length < GOOGLE_MIN_HEADLINES ||
+      descriptions.length < GOOGLE_MIN_DESCRIPTIONS
+    ) {
+      throw new AdsSyncError(
+        'NOT_ENOUGH_TEXT',
+        `Google needs ${GOOGLE_MIN_HEADLINES} headlines of up to ${GOOGLE_TEXT_LIMITS.headlineMax} characters and ${GOOGLE_MIN_DESCRIPTIONS} descriptions of up to ${GOOGLE_TEXT_LIMITS.descriptionMax}`
+      );
+    }
+
+    const customer = `customers/${input.account.externalId}`;
+    const budget = `${customer}/campaignBudgets/-1`;
+    const campaignName = `${customer}/campaigns/-2`;
+    const adGroup = `${customer}/adGroups/-3`;
+    // Names are unique in an account: the tracking key keeps two campaigns
+    // with the same name apart
+    const name = `${campaign.name} (${campaign.trackingKey})`;
+    const excludedAges = GOOGLE_AGE_RANGES.filter(
+      (range) => range.max < campaign.ageMin || range.min > campaign.ageMax
+    );
+
+    const answer = await mutate([
+      {
+        campaignBudgetOperation: {
+          create: {
+            resourceName: budget,
+            name,
+            amountMicros: this._micros(input.dailyBudgetCents),
+            deliveryMethod: 'STANDARD',
+            explicitlyShared: false,
+          },
+        },
+      },
+      {
+        campaignOperation: {
+          create: {
+            resourceName: campaignName,
+            name,
+            status: 'PAUSED',
+            advertisingChannelType: 'SEARCH',
+            campaignBudget: budget,
+            // Maximize Clicks (C1-6)
+            targetSpend: {},
+            networkSettings: {
+              targetGoogleSearch: true,
+              targetSearchNetwork: true,
+            },
+            containsEuPoliticalAdvertising:
+              'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+          },
+        },
+      },
+      {
+        campaignCriterionOperation: {
+          create: {
+            campaign: campaignName,
+            location: { geoTargetConstant: `geoTargetConstants/${geoTarget}` },
+          },
+        },
+      },
+      {
+        adGroupOperation: {
+          create: {
+            resourceName: adGroup,
+            name: `Ages ${campaign.ageMin} to ${campaign.ageMax}`,
+            campaign: campaignName,
+            status: 'ENABLED',
+            type: 'SEARCH_STANDARD',
+          },
+        },
+      },
+      ...excludedAges.map((range) => ({
+        adGroupCriterionOperation: {
+          create: { adGroup, negative: true, ageRange: { type: range.type } },
+        },
+      })),
+      {
+        adGroupAdOperation: {
+          create: {
+            adGroup,
+            status: 'ENABLED',
+            ad: {
+              finalUrls: [
+                adTrackingUrl(
+                  campaign.landingUrl,
+                  'google',
+                  campaign.trackingKey,
+                  input.variants[0].code
+                ),
+              ],
+              responsiveSearchAd: { headlines, descriptions },
+            },
+          },
+        },
+      },
+    ]);
+
+    const results: any[] = answer?.mutateOperationResponses || [];
+    const named = (key: string): string | undefined =>
+      results.find((result) => result?.[key]?.resourceName)?.[key].resourceName;
+    const created = {
+      budget: named('campaignBudgetResult'),
+      campaign: named('campaignResult'),
+      adGroup: named('adGroupResult'),
+      ad: named('adGroupAdResult'),
+    };
+    if (Object.values(created).some((resourceName) => !resourceName)) {
+      throw new AdsSyncError(
+        'ERROR',
+        'Google answered without the names of the new campaign'
+      );
+    }
+    Object.assign(ids, created, {
+      budgetCents: input.dailyBudgetCents,
+      status: 'PAUSED',
+    });
+    await save();
+  }
+
+  // C1-7: the agent writes them from the enabled copies; a text over its
+  // limit is kept and left out, never cut
+  private async _texts(input: AdsSyncInput): Promise<AdDeployedText[]> {
+    const copies = uniqBy(
+      input.variants.map((variant) => ({
+        name: variant.copyName,
+        text: variant.copyText,
+      })),
+      (copy) => JSON.stringify(copy)
+    );
+    const answer = await this._openaiService
+      .shortAdTexts(copies, GOOGLE_TEXT_LIMITS)
+      .catch((err) => {
+        this._logger.error(`Could not write the Google texts: ${err}`);
+        return null;
+      });
+    if (!answer) {
+      throw new AdsSyncError('ERROR', 'Could not write the Google texts');
+    }
+
+    const texts = (
+      kind: AdDeployedText['kind'],
+      written: string[],
+      count: number,
+      max: number
+    ): AdDeployedText[] =>
+      uniq(written.map((text) => text.trim()).filter(Boolean))
+        .slice(0, count)
+        .map((text) => ({
+          kind,
+          text,
+          max,
+          sent: text.length <= max,
+          reason: text.length <= max ? null : 'TOO_LONG',
+        }));
+
+    return [
+      ...texts(
+        'HEADLINE',
+        answer.headlines,
+        GOOGLE_TEXT_LIMITS.headlines,
+        GOOGLE_TEXT_LIMITS.headlineMax
+      ),
+      ...texts(
+        'DESCRIPTION',
+        answer.descriptions,
+        GOOGLE_TEXT_LIMITS.descriptions,
+        GOOGLE_TEXT_LIMITS.descriptionMax
+      ),
+    ];
+  }
+
+  // Google counts money in millionths of the currency unit; int64 is a string
+  private _micros(cents: number) {
+    return String(cents * 10000);
+  }
+
+  private async _budget(
+    input: AdsSyncInput,
+    ids: GoogleExternalIds,
+    mutate: GoogleMutate,
+    save: () => Promise<void>
+  ) {
+    if (!ids.budget || ids.budgetCents === input.dailyBudgetCents) {
+      return;
+    }
+    await mutate([
+      {
+        campaignBudgetOperation: {
+          update: {
+            resourceName: ids.budget,
+            amountMicros: this._micros(input.dailyBudgetCents),
+          },
+          updateMask: 'amount_micros',
+        },
+      },
+    ]);
+    ids.budgetCents = input.dailyBudgetCents;
+    await save();
+  }
+
+  // Only the campaign is switched: its ad group and ad stay ENABLED
+  private async _status(
+    input: AdsSyncInput,
+    ids: GoogleExternalIds,
+    mutate: GoogleMutate,
+    save: () => Promise<void>
+  ) {
+    const wanted = input.campaign.wanted;
+    if (!ids.campaign || ids.status === wanted) {
+      return;
+    }
+    await mutate([
+      {
+        campaignOperation: {
+          update: {
+            resourceName: ids.campaign,
+            status: wanted === 'ACTIVE' ? 'ENABLED' : 'PAUSED',
+          },
+          updateMask: 'status',
+        },
+      },
+    ]);
+    ids.status = wanted;
+    await save();
   }
 }
