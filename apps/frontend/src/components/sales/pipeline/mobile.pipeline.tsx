@@ -14,6 +14,7 @@ import {
   stageOf,
   useStageLabels,
 } from '@gitroom/frontend/components/sales/pipeline/stage.column';
+import { isClosedStage } from '@gitroom/frontend/components/sales/sales.format';
 import { useMoveStage } from '@gitroom/frontend/components/sales/deal/deal.panel';
 
 const SWIPE_PX = 60;
@@ -31,10 +32,11 @@ const SwipeCard: FC<{
   const move = useMoveStage();
   const [start, setStart] = useState<number | null>(null);
   const [dx, setDx] = useState(0);
-  const open = deal.pipeline === 'NEW_BUSINESS' && stageOf(deal) !== 'WON';
+  const closed = isClosedStage(stageOf(deal));
+  const open = deal.pipeline === 'NEW_BUSINESS' && !closed;
 
   const release = () => {
-    if (dx <= -SWIPE_PX && next) {
+    if (dx <= -SWIPE_PX && next && !closed) {
       move(deal, next);
     } else if (dx >= SWIPE_PX && open) {
       move(deal, 'LOST');
@@ -45,7 +47,7 @@ const SwipeCard: FC<{
 
   return (
     <div className="relative rounded-[10px] overflow-hidden">
-      {next && (
+      {next && !closed && (
         <button
           type="button"
           onClick={() => move(deal, next)}

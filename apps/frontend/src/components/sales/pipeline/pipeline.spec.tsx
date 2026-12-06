@@ -160,7 +160,11 @@ describe('PipelineBoard', () => {
   });
 
   it('a 409 shows the toast and revalidates', async () => {
-    moveStage.mockResolvedValue({ ok: false, status: 409 });
+    moveStage.mockResolvedValue({
+      ok: false,
+      status: 409,
+      body: { message: 'This deal was moved by someone else' },
+    });
     renderBoard();
     fireEvent.dragStart(screen.getByText('Studio Pilates'), { dataTransfer });
     fireEvent.drop(screen.getByTestId('stage-MEETING'), { dataTransfer });
@@ -171,6 +175,38 @@ describe('PipelineBoard', () => {
       )
     );
     expect(revalidate).toHaveBeenCalled();
+  });
+
+  it('a 409 that is not the race shows the reason of the server', async () => {
+    moveStage.mockResolvedValue({
+      ok: false,
+      status: 409,
+      body: { message: 'This deal is closed' },
+    });
+    renderBoard();
+    fireEvent.dragStart(screen.getByText('Studio Pilates'), { dataTransfer });
+    fireEvent.drop(screen.getByTestId('stage-MEETING'), { dataTransfer });
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith('This deal is closed', 'warning')
+    );
+    expect(toast).not.toHaveBeenCalledWith(
+      'Someone moved this deal first.',
+      'warning'
+    );
+  });
+
+  it('a WON card is not draggable and has no Move to on mobile', () => {
+    state.deals = [deal({ stage: 'WON' })];
+    renderBoard();
+    expect(screen.getByTestId('deal-card').getAttribute('draggable')).toBe(
+      'false'
+    );
+    cleanup();
+    state.mobile = true;
+    renderBoard();
+    fireEvent.click(screen.getByRole('tab', { name: /Won/ }));
+    expect(screen.getByText('Studio Pilates')).toBeTruthy();
+    expect(screen.queryByText('Move to')).toBeNull();
   });
 
   it('stale cards render the amber edge', () => {

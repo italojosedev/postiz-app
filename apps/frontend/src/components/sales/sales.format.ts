@@ -41,3 +41,9 @@ export const fitTone = (score: number, disqualified: boolean): ScoreTone =>
 
 export const daysIn = (date: string | Date) =>
   Math.max(0, dayjs().diff(dayjs(date), 'day'));
+
+// Mirrors the stages SalesService.moveStage treats as closed: a deal in one of
+// them can no longer be moved
+const CLOSED_STAGES = ['WON', 'LOST', 'CLOSED', 'REOPENED'];
+export const isClosedStage = (stage: string | null) =>
+  !!stage && CLOSED_STAGES.includes(stage);

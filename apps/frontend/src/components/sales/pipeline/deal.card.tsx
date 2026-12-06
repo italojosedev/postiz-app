@@ -10,6 +10,7 @@ import {
 import {
   daysIn,
   fitTone,
+  isClosedStage,
   formatSalesMoney,
 } from '@gitroom/frontend/components/sales/sales.format';
 import { ScoreChip } from '@gitroom/frontend/components/sales/score.chip';
@@ -31,6 +32,7 @@ export const DealCard: FC<{
 }> = ({ deal, onOpen, onReopen, onDragStart }) => {
   const t = useT();
   const winBack = deal.pipeline === 'WIN_BACK';
+  const closed = isClosedStage(deal.stage ?? deal.winBackStage);
   const reengaged = (deal.winBackStage as SalesWinBackStage) === 'REENGAGED';
 
   return (
@@ -38,7 +40,7 @@ export const DealCard: FC<{
       data-testid="deal-card"
       data-stale={deal.stale}
       data-ready={deal.ready}
-      draggable={!!onDragStart}
+      draggable={!!onDragStart && !closed}
       onDragStart={(event) => onDragStart?.(deal, event)}
       onClick={() => onOpen(deal.id)}
       className={clsx(

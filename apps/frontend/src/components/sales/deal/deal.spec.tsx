@@ -109,6 +109,12 @@ describe('DealPanel', () => {
     expect(screen.getByText(/Price/)).toBeTruthy();
   });
 
+  it('a WON deal panel shows no stage select either', () => {
+    state.deal = detail({ stage: 'WON' });
+    render(<DealPanel id="d1" onClose={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.queryByLabelText('Stage')).toBeNull();
+  });
+
   it('saves the value parsed as money', async () => {
     render(<DealPanel id="d1" onClose={vi.fn()} onOpen={vi.fn()} />);
     const value = screen.getByLabelText('Value');

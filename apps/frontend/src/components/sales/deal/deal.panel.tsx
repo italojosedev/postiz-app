@@ -19,9 +19,11 @@ import {
 import {
   daysIn,
   fitTone,
+  isClosedStage,
 } from '@gitroom/frontend/components/sales/sales.format';
 import {
   parseAdMoney,
+  serverMessage,
   toBudgetText,
 } from '@gitroom/frontend/components/ads/ads.format';
 import type { AdCurrency } from '@gitroom/frontend/components/ads/ads.hooks';
@@ -40,8 +42,10 @@ import {
   useLostReasonLabels,
 } from '@gitroom/frontend/components/sales/pipeline/lost.reason.modal';
 
+const MOVED_BY_SOMEONE_ELSE = 'This deal was moved by someone else';
+
 // Runs one deal call: whatever it answers the deals are asked again, and a 409
-// (someone else got there first) says so
+// that lost a race says so
 export const useDealCommand = () => {
   const t = useT();
   const toaster = useToaster();
@@ -50,10 +54,13 @@ export const useDealCommand = () => {
   return async <T,>(call: Promise<SalesActionResult<T>>) => {
     const result = await call;
     if (!result.ok) {
+      // only the race has the "moved by someone else" answer of the server;
+      // any other refusal says its own reason
+      const reason = 'body' in result ? serverMessage(result.body) : '';
       toaster.show(
-        'status' in result && result.status === 409
+        reason === MOVED_BY_SOMEONE_ELSE
           ? t('sales_moved_first', 'Someone moved this deal first.')
-          : t('sales_deal_failed', 'Could not save the deal.'),
+          : reason || t('sales_deal_failed', 'Could not save the deal.'),
         'warning'
       );
     }
@@ -76,7 +83,7 @@ export const useMoveStage = () => {
     to: StageKey
   ): Promise<unknown> | void => {
     const from = stageOf(deal);
-    if (!from || from === to) {
+    if (!from || from === to || isClosedStage(from)) {
       return;
     }
     if (to === 'LOST') {
@@ -137,6 +144,7 @@ export const DealBody: FC<{
   const winBack = deal.pipeline === 'WIN_BACK';
   const stage = stageOf(deal);
   const lost = deal.stage === 'LOST';
+  const closed = isClosedStage(stage);
   const options = winBack ? SALES_WIN_BACK_STAGES : SALES_STAGES;
   const maxDays = deal.stage ? settings?.staleDays?.[deal.stage] : undefined;
 
@@ -275,7 +283,7 @@ export const DealBody: FC<{
             <span className="text-textItemBlur">{deal.lostNote}</span>
           )}
         </div>
-      ) : (
+      ) : closed ? null : (
         <Field label={t('sales_stage', 'Stage')} htmlFor="deal-stage">
           <select
             id="deal-stage"
