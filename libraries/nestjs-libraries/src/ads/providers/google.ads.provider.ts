@@ -24,15 +24,19 @@ const GOOGLE_AUTH_EXPIRED_CODES = [
   'OAUTH_TOKEN_INVALID',
   'OAUTH_TOKEN_DISABLED',
 ];
-// C1-7: what a responsive search ad takes, and the least it needs
+// C1-7 / C1-6a: what a responsive search ad and its ad group take, and the
+// least they need to serve
 const GOOGLE_TEXT_LIMITS = {
   headlines: 5,
   headlineMax: 30,
   descriptions: 4,
   descriptionMax: 90,
+  keywords: 10,
+  keywordMax: 80,
 };
 const GOOGLE_MIN_HEADLINES = 3;
 const GOOGLE_MIN_DESCRIPTIONS = 2;
+const GOOGLE_MIN_KEYWORDS = 1;
 // C1-9: AdAccount.country to its geo target constant
 const GOOGLE_GEO_TARGETS: Record<string, number> = { US: 2840, BR: 2076 };
 // Google targets ages by bucket; the last one has no upper end
@@ -337,6 +341,7 @@ export class GoogleAdsProvider implements AdsProvider {
         .map(({ text }) => ({ text }));
     const headlines = sent('HEADLINE');
     const descriptions = sent('DESCRIPTION');
+    const keywords = sent('KEYWORD');
     if (
       headlines.length < GOOGLE_MIN_HEADLINES ||
       descriptions.length < GOOGLE_MIN_DESCRIPTIONS
@@ -344,6 +349,13 @@ export class GoogleAdsProvider implements AdsProvider {
       throw new AdsSyncError(
         'NOT_ENOUGH_TEXT',
         `Google needs ${GOOGLE_MIN_HEADLINES} headlines of up to ${GOOGLE_TEXT_LIMITS.headlineMax} characters and ${GOOGLE_MIN_DESCRIPTIONS} descriptions of up to ${GOOGLE_TEXT_LIMITS.descriptionMax}`
+      );
+    }
+    // A search ad group without keywords does not serve
+    if (keywords.length < GOOGLE_MIN_KEYWORDS) {
+      throw new AdsSyncError(
+        'NOT_ENOUGH_TEXT',
+        `Google needs a keyword of up to ${GOOGLE_TEXT_LIMITS.keywordMax} characters`
       );
     }
 
@@ -413,6 +425,11 @@ export class GoogleAdsProvider implements AdsProvider {
           create: { adGroup, negative: true, ageRange: { type: range.type } },
         },
       })),
+      ...keywords.map(({ text }) => ({
+        adGroupCriterionOperation: {
+          create: { adGroup, keyword: { text, matchType: 'BROAD' } },
+        },
+      })),
       {
         adGroupAdOperation: {
           create: {
@@ -456,8 +473,8 @@ export class GoogleAdsProvider implements AdsProvider {
     await save();
   }
 
-  // C1-7: the agent writes them from the enabled copies; a text over its
-  // limit is kept and left out, never cut
+  // C1-7 / C1-6a: the agent writes the texts and keywords from the enabled
+  // copies; one over its limit is kept and left out, never cut
   private async _texts(input: AdsSyncInput): Promise<AdDeployedText[]> {
     const copies = uniqBy(
       input.variants.map((variant) => ({
@@ -505,6 +522,12 @@ export class GoogleAdsProvider implements AdsProvider {
         GOOGLE_TEXT_LIMITS.descriptions,
         GOOGLE_TEXT_LIMITS.descriptionMax
       ),
+      ...texts(
+        'KEYWORD',
+        answer.keywords,
+        GOOGLE_TEXT_LIMITS.keywords,
+        GOOGLE_TEXT_LIMITS.keywordMax
+      ),
     ];
   }
 
@@ -529,7 +552,7 @@ export class GoogleAdsProvider implements AdsProvider {
             resourceName: ids.budget,
             amountMicros: this._micros(input.dailyBudgetCents),
           },
-          updateMask: 'amount_micros',
+          updateMask: 'amountMicros',
         },
       },
     ]);

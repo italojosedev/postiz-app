@@ -11,7 +11,7 @@ export type AdSyncErrorReason =
   | 'ERROR';
 
 export interface AdDeployedText {
-  kind: 'HEADLINE' | 'DESCRIPTION';
+  kind: 'HEADLINE' | 'DESCRIPTION' | 'KEYWORD';
   text: string;
   max: number;
   sent: boolean;

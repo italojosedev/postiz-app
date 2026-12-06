@@ -431,6 +431,9 @@ describe('GoogleAdsProvider', () => {
     // 34 characters
     const LONG_HEADLINE = 'A headline of thirty-four letters!';
 
+    // 81 characters
+    const LONG_KEYWORD = `summer kit ${'x'.repeat(70)}`;
+
     const modelTexts = {
       headlines: [
         'Summer kit is here',
@@ -442,12 +445,15 @@ describe('GoogleAdsProvider', () => {
         'The summer kit has everything for the beach, in one box.',
         'Order today and get it this week.',
       ],
+      keywords: ['summer kit', 'beach kit', LONG_KEYWORD],
     };
 
-    const sentText = (kind: 'HEADLINE' | 'DESCRIPTION', text: string) => ({
+    const maxOf = { HEADLINE: 30, DESCRIPTION: 90, KEYWORD: 80 };
+
+    const sentText = (kind: keyof typeof maxOf, text: string) => ({
       kind,
       text,
-      max: kind === 'HEADLINE' ? 30 : 90,
+      max: maxOf[kind],
       sent: true,
       reason: null,
     });
@@ -455,6 +461,7 @@ describe('GoogleAdsProvider', () => {
     const storedTexts: AdsSyncState['texts'] = [
       ...modelTexts.headlines.slice(0, 3).map((t) => sentText('HEADLINE', t)),
       ...modelTexts.descriptions.map((t) => sentText('DESCRIPTION', t)),
+      ...modelTexts.keywords.slice(0, 2).map((t) => sentText('KEYWORD', t)),
     ];
 
     const running = {
@@ -528,6 +535,7 @@ describe('GoogleAdsProvider', () => {
       const result = await provider.sync(syncInput());
 
       expect(LONG_HEADLINE).toHaveLength(34);
+      expect(LONG_KEYWORD).toHaveLength(81);
       expect(openai.shortAdTexts).toHaveBeenCalledTimes(1);
       const [copies, limits] = openai.shortAdTexts.mock.calls[0];
       // the copies of the enabled variants, each one once
@@ -540,6 +548,8 @@ describe('GoogleAdsProvider', () => {
         headlineMax: 30,
         descriptions: 4,
         descriptionMax: 90,
+        keywords: 10,
+        keywordMax: 80,
       });
       expect(result.texts).toEqual([
         ...storedTexts.slice(0, 3),
@@ -551,6 +561,13 @@ describe('GoogleAdsProvider', () => {
           reason: 'TOO_LONG',
         },
         ...storedTexts.slice(3),
+        {
+          kind: 'KEYWORD',
+          text: LONG_KEYWORD,
+          max: 80,
+          sent: false,
+          reason: 'TOO_LONG',
+        },
       ]);
       // stored before the mutate, so a failed mutate keeps them
       expect(saved[0].texts).toEqual(result.texts);
@@ -572,6 +589,7 @@ describe('GoogleAdsProvider', () => {
       openai.shortAdTexts.mockResolvedValue({
         headlines: ['Summer kit is here', LONG_HEADLINE, 'Free shipping today'],
         descriptions: modelTexts.descriptions,
+        keywords: modelTexts.keywords,
       });
 
       const error = await provider.sync(syncInput()).catch((e) => e);
@@ -581,13 +599,11 @@ describe('GoogleAdsProvider', () => {
       expect(mutates()).toHaveLength(0);
       // kept, so the Platforms tab can show them
       expect(saved).toHaveLength(1);
-      expect(saved[0].texts.map((text) => text.sent)).toEqual([
-        true,
-        false,
-        true,
-        true,
-        true,
-      ]);
+      expect(
+        saved[0].texts
+          .filter((text) => text.kind === 'HEADLINE')
+          .map((text) => text.sent)
+      ).toEqual([true, false, true]);
     });
 
     it('fewer than 2 sendable descriptions is NOT_ENOUGH_TEXT', async () => {
@@ -595,12 +611,38 @@ describe('GoogleAdsProvider', () => {
       openai.shortAdTexts.mockResolvedValue({
         headlines: modelTexts.headlines,
         descriptions: ['Order today and get it this week.', 'x'.repeat(91)],
+        keywords: modelTexts.keywords,
       });
 
       const error = await provider.sync(syncInput()).catch((e) => e);
 
       expect(error.reason).toBe('NOT_ENOUGH_TEXT');
       expect(mutates()).toHaveLength(0);
+    });
+
+    it('no sendable keyword is NOT_ENOUGH_TEXT and no mutate', async () => {
+      stubAds();
+      openai.shortAdTexts.mockResolvedValue({
+        ...modelTexts,
+        keywords: [LONG_KEYWORD],
+      });
+
+      const error = await provider.sync(syncInput()).catch((e) => e);
+
+      expect(error).toBeInstanceOf(AdsSyncError);
+      expect(error.reason).toBe('NOT_ENOUGH_TEXT');
+      expect(mutates()).toHaveLength(0);
+      // stored before failing, the long one left out
+      expect(saved).toHaveLength(1);
+      expect(saved[0].texts.filter((text) => text.kind === 'KEYWORD')).toEqual([
+        {
+          kind: 'KEYWORD',
+          text: LONG_KEYWORD,
+          max: 80,
+          sent: false,
+          reason: 'TOO_LONG',
+        },
+      ]);
     });
 
     it('a stored set without enough texts fails again without the model', async () => {
@@ -674,6 +716,8 @@ describe('GoogleAdsProvider', () => {
         'adGroupCriterionOperation',
         'adGroupCriterionOperation',
         'adGroupCriterionOperation',
+        'adGroupCriterionOperation',
+        'adGroupCriterionOperation',
         'adGroupAdOperation',
       ]);
 
@@ -717,20 +761,25 @@ describe('GoogleAdsProvider', () => {
         type: 'SEARCH_STANDARD',
       });
 
-      // 25 to 45 keeps 25-34, 35-44 and 45-54; the rest is excluded
+      // 25 to 45 keeps 25-34, 35-44 and 45-54; the rest is excluded. Then
+      // the keywords that fit, broad match (C1-6a)
       expect(
         ofKind(create, 'adGroupCriterionOperation').map(
           (criterion) => criterion.create
         )
-      ).toEqual(
-        ['AGE_RANGE_18_24', 'AGE_RANGE_55_64', 'AGE_RANGE_65_UP'].map(
+      ).toEqual([
+        ...['AGE_RANGE_18_24', 'AGE_RANGE_55_64', 'AGE_RANGE_65_UP'].map(
           (type) => ({
             adGroup: 'customers/111/adGroups/-3',
             negative: true,
             ageRange: { type },
           })
-        )
-      );
+        ),
+        ...['summer kit', 'beach kit'].map((text) => ({
+          adGroup: 'customers/111/adGroups/-3',
+          keyword: { text, matchType: 'BROAD' },
+        })),
+      ]);
 
       const [ad] = ofKind(create, 'adGroupAdOperation');
       expect(ad.create.adGroup).toBe('customers/111/adGroups/-3');
@@ -775,7 +824,11 @@ describe('GoogleAdsProvider', () => {
 
       await provider.sync(syncInput({ campaign: { ageMin: 18, ageMax: 65 } }));
 
-      expect(ofKind(mutates()[0], 'adGroupCriterionOperation')).toEqual([]);
+      expect(
+        ofKind(mutates()[0], 'adGroupCriterionOperation').filter(
+          (criterion) => criterion.create.ageRange
+        )
+      ).toEqual([]);
     });
 
     it('budget micros are cents × 10000', async () => {
@@ -856,7 +909,7 @@ describe('GoogleAdsProvider', () => {
               resourceName: 'customers/111/campaignBudgets/901',
               amountMicros: '25000000',
             },
-            updateMask: 'amount_micros',
+            updateMask: 'amountMicros',
           },
         },
       ]);
