@@ -32,7 +32,7 @@ export const ReviewList: FC<{ id: string }> = ({ id }) => {
   const mobile = useIsMobile();
   const actions = useSalesActions();
   const { mutate } = useSWRConfig();
-  const { data: search } = useSalesSearch(id);
+  const { data: search, error } = useSalesSearch(id);
   const { data: plans } = useSalesPlans();
   const [showDiscarded, setShowDiscarded] = useState(false);
   const { data: candidates, mutate: reload } = useSalesCandidates(
@@ -97,9 +97,26 @@ export const ReviewList: FC<{ id: string }> = ({ id }) => {
   if (!search) {
     return (
       <SalesLayout active="review">
-        <span className="text-textItemBlur">
-          {t('sales_loading', 'Loading')}
-        </span>
+        {error ? (
+          <div className="flex flex-wrap items-center justify-between gap-[10px] rounded-[10px] border border-[#f97066]/50 p-[12px] text-[#f97066]">
+            <span>
+              {t(
+                'sales_search_load_failed',
+                'This search could not be loaded.'
+              )}
+            </span>
+            <Link
+              href="/sales/search"
+              className="h-[36px] px-[14px] flex items-center rounded-[8px] bg-btnSimple text-newTextColor"
+            >
+              {t('sales_search_again', 'Search again')}
+            </Link>
+          </div>
+        ) : (
+          <span className="text-textItemBlur">
+            {t('sales_loading', 'Loading')}
+          </span>
+        )}
       </SalesLayout>
     );
   }
@@ -227,14 +244,27 @@ export const ReviewList: FC<{ id: string }> = ({ id }) => {
         </div>
       )}
 
-      {candidates && !running && pending === 0 && (
+      {search.status === 'DONE' && search.found === 0 && (
         <div className="flex flex-wrap items-center justify-between gap-[10px] rounded-[10px] border border-newTableBorder p-[14px]">
-          <b>{t('sales_all_reviewed', 'All reviewed')}</b>
-          <Link href="/sales" className="underline">
-            {t('sales_go_to_pipeline', 'Go to the pipeline')}
+          <b>
+            {t('sales_no_businesses', 'No businesses found for this search.')}
+          </b>
+          <Link href="/sales/search" className="underline">
+            {t('sales_search_again', 'Search again')}
           </Link>
         </div>
       )}
+      {candidates &&
+        search.status === 'DONE' &&
+        search.found > 0 &&
+        pending === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-[10px] rounded-[10px] border border-newTableBorder p-[14px]">
+            <b>{t('sales_all_reviewed', 'All reviewed')}</b>
+            <Link href="/sales" className="underline">
+              {t('sales_go_to_pipeline', 'Go to the pipeline')}
+            </Link>
+          </div>
+        )}
 
       {mobile ? (
         <MobileReview

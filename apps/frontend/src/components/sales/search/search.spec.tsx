@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   connected: true,
   search: undefined as any,
   candidates: undefined as any,
+  error: undefined as any,
 }));
 const toast = vi.hoisted(() => vi.fn());
 const revalidate = vi.hoisted(() => vi.fn());
@@ -261,8 +262,12 @@ describe('Review list', () => {
   beforeEach(() => {
     state.mobile = false;
     state.search = search();
+    state.error = undefined;
     state.candidates = [candidate('a'), candidate('b')];
-    useSalesSearch.mockImplementation(() => ({ data: state.search }));
+    useSalesSearch.mockImplementation(() => ({
+      data: state.search,
+      error: state.error,
+    }));
     useSalesCandidates.mockImplementation(() => ({
       data: state.candidates,
       mutate: vi.fn(),
@@ -338,5 +343,48 @@ describe('Review list', () => {
     expect(screen.queryByTestId('candidate-x')).toBeNull();
     fireEvent.click(screen.getByText('1 not a fit'));
     expect(screen.getByTestId('candidate-x')).toBeTruthy();
+  });
+
+  it('a DONE search that found nothing shows the empty state, not All reviewed', () => {
+    state.search = search({ found: 0, enriched: 0 });
+    state.candidates = [];
+    render(<ReviewList id="s1" />);
+    expect(
+      screen.getByText('No businesses found for this search.')
+    ).toBeTruthy();
+    expect(screen.queryByText('All reviewed')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Search again' }).getAttribute('href')
+    ).toBe('/sales/search');
+  });
+
+  it('a FAILED search with no candidates keeps the failure, not All reviewed', () => {
+    state.search = search({
+      status: 'FAILED',
+      found: 0,
+      failure: 'Google refused the key',
+    });
+    state.candidates = [];
+    render(<ReviewList id="s1" />);
+    expect(screen.getByText('Google refused the key')).toBeTruthy();
+    expect(screen.queryByText('All reviewed')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Search again' })).toBeTruthy();
+  });
+
+  it('a DONE search with everything reviewed shows All reviewed', () => {
+    state.candidates = [];
+    render(<ReviewList id="s1" />);
+    expect(screen.getByText('All reviewed')).toBeTruthy();
+  });
+
+  it('a 404 search renders the error and the link, not Loading', () => {
+    state.search = undefined;
+    state.error = new Error('Sales request failed with 404');
+    render(<ReviewList id="gone" />);
+    expect(screen.getByText('This search could not be loaded.')).toBeTruthy();
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Search again' }).getAttribute('href')
+    ).toBe('/sales/search');
   });
 });
