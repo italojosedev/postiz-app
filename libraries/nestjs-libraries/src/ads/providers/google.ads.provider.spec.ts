@@ -219,6 +219,54 @@ describe('GoogleAdsProvider', () => {
     expect(result.accounts.map((a) => a.fundingOk)).toEqual([true, null, null]);
   });
 
+  it('accounts skips a customer that cannot be read and keeps the others', async () => {
+    fetchMock.mockImplementation((url: string, init: any) => {
+      if (url === 'https://www.googleapis.com/oauth2/v3/token') {
+        return json({ access_token: 'fresh-access' });
+      }
+      if (url.endsWith('/customers:listAccessibleCustomers')) {
+        return json({ resourceNames: ['customers/999', 'customers/111'] });
+      }
+      if (url.includes('/customers/999/')) {
+        return json(
+          { error: { status: 'PERMISSION_DENIED', message: 'not enabled' } },
+          403
+        );
+      }
+      return JSON.parse(init.body).query.includes('billing_setup')
+        ? json({})
+        : json(customerRow({ descriptiveName: undefined }));
+    });
+    const result = await provider.accounts(auth);
+    expect(result.accounts.map((a) => [a.externalId, a.name])).toEqual([
+      ['111', '111'],
+    ]);
+  });
+
+  it('an auth error on one customer still rejects', async () => {
+    fetchMock
+      .mockReturnValueOnce(json({ access_token: 'fresh-access' }))
+      .mockReturnValueOnce(json({ resourceNames: ['customers/111'] }))
+      .mockReturnValueOnce(adsError(401, 'OAUTH_TOKEN_REVOKED'));
+    await expect(provider.accounts(auth)).rejects.toBeInstanceOf(
+      AdsAuthExpiredError
+    );
+  });
+
+  it('a refresh answer without an access token is AdsAuthExpiredError', async () => {
+    fetchMock.mockReturnValueOnce(json({ expires_in: 3600 }));
+    await expect(provider.accounts(auth)).rejects.toBeInstanceOf(
+      AdsAuthExpiredError
+    );
+  });
+
+  it('no refresh token is AdsAuthExpiredError', async () => {
+    await expect(
+      provider.accounts({ ...auth, refreshToken: null })
+    ).rejects.toBeInstanceOf(AdsAuthExpiredError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('invalid_grant is AdsAuthExpiredError', async () => {
     fetchMock.mockReturnValueOnce(
       json({ error: 'invalid_grant', error_description: 'Token revoked' }, 400)

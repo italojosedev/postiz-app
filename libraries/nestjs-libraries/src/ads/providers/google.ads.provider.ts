@@ -77,6 +77,9 @@ export class GoogleAdsProvider implements AdsProvider {
       { grant_type: 'refresh_token', refresh_token: refreshToken },
       'https://www.googleapis.com/oauth2/v3/token'
     );
+    if (!body.access_token) {
+      throw new AdsAuthExpiredError('Google gave no access token');
+    }
     return body.access_token;
   }
 
@@ -151,7 +154,12 @@ export class GoogleAdsProvider implements AdsProvider {
   async accounts(
     auth: AdsAuth
   ): Promise<{ accounts: AdsRemoteAccount[]; pages: AdsRemotePage[] }> {
-    const accessToken = await this._access(auth.refreshToken!);
+    if (!auth.refreshToken) {
+      throw new AdsAuthExpiredError(
+        'Google access needs to be connected again'
+      );
+    }
+    const accessToken = await this._access(auth.refreshToken);
     const listed = await this._ads(
       '/customers:listAccessibleCustomers',
       accessToken
@@ -159,34 +167,42 @@ export class GoogleAdsProvider implements AdsProvider {
     const accounts: AdsRemoteAccount[] = [];
     for (const resourceName of listed.resourceNames || []) {
       const id = String(resourceName).replace('customers/', '');
-      const details = await this._ads(
-        `/customers/${id}/googleAds:search`,
-        accessToken,
-        {
-          query:
-            'SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.status, customer.manager FROM customer',
+      try {
+        const details = await this._ads(
+          `/customers/${id}/googleAds:search`,
+          accessToken,
+          {
+            query:
+              'SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.status, customer.manager FROM customer',
+          }
+        );
+        const customer = details.results?.[0]?.customer;
+        if (!customer || customer.manager || customer.status !== 'ENABLED') {
+          continue;
         }
-      );
-      const customer = details.results?.[0]?.customer;
-      if (!customer || customer.manager || customer.status !== 'ENABLED') {
-        continue;
+        const billing = await this._ads(
+          `/customers/${id}/googleAds:search`,
+          accessToken,
+          { query: 'SELECT billing_setup.status FROM billing_setup' }
+        );
+        accounts.push({
+          externalId: String(customer.id ?? id),
+          name: customer.descriptiveName || String(customer.id ?? id),
+          currency: customer.currencyCode,
+          country: customer.currencyCode === 'BRL' ? 'BR' : 'US',
+          fundingOk: (billing.results || []).some(
+            (row: any) => row.billingSetup?.status === 'APPROVED'
+          )
+            ? true
+            : null,
+        });
+      } catch (error) {
+        // a canceled or manager-only customer answers 403: skip just that one
+        if (error instanceof AdsSyncError && error.reason === 'ERROR') {
+          continue;
+        }
+        throw error;
       }
-      const billing = await this._ads(
-        `/customers/${id}/googleAds:search`,
-        accessToken,
-        { query: 'SELECT billing_setup.status FROM billing_setup' }
-      );
-      accounts.push({
-        externalId: String(customer.id ?? id),
-        name: customer.descriptiveName,
-        currency: customer.currencyCode,
-        country: customer.currencyCode === 'BRL' ? 'BR' : 'US',
-        fundingOk: (billing.results || []).some(
-          (row: any) => row.billingSetup?.status === 'APPROVED'
-        )
-          ? true
-          : null,
-      });
     }
     return { accounts, pages: [] };
   }
