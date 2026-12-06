@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 const fetch = vi.hoisted(() => vi.fn());
@@ -11,8 +11,10 @@ vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 
 import {
   adAccountActions,
+  useAdAccounts,
   useAdActions,
   useAdCampaign,
+  useAdPlatforms,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
 const answer = (data: any) => ({
@@ -182,5 +184,36 @@ describe('adAccountActions', () => {
       ],
       ['/ads/accounts/a1', { method: 'DELETE' }],
     ]);
+  });
+});
+
+describe('useAdAccounts and useAdPlatforms', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      {children}
+    </SWRConfig>
+  );
+  // SWR re-renders only for the fields read while rendering
+  const read = ({ data, error }: { data?: unknown; error?: unknown }) => ({
+    data,
+    error,
+  });
+
+  it('a 404 (no organization to admin) reads as no accounts', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+    const accounts = renderHook(() => read(useAdAccounts()), { wrapper });
+    const platforms = renderHook(() => read(useAdPlatforms()), { wrapper });
+    await waitFor(() => expect(accounts.result.current.data).toEqual([]));
+    await waitFor(() => expect(platforms.result.current.data).toEqual([]));
+    expect(accounts.result.current.error).toBeUndefined();
+  });
+
+  it('any other failure is an SWR error', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    const accounts = renderHook(() => read(useAdAccounts()), { wrapper });
+    const platforms = renderHook(() => read(useAdPlatforms()), { wrapper });
+    await waitFor(() => expect(accounts.result.current.error).toBeTruthy());
+    await waitFor(() => expect(platforms.result.current.error).toBeTruthy());
+    expect(accounts.result.current.data).toBeUndefined();
   });
 });

@@ -86,6 +86,7 @@ const choices = (over: any = {}) => ({
     { id: 'p1', name: 'Gamelo' },
     { id: 'p2', name: 'Gamelo Studio' },
   ],
+  needsPage: true,
   organizations: [
     { id: 'o1', name: 'Gamelo', currency: 'USD' },
     { id: 'o2', name: 'Brasa', currency: 'BRL' },
@@ -156,6 +157,7 @@ describe('ChooseAdAccount', () => {
             }),
           ],
           pages: [],
+          needsPage: false,
         })}
       />
     );
@@ -177,6 +179,44 @@ describe('ChooseAdAccount', () => {
     expect(screen.getByText(/payment not verified/)).toBeTruthy();
     expect(screen.getByText('Connect Brasa Ads')).toBeTruthy();
     expect(screen.getByText('Ads run in Brazil')).toBeTruthy();
+  });
+
+  it('choose: the Page select follows needsPage, and one Page is picked alone', async () => {
+    const { unmount } = render(
+      <ChooseAdAccount
+        platform="GOOGLE_ADS"
+        state="s1"
+        choices={choices({ needsPage: false })}
+      />
+    );
+    expect(screen.queryByLabelText('Page')).toBeNull();
+    fireEvent.click(screen.getByText('Connect Gamelo Ads'));
+    await waitFor(() =>
+      expect(actions.connect).toHaveBeenCalledWith({
+        state: 's1',
+        externalId: 'act_10427781',
+        organizationId: 'o1',
+      })
+    );
+    unmount();
+
+    render(
+      <ChooseAdAccount
+        platform="META"
+        state="s1"
+        choices={choices({ pages: [{ id: 'p7', name: 'Only page' }] })}
+      />
+    );
+    expect(screen.queryByLabelText('Page')).toBeNull();
+    fireEvent.click(screen.getByText('Connect Gamelo Ads'));
+    await waitFor(() =>
+      expect(actions.connect).toHaveBeenLastCalledWith({
+        state: 's1',
+        externalId: 'act_10427781',
+        organizationId: 'o1',
+        pageId: 'p7',
+      })
+    );
   });
 
   it('choose: an error of the server is shown', async () => {

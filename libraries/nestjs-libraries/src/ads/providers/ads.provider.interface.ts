@@ -87,6 +87,11 @@ export interface AdsSyncInput {
 
 export interface AdsProvider {
   platform: AdPlatform;
+  // How people call the platform, for the messages they read
+  name: string;
+  // The ads speak as one of the pages accounts() returns, so an account can
+  // only be connected with one of them
+  needsPage: boolean;
   available(): boolean;
   authUrl(state: string): string;
   authenticate(code: string): Promise<AdsAuth>;

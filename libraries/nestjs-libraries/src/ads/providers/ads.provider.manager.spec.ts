@@ -17,6 +17,12 @@ describe('AdsProviderManager', () => {
     expect(manager.list()).toEqual([meta, google]);
   });
 
+  it('only Meta needs a Page to run ads', () => {
+    expect(meta.needsPage).toBe(true);
+    expect(google.needsPage).toBe(false);
+    expect([meta.name, google.name]).toEqual(['Meta', 'Google Ads']);
+  });
+
   it('adTrackingUrl adds the three utm params', () => {
     expect(
       adTrackingUrl('https://gamelo.dev/engine', 'meta', 'uc_8f3a21', 'v-01')

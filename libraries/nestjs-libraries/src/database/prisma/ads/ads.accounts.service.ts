@@ -44,6 +44,7 @@ export type AdAccountChoices = {
   reconnectId: string | null;
   accounts: AdAccountChoice[];
   pages: AdsRemotePage[];
+  needsPage: boolean;
   organizations: { id: string; name: string; currency: string }[];
 };
 
@@ -69,7 +70,6 @@ type PendingAuth = {
   platform: AdPlatform;
   reconnectId: string | null;
   auth: Omit<AdsAuth, 'expiresAt'> & { expiresAt: string | null };
-  pages: AdsRemotePage[];
 };
 
 const maskExternalId = (externalId: string) =>
@@ -218,13 +218,17 @@ export class AdsAccountsService {
       const auth = await provider.authenticate(code);
       return { auth, remote: await provider.accounts(auth) };
     });
+    if (provider.needsPage && !remote.pages.length) {
+      throw new BadRequestException(
+        `${provider.name} needs a Page to run ads. Create a Page, then connect again.`
+      );
+    }
 
     const pending: PendingAuth = {
       userId,
       platform,
       reconnectId: waiting.reconnectId,
       auth: { ...auth, expiresAt: auth.expiresAt?.toISOString() ?? null },
-      pages: remote.pages,
     };
     await ioRedis.set(
       `ads-auth-token:${state}`,
@@ -247,6 +251,7 @@ export class AdsAccountsService {
             : null,
       })),
       pages: remote.pages,
+      needsPage: provider.needsPage,
       organizations: orgs.map((org) => ({
         id: org.id,
         name: org.name,
@@ -269,8 +274,9 @@ export class AdsAccountsService {
         ? new Date(pending.auth.expiresAt)
         : null,
     };
-    const { accounts } = await this._remote(() =>
-      this._adsProviderManager.get(pending.platform).accounts(auth)
+    const provider = this._adsProviderManager.get(pending.platform);
+    const { accounts, pages } = await this._remote(() =>
+      provider.accounts(auth)
     );
     const account = accounts.find((a) => a.externalId === body.externalId);
     if (!account) {
@@ -289,10 +295,8 @@ export class AdsAccountsService {
       );
     }
 
-    const page = pending.pages.length
-      ? pending.pages.find((p) => p.id === body.pageId)
-      : undefined;
-    if (pending.pages.length && !page) {
+    const page = pages.find((p) => p.id === body.pageId);
+    if (provider.needsPage && !page) {
       throw new BadRequestException('Choose one of your pages.');
     }
 

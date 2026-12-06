@@ -100,9 +100,12 @@ export const ChooseAdAccount: FC<{
     rows.find((row) => row.selectable && row.externalId === picked) ??
     rows.find((row) => row.selectable);
 
+  // Only a platform whose ads speak as a page gets one; a single page is
+  // picked without asking
   const [pageId, setPageId] = useState<string | null>(null);
-  const page =
-    choices.pages.find(({ id }) => id === pageId) ?? choices.pages[0];
+  const page = choices.needsPage
+    ? choices.pages.find(({ id }) => id === pageId) ?? choices.pages[0]
+    : undefined;
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -226,7 +229,7 @@ export const ChooseAdAccount: FC<{
           </label>
         ))}
       </div>
-      {choices.pages.length > 1 && (
+      {choices.needsPage && choices.pages.length > 1 && (
         <div className="flex flex-col gap-[6px]">
           <label htmlFor="ads-choose-page" className="text-[14px]">
             {t('ads_choose_page', 'Page')}

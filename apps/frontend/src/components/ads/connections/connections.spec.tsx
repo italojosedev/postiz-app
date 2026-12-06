@@ -29,7 +29,9 @@ const actions = vi.hoisted(() => ({
 const state = vi.hoisted(() => ({
   mobile: false,
   accounts: [] as any[],
+  error: undefined as any,
   platforms: [] as any[],
+  platformsError: undefined as any,
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
@@ -44,8 +46,15 @@ vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 }));
 vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
-  useAdAccounts: () => ({ data: state.accounts, mutate }),
-  useAdPlatforms: () => ({ data: state.platforms }),
+  useAdAccounts: () => ({
+    data: state.error ? undefined : state.accounts,
+    error: state.error,
+    mutate,
+  }),
+  useAdPlatforms: () => ({
+    data: state.platformsError ? undefined : state.platforms,
+    error: state.platformsError,
+  }),
   adAccountActions: () => actions,
 }));
 
@@ -87,6 +96,8 @@ Object.defineProperty(window, 'location', { value: location });
 beforeEach(() => {
   location.href = '';
   state.mobile = false;
+  state.error = undefined;
+  state.platformsError = undefined;
   state.accounts = [account('a1')];
   state.platforms = [
     { platform: 'META', available: true },
@@ -131,6 +142,33 @@ describe('AdsConnections', () => {
     await waitFor(() =>
       expect(actions.auth).toHaveBeenCalledWith('GOOGLE_ADS', 'a2')
     );
+  });
+
+  it('an expired account can be disconnected too', async () => {
+    state.accounts = [expired()];
+    confirm.mockResolvedValueOnce(true);
+    render(<AdsConnections />);
+    fireEvent.click(screen.getByText('Disconnect'));
+    await waitFor(() => expect(actions.disconnect).toHaveBeenCalledWith('a2'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('a load error shows an error line, not the empty text', () => {
+    state.error = new Error('500');
+    state.platformsError = new Error('500');
+    render(<AdsConnections />);
+    expect(screen.getByText('Could not load the ad accounts.')).toBeTruthy();
+    expect(screen.queryByText('No ad account is connected yet.')).toBeNull();
+    fireEvent.click(screen.getByText('Connect an account'));
+    expect(screen.getByText('Could not load the platforms.')).toBeTruthy();
+  });
+
+  it('a load error shows an error line on mobile too', () => {
+    state.mobile = true;
+    state.error = new Error('500');
+    render(<AdsConnections />);
+    expect(screen.getByText('Could not load the ad accounts.')).toBeTruthy();
+    expect(screen.queryByText('No ad account is connected yet.')).toBeNull();
   });
 
   it('Disconnect asks before calling the API', async () => {

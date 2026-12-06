@@ -15,9 +15,10 @@ import {
 } from '@gitroom/frontend/components/ads/connections/connect.menu';
 
 // #32: one card per account, the "+" opens the same menu as the desktop
-export const MobileAdsConnections: FC<{ accounts: AdAccountView[] }> = ({
-  accounts,
-}) => {
+export const MobileAdsConnections: FC<{
+  accounts: AdAccountView[];
+  failed: boolean;
+}> = ({ accounts, failed }) => {
   const t = useT();
   const router = useRouter();
   const start = useStartConnect();
@@ -74,10 +75,16 @@ export const MobileAdsConnections: FC<{ accounts: AdAccountView[] }> = ({
       <h2 className="text-[15px] font-semibold">
         {t('ads_accounts_title', 'Ad accounts')}
       </h2>
-      {!accounts.length && (
-        <span className="text-[13px] text-textItemBlur">
-          {t('ads_accounts_none', 'No ad account is connected yet.')}
+      {failed ? (
+        <span className="text-[13px] text-[#f97066]">
+          {t('ads_accounts_load_failed', 'Could not load the ad accounts.')}
         </span>
+      ) : (
+        !accounts.length && (
+          <span className="text-[13px] text-textItemBlur">
+            {t('ads_accounts_none', 'No ad account is connected yet.')}
+          </span>
+        )
       )}
       {accounts.map((account) => {
         const expired = account.status === 'EXPIRED';

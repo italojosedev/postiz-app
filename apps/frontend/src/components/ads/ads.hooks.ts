@@ -317,6 +317,8 @@ export interface AdAccountChoices {
     reason: AdAccountChoiceReason | null;
   }[];
   pages: { id: string; name: string }[];
+  // The ads speak as one of the pages, so one must be sent on connect
+  needsPage: boolean;
   organizations: { id: string; name: string; currency: string }[];
 }
 
@@ -448,13 +450,23 @@ export const useAdMedia = (orgId: string | null, page: number) => {
   return useSWR<AdMediaPage>(orgId ? `ads-media-${url}` : null, load);
 };
 
-// Every ad account of the organizations the person admins; the routes answer
-// 404 to a person who admins none, read here as no accounts
+// The /ads/accounts routes answer 404 to a person who admins no organization,
+// read as an empty list; any other failure is an SWR error
+const adsAccountsList = async (response: Response) => {
+  if (response.status === 404) {
+    return [];
+  }
+  if (!response.ok) {
+    throw new Error(`The ad accounts answered ${response.status}`);
+  }
+  return response.json();
+};
+
+// Every ad account of the organizations the person admins
 export const useAdAccounts = () => {
   const fetch = useFetch();
   const load = useCallback(async () => {
-    const response = await fetch('/ads/accounts');
-    return response.ok ? response.json() : [];
+    return adsAccountsList(await fetch('/ads/accounts'));
   }, []);
   return useSWR<AdAccountView[]>('ads-accounts', load);
 };
@@ -462,8 +474,7 @@ export const useAdAccounts = () => {
 export const useAdPlatforms = () => {
   const fetch = useFetch();
   const load = useCallback(async () => {
-    const response = await fetch('/ads/accounts/platforms');
-    return response.ok ? response.json() : [];
+    return adsAccountsList(await fetch('/ads/accounts/platforms'));
   }, []);
   return useSWR<AdPlatformAvailability[]>('ads-platforms', load);
 };

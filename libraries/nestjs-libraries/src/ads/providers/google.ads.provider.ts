@@ -23,6 +23,8 @@ const GOOGLE_AUTH_EXPIRED_CODES = [
 @Injectable()
 export class GoogleAdsProvider implements AdsProvider {
   platform: AdPlatform = AdPlatform.GOOGLE_ADS;
+  name = 'Google Ads';
+  needsPage = false;
 
   available() {
     return (

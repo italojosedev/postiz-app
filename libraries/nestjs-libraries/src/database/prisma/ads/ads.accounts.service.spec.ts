@@ -72,6 +72,8 @@ describe('AdsAccountsService', () => {
 
   const provider = {
     platform: AdPlatform.META,
+    name: 'Meta',
+    needsPage: false,
     available: () => true,
     authUrl: (state: string) => `https://platform.test/auth?state=${state}`,
     authenticate: (code: string) => authenticate(code),
@@ -101,6 +103,7 @@ describe('AdsAccountsService', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    provider.needsPage = false;
     for (const state of states.splice(0)) {
       await ioRedis.del(`ads-auth:${state}`);
       await ioRedis.del(`ads-auth-token:${state}`);
@@ -165,6 +168,7 @@ describe('AdsAccountsService', () => {
 
     expect(choices.userName).toBe('Remote Person');
     expect(choices.pages).toEqual(pages);
+    expect(choices.needsPage).toBe(false);
     expect(choices.accounts.map((a) => [a.selectable, a.reason])).toEqual([
       [true, null],
       [false, 'NO_PAYMENT'],
@@ -298,7 +302,8 @@ describe('AdsAccountsService', () => {
     ).rejects.toThrow(ConflictException);
   });
 
-  it('connect needs a page from the list when the platform offers pages', async () => {
+  it('connect requires a page when the provider needs one', async () => {
+    provider.needsPage = true;
     const account = good();
     remote = [account];
     pages = [{ id: 'p1', name: 'Page one' }];
@@ -314,6 +319,48 @@ describe('AdsAccountsService', () => {
         })
       ).rejects.toThrow(BadRequestException);
     }
+
+    const view = await service.connect(ctx.a.admin, {
+      state,
+      externalId: account.externalId,
+      organizationId: ctx.a.id,
+      pageId: 'p1',
+    });
+    expect(view.pageName).toBe('Page one');
+  });
+
+  it('callback refuses a provider that needs a Page when there is none', async () => {
+    provider.needsPage = true;
+    remote = [good()];
+    pages = [];
+    const set = vi.spyOn(ioRedis, 'set');
+
+    const signedIn = signIn(ctx.a.admin);
+    await expect(signedIn).rejects.toThrow(BadRequestException);
+    await expect(signedIn).rejects.toThrow(
+      'Meta needs a Page to run ads. Create a Page, then connect again.'
+    );
+    // no tokens wait for a choice, and the state cannot be used again
+    const state = states[states.length - 1];
+    expect(
+      set.mock.calls.some(([key]) => key === `ads-auth-token:${state}`)
+    ).toBe(false);
+    expect(await ioRedis.get(`ads-auth:${state}`)).toBeFalsy();
+  });
+
+  it('a provider that needs no page connects without one', async () => {
+    const account = good();
+    remote = [account];
+    pages = [];
+    const { state, choices } = await signIn(ctx.a.admin);
+    expect(choices.needsPage).toBe(false);
+
+    const view = await service.connect(ctx.a.admin, {
+      state,
+      externalId: account.externalId,
+      organizationId: ctx.a.id,
+    });
+    expect(view.pageName).toBeNull();
   });
 
   it('reconnect updates the same account and clears expired', async () => {

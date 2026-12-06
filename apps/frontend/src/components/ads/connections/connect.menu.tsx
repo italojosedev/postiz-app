@@ -41,7 +41,7 @@ export const ConnectMenu: FC<{
   trigger: (open: () => void) => ReactNode;
 }> = ({ trigger }) => {
   const t = useT();
-  const { data } = useAdPlatforms();
+  const { data, error } = useAdPlatforms();
   const start = useStartConnect();
   const [open, setOpen] = useState(false);
 
@@ -53,6 +53,11 @@ export const ConnectMenu: FC<{
           role="menu"
           className="absolute end-0 z-30 mt-[6px] min-w-[220px] rounded-[10px] border border-newTableBorder bg-newBgColorInner py-1 text-[13px] text-newTextColor"
         >
+          {!!error && (
+            <span className="block px-3 py-[8px] text-[#f97066]">
+              {t('ads_platforms_load_failed', 'Could not load the platforms.')}
+            </span>
+          )}
           {(data || []).map(({ platform, available }) => (
             <button
               key={platform}

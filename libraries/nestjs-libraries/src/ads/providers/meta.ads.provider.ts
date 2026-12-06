@@ -19,6 +19,9 @@ const META_RATE_LIMIT_CODES = [4, 17, 613, 80004];
 @Injectable()
 export class MetaAdsProvider implements AdsProvider {
   platform: AdPlatform = AdPlatform.META;
+  name = 'Meta';
+  // object_story_spec.page_id is mandatory on every Meta ad
+  needsPage = true;
 
   available() {
     return !!process.env.META_ADS_APP_ID && !!process.env.META_ADS_APP_SECRET;

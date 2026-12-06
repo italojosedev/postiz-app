@@ -1728,5 +1728,7 @@
   "ads_connect_failed": "Could not start the sign in. Try again.",
   "ads_platform_not_set_up": "Not set up on this server",
   "ads_account_reconnect_title": "{{platform}} of {{org}} needs to be reconnected",
-  "ads_account_reconnect_text": "Access expired on {{date}}. Its campaigns keep running there, but Postiz cannot read their results or turn them off until you reconnect."
+  "ads_account_reconnect_text": "Access expired on {{date}}. Its campaigns keep running there, but Postiz cannot read their results or turn them off until you reconnect.",
+  "ads_accounts_load_failed": "Could not load the ad accounts.",
+  "ads_platforms_load_failed": "Could not load the platforms."
 }

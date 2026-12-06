@@ -85,25 +85,34 @@ const AccountRow: FC<{
             })
           : t('ads_account_connected', 'Connected')}
       </StatusDot>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={expired ? onReconnect : onDisconnect}
-        className={`justify-self-end text-[13px] ${
-          expired ? 'text-newTextColor underline' : 'text-textItemBlur'
-        }`}
-      >
-        {expired
-          ? t('ads_reconnect', 'Reconnect')
-          : t('ads_disconnect', 'Disconnect')}
-      </button>
+      <span className="flex flex-col items-end gap-[4px] justify-self-end text-[13px]">
+        {expired && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onReconnect}
+            className="text-newTextColor underline"
+          >
+            {t('ads_reconnect', 'Reconnect')}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onDisconnect}
+          className="text-textItemBlur"
+        >
+          {t('ads_disconnect', 'Disconnect')}
+        </button>
+      </span>
     </div>
   );
 };
 
-const DesktopAdsConnections: FC<{ accounts: AdAccountView[] }> = ({
-  accounts,
-}) => {
+const DesktopAdsConnections: FC<{
+  accounts: AdAccountView[];
+  failed: boolean;
+}> = ({ accounts, failed }) => {
   const t = useT();
   const router = useRouter();
   const fetch = useFetch();
@@ -186,7 +195,11 @@ const DesktopAdsConnections: FC<{ accounts: AdAccountView[] }> = ({
             onReconnect={() => start(account.platform, account.id)}
           />
         ))}
-      {accounts.length ? (
+      {failed ? (
+        <span className="text-[14px] text-[#f97066]">
+          {t('ads_accounts_load_failed', 'Could not load the ad accounts.')}
+        </span>
+      ) : accounts.length ? (
         <div className="flex flex-col gap-[12px]">
           <div className={`${columns} px-[16px] text-[13px] text-textItemBlur`}>
             <span />
@@ -224,12 +237,12 @@ const DesktopAdsConnections: FC<{ accounts: AdAccountView[] }> = ({
 
 export const AdsConnections: FC = () => {
   const mobile = useIsMobile();
-  const { data } = useAdAccounts();
+  const { data, error } = useAdAccounts();
   const accounts = data || [];
 
   return mobile ? (
-    <MobileAdsConnections accounts={accounts} />
+    <MobileAdsConnections accounts={accounts} failed={!!error} />
   ) : (
-    <DesktopAdsConnections accounts={accounts} />
+    <DesktopAdsConnections accounts={accounts} failed={!!error} />
   );
 };
