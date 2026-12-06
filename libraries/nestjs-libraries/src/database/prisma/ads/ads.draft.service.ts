@@ -190,19 +190,27 @@ export class AdsDraftService {
     return this._adsService.get(userId, id);
   }
 
-  // Try again: from the line that failed
+  // Try again: from the line that failed. A person who wrote that line by
+  // hand cleared the failure on save, so the agent goes on from the first
+  // line not written yet, and a draft with every line written stays as it is
   async retryDraft(userId: string, id: string) {
     const view = await this._adsService.get(userId, id);
     const failure = view.draft?.failure;
-    if (view.status !== AdCampaignStatus.DRAFT || !failure) {
+    const written = new Set(view.draft?.lines.map(({ key }) => key));
+    if (view.status !== AdCampaignStatus.DRAFT || (!failure && !written.size)) {
       throw new ConflictException(
         'Only a draft of the agent that failed can be tried again.'
       );
     }
+    const missing = AD_DRAFT_LINES.findIndex((key) => !written.has(key));
+    if (!failure && missing === -1) {
+      return view;
+    }
+    const from = failure?.line ?? missing + 1;
 
     await this._end(id);
-    await this._restart(id, failure.line, {});
-    await this._run(view, failure.line);
+    await this._restart(id, from, {});
+    await this._run(view, from);
 
     return this._adsService.get(userId, id);
   }

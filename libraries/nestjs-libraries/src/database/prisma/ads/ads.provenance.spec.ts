@@ -751,6 +751,83 @@ describe('Ads line provenance', () => {
     expect(assets.map(({ id: assetId }) => assetId)).toEqual([assetBefore.id]);
   });
 
+  // The person wrote the failed line by hand and pressed Try again: the save
+  // cleared the failure, so the agent goes on from the first line not written
+  it('Try again after the failed line is written by hand goes on from the next line', async () => {
+    const id = await failedDraft(
+      { line: 5, key: 'audience', reason: 'NO_AUDIENCE' },
+      [
+        aiLine('name', 'Spring sale'),
+        aiLine('objective', AdObjective.SALES),
+        aiLine('dailyBudget', 1000),
+        aiLine('landingUrl', LANDING),
+      ],
+      {
+        name: 'Spring sale',
+        objective: AdObjective.SALES,
+        landingUrl: LANDING,
+        dailyBudgetCents: 1000,
+      }
+    );
+    const audience = {
+      ageMin: 25,
+      ageMax: 35,
+      interests: [{ label: 'Running' }],
+    };
+    await ads.update(ctx.a.admin, id, {
+      ...form('', { audience, platforms: [], copies: [], assets: [] }),
+    });
+    expect((await campaign(id)).draftFailure).toBeNull();
+
+    openai.draftAdLine.mockImplementation(
+      async (kind: string) => answers[kind]
+    );
+    const view = await draft.retryDraft(ctx.a.admin, id);
+
+    expect(view.status).toBe(AdCampaignStatus.DRAFTING);
+    expect(view.draft?.from).toBe(6);
+    const steps = await runLines(id, 6);
+    expect(Object.keys(steps)[0]).toBe('platforms');
+    expect(steps.platforms).toBe('written');
+    const after = await campaign(id);
+    expect(after.status).toBe(AdCampaignStatus.DRAFT);
+    expect(after.audience).toEqual(audience);
+    expect(await lineOf(id, 'audience')).toMatchObject({ author: 'HUMAN' });
+  });
+
+  it('Try again after the last line is written by hand leaves the draft as it is', async () => {
+    const id = await failedDraft(
+      { line: 10, key: 'assets', reason: 'NO_MEDIA' },
+      [
+        aiLine('name', 'Spring sale'),
+        aiLine('objective', AdObjective.SALES),
+        aiLine('dailyBudget', 1000),
+        aiLine('landingUrl', LANDING),
+      ],
+      {
+        name: 'Spring sale',
+        objective: AdObjective.SALES,
+        landingUrl: LANDING,
+        dailyBudgetCents: 1000,
+      }
+    );
+    await ads.update(ctx.a.admin, id, {
+      ...form('', {
+        copies: [
+          { name: 'Short', text: 'Short by hand.' },
+          { name: 'Long', text: 'Long by hand.' },
+          { name: 'Aggressive', text: 'Aggressive by hand.' },
+        ],
+      }),
+    });
+
+    const view = await draft.retryDraft(ctx.a.admin, id);
+
+    expect(view.status).toBe(AdCampaignStatus.DRAFT);
+    expect(view.draft?.failure).toBeNull();
+    expect(view.draft?.lines).toHaveLength(10);
+  });
+
   it('a save that leaves the failed line empty keeps the failure; Try again keeps what was written by hand', async () => {
     const id = await failedDraft(
       { line: 2, key: 'objective', reason: 'TIMEOUT' },
