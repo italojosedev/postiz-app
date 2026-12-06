@@ -1,0 +1,397 @@
+'use client';
+
+import { FC, ReactNode, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useSWRConfig } from 'swr';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useToaster } from '@gitroom/react/toaster/toaster';
+import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import {
+  AdActionResult,
+  AdCampaignView,
+  AdCheck,
+  AdDecision,
+  useAdActions,
+  useAdCampaign,
+  useAdLimits,
+  useIsMobile,
+} from '@gitroom/frontend/components/ads/ads.hooks';
+import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
+import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
+import {
+  CampaignMadeBy,
+  PlatformIcons,
+  useObjectiveLabels,
+  VersionChip,
+} from '@gitroom/frontend/components/ads/list/ads.table';
+import { checkFieldMessage } from '@gitroom/frontend/components/ads/form/form.aside';
+import {
+  VariantsByCopy,
+  VariantsMatrix,
+} from '@gitroom/frontend/components/ads/detail/variants.matrix';
+import { MobileAdsDetail } from '@gitroom/frontend/components/ads/detail/mobile.ads.detail';
+import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
+
+const buttons = {
+  primary:
+    'h-[44px] rounded-[8px] bg-btnPrimary px-[20px] text-[14px] font-medium text-white disabled:opacity-50',
+  simple:
+    'h-[44px] rounded-[8px] bg-btnSimple px-[20px] text-[14px] font-medium text-newTextColor disabled:opacity-50',
+};
+
+const SummaryCard: FC<{ label: string; value: string }> = ({
+  label,
+  value,
+}) => (
+  <div className="flex min-w-0 flex-col gap-[2px] rounded-[12px] border border-newTableBorder bg-newBgColorInner px-[16px] py-[12px]">
+    <span className="text-[12px] text-textItemBlur">{label}</span>
+    <b className="text-[18px] font-semibold">{value}</b>
+  </div>
+);
+
+export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
+  const t = useT();
+  const router = useRouter();
+  const toaster = useToaster();
+  const mobile = useIsMobile();
+  const { mutate } = useSWRConfig();
+  const actions = useAdActions();
+  const objectives = useObjectiveLabels();
+  const { data: limits } = useAdLimits([campaign.organization.id]);
+
+  const [busy, setBusy] = useState(false);
+  const [failedChecks, setFailedChecks] = useState<AdCheck[]>([]);
+
+  const { id, status, currency } = campaign;
+  const money = (cents: number, whole = false) =>
+    formatAdMoney(cents, currency, { whole });
+
+  const refresh = () =>
+    mutate((key) => typeof key === 'string' && key.startsWith('ads-'));
+
+  // Every answer ends in a toast or the checks box, never silently
+  const execute = async (
+    call: () => Promise<AdActionResult<AdCampaignView | AdDecision>>,
+    success: string
+  ) => {
+    setBusy(true);
+    setFailedChecks([]);
+    try {
+      const result = await call();
+      if (!result.ok) {
+        const conflict = 'status' in result && result.status === 409;
+        toaster.show(
+          conflict
+            ? t('ads_changed', 'The campaign changed, open it again.')
+            : t('ads_action_failed', 'Could not update the campaign.'),
+          'warning'
+        );
+        if (conflict) {
+          refresh();
+        }
+        return;
+      }
+      const { data } = result;
+      if ('reason' in data) {
+        toaster.show(
+          t(
+            'ads_over_limit',
+            'This budget does not fit the spending limit. The most that fits is {{max}} a day.',
+            { max: money(data.maxDailyCents ?? 0) }
+          ),
+          'warning'
+        );
+        return;
+      }
+      if ('checks' in data) {
+        setFailedChecks(
+          data.checks.filter(({ ok, blocking }) => !ok && blocking)
+        );
+        refresh();
+        return;
+      }
+      toaster.show(success, 'success');
+      refresh();
+    } catch {
+      toaster.show(
+        t('ads_action_failed', 'Could not update the campaign.'),
+        'warning'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const end = async () => {
+    if (
+      !(await deleteDialog(
+        t('ads_end_confirm', 'End this campaign? It cannot be started again.'),
+        t('ads_end_yes', 'Yes, end it'),
+        t('ads_end_title', 'End the campaign?'),
+        t('ads_end_no', 'No, keep it'),
+        true
+      ))
+    ) {
+      return;
+    }
+    await execute(() => actions.end(id), t('ads_ended_done', 'Campaign ended'));
+  };
+
+  const button = (
+    label: string,
+    onClick: () => void,
+    kind: 'primary' | 'simple' = 'simple'
+  ) => (
+    <button
+      key={label}
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      className={buttons[kind]}
+    >
+      {label}
+    </button>
+  );
+
+  const edit = button(t('ads_edit', 'Edit'), () =>
+    router.push(`/ads/${id}/edit`)
+  );
+  const endButton = button(t('ads_end', 'End'), end);
+
+  const byStatus: Partial<Record<AdCampaignView['status'], ReactNode[]>> = {
+    DRAFT: [edit],
+    AWAITING_APPROVAL: [
+      button(t('ads_back_to_draft', 'Back to draft'), () =>
+        execute(
+          () => actions.backToDraft(id),
+          t('ads_back_to_draft_done', 'Moved back to draft')
+        )
+      ),
+      button(
+        t('ads_approve', 'Approve'),
+        () =>
+          execute(
+            () => actions.approve(id),
+            t('ads_approved_done', 'Campaign approved')
+          ),
+        'primary'
+      ),
+    ],
+    APPROVED: [
+      button(t('ads_pause', 'Pause'), () =>
+        execute(
+          () => actions.pause(id),
+          t('ads_paused_done', 'Campaign paused')
+        )
+      ),
+      edit,
+      endButton,
+    ],
+    PAUSED: [
+      button(
+        t('ads_resume', 'Resume'),
+        () =>
+          execute(
+            () => actions.resume(id),
+            t('ads_resumed_done', 'Campaign resumed')
+          ),
+        'primary'
+      ),
+      edit,
+      endButton,
+    ],
+  };
+  const pendingButtons = campaign.hasPendingChanges
+    ? [
+        button(t('ads_discard_changes', 'Discard changes'), () =>
+          execute(
+            () => actions.discardChanges(id),
+            t('ads_discarded_done', 'Changes discarded')
+          )
+        ),
+        button(
+          t('ads_approve_changes', 'Approve changes'),
+          () =>
+            execute(
+              () => actions.approveChanges(id),
+              t('ads_changes_approved_done', 'Changes approved')
+            ),
+          'primary'
+        ),
+      ]
+    : [];
+  const actionButtons = (
+    <>
+      {pendingButtons}
+      {byStatus[status]}
+    </>
+  );
+
+  const header = (
+    <div className="flex flex-col gap-[6px]">
+      <Link href="/ads" className="self-start text-[13px] text-textItemBlur">
+        {t('ads_back', '‹ Campaigns')}
+      </Link>
+      <div className="flex flex-wrap items-center gap-[10px]">
+        <h1 className="text-[22px] font-medium">{campaign.name}</h1>
+        <VersionChip version={campaign.version} />
+        <span className="text-[14px] text-textItemBlur">
+          {campaign.organization.name}
+        </span>
+        <CampaignMadeBy campaign={campaign} />
+        <PlatformIcons platforms={campaign.platforms} />
+        <AdStatus
+          status={status}
+          hasPendingChanges={campaign.hasPendingChanges}
+        />
+      </div>
+      {status === 'APPROVED' && (
+        <span className="text-[12px] text-textItemBlur">
+          {t(
+            'ads_approved_reason',
+            'Nothing runs until an ad account is connected and someone presses Start.'
+          )}
+        </span>
+      )}
+    </div>
+  );
+
+  const banner = !!failedChecks.length && (
+    <div
+      role="alert"
+      className="rounded-[12px] border border-[#f97066] bg-[#f97066]/10 px-[16px] py-[12px] text-[14px]"
+    >
+      <b className="block">
+        {t('ads_checks_failed', 'This campaign cannot go out yet.')}
+      </b>
+      <ul className="list-disc ps-[18px] text-textItemBlur">
+        {failedChecks.map((check) => (
+          <li key={check.key}>
+            {checkFieldMessage(t, check, campaign.assets.length > 0)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  const audienceParts = [
+    campaign.audience.ageMin !== null && campaign.audience.ageMax !== null
+      ? t('ads_audience_ages', 'Ages {{from}} to {{to}}', {
+          from: campaign.audience.ageMin,
+          to: campaign.audience.ageMax,
+        })
+      : '',
+    campaign.audience.interests.map(({ label }) => label).join(', '),
+  ].filter(Boolean);
+
+  const summary = (
+    <div className="grid gap-[12px] md:grid-cols-3">
+      <SummaryCard
+        label={t('ads_objective', 'Objective')}
+        value={
+          campaign.objective
+            ? objectives[campaign.objective]
+            : t('ads_none', '—')
+        }
+      />
+      <SummaryCard
+        label={t('ads_summary_daily', 'Daily budget')}
+        value={t('ads_budget_all', '{{amount}}, all platforms', {
+          amount: money(campaign.dailyBudgetCents, true),
+        })}
+      />
+      <SummaryCard
+        label={t('ads_audience', 'Audience')}
+        value={
+          audienceParts.join(' · ') ||
+          t('ads_audience_empty', 'Everyone the platform reaches.')
+        }
+      />
+    </div>
+  );
+
+  const limit = status === 'AWAITING_APPROVAL' && !!limits?.[0] && (
+    <SpendLimit limit={limits[0]} addDailyCents={campaign.dailyBudgetCents} />
+  );
+
+  const tabs = (
+    <div className="flex items-center gap-[12px]">
+      <span className="inline-flex rounded-[8px] border border-newTableBorder p-[3px]">
+        <span className="rounded-[6px] bg-btnSimple px-[14px] py-[6px] text-[14px] font-medium">
+          {t('ads_variants', 'Variants')}
+        </span>
+      </span>
+      <span className="text-[13px] text-textItemBlur">
+        {t(
+          'ads_variants_counter',
+          '{{copies}} copies × {{assets}} assets = {{variants}} variants',
+          {
+            copies: campaign.copies.length,
+            assets: campaign.assets.length,
+            variants: campaign.copies.length * campaign.assets.length,
+          }
+        )}
+      </span>
+    </div>
+  );
+
+  if (mobile) {
+    return (
+      <MobileAdsDetail
+        header={header}
+        banner={banner}
+        summary={summary}
+        limit={limit}
+        variants={
+          <div className="flex flex-col gap-[12px]">
+            {tabs}
+            <VariantsByCopy campaign={campaign} />
+          </div>
+        }
+        actions={actionButtons}
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-[16px] p-[20px] text-newTextColor">
+      <div className="flex items-start justify-between gap-[16px]">
+        {header}
+        <div className="flex shrink-0 gap-[8px]">{actionButtons}</div>
+      </div>
+      {banner}
+      {summary}
+      {tabs}
+      <div className="grid items-start gap-[16px] xl:grid-cols-[minmax(0,1fr)_340px]">
+        <VariantsMatrix campaign={campaign} />
+        {limit}
+      </div>
+    </div>
+  );
+};
+
+// /ads/[id]
+export const AdsDetailRoute: FC = () => {
+  const t = useT();
+  const { id } = useParams<{ id: string }>();
+  const { data, error, isLoading } = useAdCampaign(id);
+
+  if (error || (data && !data.id)) {
+    return (
+      <div className="flex flex-col items-start gap-[12px] p-[20px] text-newTextColor">
+        <b className="text-[16px] font-semibold">
+          {t('ads_not_found', 'This campaign was not found.')}
+        </b>
+        <Link href="/ads" className="text-[14px] text-textItemBlur">
+          {t('ads_back', '‹ Campaigns')}
+        </Link>
+      </div>
+    );
+  }
+  if (isLoading || !data) {
+    return <LoadingComponent />;
+  }
+  return <AdsDetail campaign={data} />;
+};

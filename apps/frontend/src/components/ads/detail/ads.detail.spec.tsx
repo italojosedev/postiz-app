@@ -1,0 +1,335 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+
+const t: any = (_key: string, value: string, vars: any = {}) =>
+  value.replace(/{{(\w+)}}/g, (_m, name) => String(vars[name]));
+
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => t,
+}));
+
+const push = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
+const confirm = vi.hoisted(() => vi.fn());
+const mutate = vi.hoisted(() => vi.fn());
+const actions = vi.hoisted(() => ({
+  approve: vi.fn(),
+  backToDraft: vi.fn(),
+  pause: vi.fn(),
+  resume: vi.fn(),
+  end: vi.fn(),
+  approveChanges: vi.fn(),
+  discardChanges: vi.fn(),
+}));
+const state = vi.hoisted(() => ({
+  mobile: false,
+  id: 'c1',
+  campaign: {
+    data: undefined as any,
+    error: undefined as any,
+    isLoading: false,
+  },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+  useParams: () => ({ id: state.id }),
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: any) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock('swr', () => ({ useSWRConfig: () => ({ mutate }) }));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show: toast }),
+}));
+vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
+  deleteDialog: confirm,
+}));
+vi.mock('@gitroom/frontend/components/layout/loading', () => ({
+  LoadingComponent: () => <div>loading</div>,
+}));
+vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
+  useIsMobile: () => state.mobile,
+  useAdActions: () => actions,
+  useAdCampaign: () => state.campaign,
+  useAdLimits: () => ({ data: undefined as any }),
+}));
+
+import {
+  AdsDetail,
+  AdsDetailRoute,
+} from '@gitroom/frontend/components/ads/detail/ads.detail';
+
+const copy = (id: string, enabled = true) => ({
+  id,
+  name: `Copy ${id}`,
+  text: `Text ${id}`,
+  author: 'HUMAN',
+  authorName: 'Lena Park',
+  originalAiText: null as any,
+  enabled,
+  pending: false,
+  locked: false,
+});
+
+const asset = (id: string) => ({
+  id,
+  label: id.toUpperCase(),
+  mediaId: `m-${id}`,
+  name: `${id}.png`,
+  path: `/${id}.png`,
+  thumbnail: null as any,
+  kind: 'IMAGE',
+  enabled: true,
+  pending: false,
+});
+
+const campaign = (over: any = {}): any => ({
+  id: 'c1',
+  organization: { id: 'o1', name: 'ALYA' },
+  currency: 'USD',
+  name: 'Holiday Drop',
+  objective: 'SALES',
+  status: 'AWAITING_APPROVAL',
+  trackingKey: 'holiday-drop',
+  landingUrl: 'https://alya.dev/shop',
+  platforms: ['META'],
+  audience: { ageMin: 18, ageMax: 35, interests: [{ label: 'gaming' }] },
+  dailyBudgetCents: 4000,
+  version: 1,
+  createdByAi: false,
+  createdBy: { id: 'u1', name: 'Lena Park' },
+  editedBy: [],
+  copies: [copy('a'), copy('b'), copy('c')],
+  assets: [asset('i1'), asset('i2')],
+  variants: [] as any[],
+  hasPendingChanges: false,
+  ...over,
+});
+
+const approved = () => {
+  const base = campaign({ status: 'APPROVED' });
+  const variants: any[] = [];
+  base.copies.forEach((c: any) =>
+    base.assets.forEach((a: any) =>
+      variants.push({
+        id: `v${variants.length}`,
+        code: `v-0${variants.length + 1}`,
+        copyId: c.id,
+        assetId: a.id,
+      })
+    )
+  );
+  return { ...base, variants };
+};
+
+beforeEach(() => {
+  state.mobile = false;
+  state.campaign = { data: undefined, error: undefined, isLoading: false };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('AdsDetail', () => {
+  it('awaiting campaign shows Approve and Back to draft', () => {
+    render(<AdsDetail campaign={campaign()} />);
+    expect(screen.getByText('Approve')).toBeTruthy();
+    expect(screen.getByText('Back to draft')).toBeTruthy();
+    expect(screen.queryByText('Pause')).toBeNull();
+  });
+
+  it('approve OVER_LIMIT shows the max-fits toast', async () => {
+    actions.approve.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'OVER_LIMIT', maxDailyCents: 2500 },
+    });
+    render(<AdsDetail campaign={campaign()} />);
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'This budget does not fit the spending limit. The most that fits is $25.00 a day.',
+        'warning'
+      )
+    );
+  });
+
+  it('approve 409 revalidates', async () => {
+    actions.approve.mockResolvedValue({ ok: false, status: 409 });
+    render(<AdsDetail campaign={campaign()} />);
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'The campaign changed, open it again.',
+        'warning'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('a network failure shows a toast', async () => {
+    actions.approve.mockResolvedValue({ ok: false, status: 0 });
+    render(<AdsDetail campaign={campaign()} />);
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Could not update the campaign.',
+        'warning'
+      )
+    );
+  });
+
+  it('approve with failed checks lists them and revalidates', async () => {
+    actions.approve.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: campaign(),
+        checks: [
+          {
+            key: 'landing',
+            ok: false,
+            blocking: true,
+            params: { status: 404 },
+          },
+        ],
+      },
+    });
+    render(<AdsDetail campaign={campaign()} />);
+    fireEvent.click(screen.getByText('Approve'));
+    expect(
+      await screen.findByText(
+        'This page was not found (404). Check the address.'
+      )
+    ).toBeTruthy();
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('approve success toasts and revalidates', async () => {
+    actions.approve.mockResolvedValue({
+      ok: true,
+      data: { ok: true, campaign: campaign({ status: 'APPROVED' }) },
+    });
+    render(<AdsDetail campaign={campaign()} />);
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith('Campaign approved', 'success')
+    );
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('End asks for confirmation', async () => {
+    confirm.mockResolvedValue(false);
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('End'));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0]).toBe(
+      'End this campaign? It cannot be started again.'
+    );
+    expect(actions.end).not.toHaveBeenCalled();
+  });
+
+  it('End runs once confirmed', async () => {
+    confirm.mockResolvedValue(true);
+    actions.end.mockResolvedValue({ ok: true, data: approved() });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('End'));
+    await waitFor(() => expect(actions.end).toHaveBeenCalledWith('c1'));
+  });
+
+  it('Edit opens the edit route', () => {
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Edit'));
+    expect(push).toHaveBeenCalledWith('/ads/c1/edit');
+  });
+
+  it('an ended campaign has no actions', () => {
+    render(<AdsDetail campaign={campaign({ status: 'ENDED' })} />);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('pending changes add Approve changes and Discard changes', () => {
+    render(<AdsDetail campaign={{ ...approved(), hasPendingChanges: true }} />);
+    expect(screen.getByText('Approve changes')).toBeTruthy();
+    expect(screen.getByText('Discard changes')).toBeTruthy();
+  });
+
+  it('matrix renders 6 cells with v-01..v-06 for an approved 3 × 2', () => {
+    render(<AdsDetail campaign={approved()} />);
+    const cells = screen.getAllByTestId('variant-cell');
+    expect(cells).toHaveLength(6);
+    expect(cells.map((c) => c.querySelector('code')?.textContent)).toEqual([
+      'v-01',
+      'v-02',
+      'v-03',
+      'v-04',
+      'v-05',
+      'v-06',
+    ]);
+    expect(screen.getAllByText('No results yet')).toHaveLength(6);
+  });
+
+  it('cells show a dash before approval', () => {
+    render(<AdsDetail campaign={campaign()} />);
+    const cells = screen.getAllByTestId('variant-cell');
+    expect(cells[0].querySelector('code')?.textContent).toBe('—');
+  });
+
+  it('a disabled copy dims its row', () => {
+    const base = approved();
+    render(
+      <AdsDetail
+        campaign={{ ...base, copies: [copy('a'), copy('b', false), copy('c')] }}
+      />
+    );
+    expect(screen.getByTestId('copy-row-b').getAttribute('data-off')).toBe(
+      'true'
+    );
+    expect(screen.getByTestId('copy-row-a').getAttribute('data-off')).toBe(
+      'false'
+    );
+    expect(screen.getAllByText('Paused')).toHaveLength(2);
+  });
+
+  it('mobile groups the variants by copy with the footer actions', () => {
+    state.mobile = true;
+    render(<AdsDetail campaign={campaign()} />);
+    expect(screen.getByTestId('variants-by-copy')).toBeTruthy();
+    expect(screen.getByTestId('ads-detail-footer').textContent).toContain(
+      'Approve'
+    );
+  });
+});
+
+describe('AdsDetailRoute', () => {
+  it('shows not found with a link back when the campaign fails to load', () => {
+    state.campaign = {
+      data: undefined,
+      error: new Error('404'),
+      isLoading: false,
+    };
+    render(<AdsDetailRoute />);
+    expect(screen.getByText('This campaign was not found.')).toBeTruthy();
+    expect(screen.getByText('‹ Campaigns').getAttribute('href')).toBe('/ads');
+  });
+
+  it('shows the loading state while it loads', () => {
+    state.campaign = { data: undefined, error: undefined, isLoading: true };
+    render(<AdsDetailRoute />);
+    expect(screen.getByText('loading')).toBeTruthy();
+  });
+});
