@@ -124,17 +124,34 @@ const useNotes = (product: string): Record<AdDraftNote, string> => {
   };
 };
 
-// Line by line: which ones are written, being written, waiting or missing
+// Line by line: which ones are written, being written, waiting or missing.
+// While the agent writes, a line of the agent is written once this run wrote
+// it (Draft again rewrites them from line 1); the lines before the line the
+// run started at and the lines a person wrote are done
 export const draftLineStates = (campaign: AdCampaignView) => {
-  const lines = campaign.draft?.lines || [];
-  const failure = campaign.draft?.failure;
+  const draft = campaign.draft;
+  const lines = draft?.lines || [];
+  const failure = draft?.failure;
   const drafting = campaign.status === 'DRAFTING';
-  const current = drafting
-    ? AD_DRAFT_LINES.find((key) => !lines.some((line) => line.key === key))
-    : undefined;
-  return AD_DRAFT_LINES.map((key) => {
+  const from = (draft?.from || 1) - 1;
+  const startedAt = draft?.startedAt ? dayjs(draft.startedAt) : null;
+  const written = AD_DRAFT_LINES.map((key, index) => {
     const line = lines.find((l) => l.key === key);
-    const state: LineState = line
+    return (
+      !!line &&
+      (!drafting ||
+        line.author === 'HUMAN' ||
+        index < from ||
+        !startedAt ||
+        !dayjs(line.writtenAt).isBefore(startedAt))
+    );
+  });
+  const current = drafting
+    ? AD_DRAFT_LINES.find((_key, index) => index >= from && !written[index])
+    : undefined;
+  return AD_DRAFT_LINES.map((key, index) => {
+    const line = lines.find((l) => l.key === key);
+    const state: LineState = written[index]
       ? 'done'
       : failure?.key === key
       ? 'failed'
@@ -237,7 +254,7 @@ export const DraftLines: FC<{
   const lineText = useLineText(campaign.currency, known);
   const rows = draftLineStates(campaign);
   const total = AD_DRAFT_LINES.length;
-  const written = draft?.lines.length || 0;
+  const written = rows.filter(({ state }) => state === 'done').length;
   const started = draft?.startedAt ? dayjs(draft.startedAt).fromNow() : '';
 
   // How a written line looks next to what the form holds now

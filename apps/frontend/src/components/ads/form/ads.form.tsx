@@ -57,7 +57,10 @@ import {
   DraftModeSegment,
   DraftSourceChips,
 } from '@gitroom/frontend/components/ads/form/ai/brief.card';
-import { DraftLines } from '@gitroom/frontend/components/ads/form/ai/draft.lines';
+import {
+  DraftLines,
+  draftLineStates,
+} from '@gitroom/frontend/components/ads/form/ai/draft.lines';
 import { DraftFailureBanner } from '@gitroom/frontend/components/ads/form/ai/draft.failure';
 import {
   AD_DRAFT_LINES,
@@ -859,7 +862,11 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
           <DraftSourceChips
             sources={draft.sources}
             mediaNext={
-              drafting && !draft.lines.some(({ key }) => key === 'assets')
+              !!campaign &&
+              drafting &&
+              draftLineStates(campaign).some(
+                ({ key, state }) => key === 'assets' && state !== 'done'
+              )
             }
           />
         )

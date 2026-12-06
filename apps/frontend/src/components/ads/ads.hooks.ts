@@ -64,7 +64,7 @@ export type AdDraftFailureReason =
 
 // value: name string, objective AdObjective, dailyBudget cents, landingUrl
 // string, audience AdAudience, platforms AdPlatform[], a copy its text (the
-// copy in copyId), assets mediaId[]
+// copy in copyId), assets mediaId[]. writtenAt (ISO) is when it was written
 export interface AdDraftLineView {
   key: AdDraftLineKey;
   author: AdAuthor;
@@ -73,6 +73,7 @@ export interface AdDraftLineView {
   rationale: string;
   note: AdDraftNote | null;
   editedById: string | null;
+  writtenAt: string;
   copyId?: string;
   editedBy: { id: string; name: string } | null;
 }
@@ -85,9 +86,11 @@ export interface AdDraftSources {
   mediaCount: number | null;
 }
 
-// null for a campaign written by hand
+// null for a campaign written by hand. startedAt and from (1-based) are the
+// run that wrote last, or writes now
 export interface AdDraftView {
   startedAt: string | null;
+  from: number;
   sources: AdDraftSources | null;
   lines: AdDraftLineView[];
   // line is 1-based, as people see it

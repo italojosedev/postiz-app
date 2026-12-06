@@ -88,6 +88,7 @@ const line = (key: string, value: any, over: any = {}) => ({
   note: null as any,
   editedById: null as any,
   editedBy: null as any,
+  writtenAt: new Date().toISOString(),
   ...over,
 });
 
@@ -167,6 +168,7 @@ const campaign = (over: any = {}): any => ({
   brief: 'Promote the free student plan of Engine 2.0.',
   draft: {
     startedAt: new Date().toISOString(),
+    from: 1,
     sources: {
       brandVoice: true,
       positioning: true,
@@ -238,6 +240,60 @@ describe('AI mode', () => {
     // the lines arrive from the server, nothing is "edited" yet
     expect(screen.queryByText('Edited by you')).toBeNull();
     expect(row('name').textContent).toContain('Engine 2.0 student plan');
+  });
+
+  // Draft again keeps the lines of the last run until it rewrites them: only
+  // what this run wrote, and what a person wrote, counts as written
+  const rerun = (from: number, writtenNow: string[] = []) => {
+    const before = new Date(Date.now() - 600000).toISOString();
+    const startedAt = new Date(Date.now() - 1000).toISOString();
+    const human = { author: 'HUMAN', editedById: 'u2', writtenAt: before };
+    return campaign({
+      status: 'DRAFTING',
+      draft: {
+        ...campaign().draft,
+        startedAt,
+        from,
+        lines: allLines().map((item) =>
+          ['audience', 'copyShort'].includes(item.key)
+            ? { ...item, ...human }
+            : {
+                ...item,
+                writtenAt: writtenNow.includes(item.key)
+                  ? new Date().toISOString()
+                  : before,
+              }
+        ),
+      },
+    });
+  };
+
+  it('Draft again starts the progress at line 1, the lines a person wrote done', () => {
+    render(<AdsForm campaign={rerun(1)} />);
+    expect(rows('done')).toBe(2);
+    expect(row('audience').getAttribute('data-state')).toBe('done');
+    expect(row('copyShort').getAttribute('data-state')).toBe('done');
+    expect(row('name').getAttribute('data-state')).toBe('current');
+    expect(row('name').textContent).toContain('Naming the campaign');
+    expect(rows('waiting')).toBe(7);
+    expect(screen.getByText('2 of 10 lines')).toBeTruthy();
+    expect(screen.getByText('Media, next')).toBeTruthy();
+    cleanup();
+
+    render(<AdsForm campaign={rerun(1, ['name', 'objective'])} />);
+    expect(rows('done')).toBe(4);
+    expect(row('dailyBudget').getAttribute('data-state')).toBe('current');
+    expect(screen.getByText('4 of 10 lines')).toBeTruthy();
+  });
+
+  it('Try again starts the progress at the line it retries', () => {
+    render(<AdsForm campaign={rerun(5)} />);
+    expect(rows('done')).toBe(6);
+    expect(row('name').getAttribute('data-state')).toBe('done');
+    // the audience is a person's: the agent goes on at the platforms
+    expect(row('platforms').getAttribute('data-state')).toBe('current');
+    expect(rows('waiting')).toBe(3);
+    expect(screen.getByText('6 of 10 lines')).toBeTruthy();
   });
 
   it('Stop calls stopDraft', async () => {
