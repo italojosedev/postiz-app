@@ -25,6 +25,7 @@ import {
   CompanySignals,
   FIT_POINTS,
   ProspectService,
+  SHARED_HOSTS,
   WEBSITE_MAX_BYTES,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
@@ -202,6 +203,9 @@ describe('ProspectService search', () => {
 
     it('startSearch marks FAILED and throws 503 when Temporal is down', async () => {
       start.mockRejectedValue(new Error('connect ECONNREFUSED'));
+      const log = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
 
       const error = await service
         .startSearch(ctx.a.id, ctx.a.user, dto({ limit: 5 }))
@@ -214,6 +218,8 @@ describe('ProspectService search', () => {
         status: 'FAILED',
         failure: 'Could not start the search',
       });
+      // the reason Temporal refused is for the logs only
+      expect(log).toHaveBeenCalledTimes(1);
       expect(latest.finishedAt).toBeTruthy();
     });
   });
@@ -388,6 +394,70 @@ describe('ProspectService search', () => {
       expect(candidate?.duplicateOfDealId).toBe(dealId);
       expect(candidate?.companyId).toBe(companyId);
       expect((candidate?.raw as any).signals.noWebsite).toBe(true);
+    });
+
+    // One enrichment whose details answer `website`; fetch must stay unused
+    const enrichWithWebsite = async (sourceRef: string, website: string) => {
+      const searchId = await newSearch(ctx.a.id);
+      const [candidateId] = await ctx.prospect.createCandidates(
+        ctx.a.id,
+        searchId,
+        [{ sourceRef, raw: raw({ sourceRef }) as any }]
+      );
+      vi.spyOn(google, 'details').mockResolvedValue({
+        candidates: [
+          {
+            ...raw({ sourceRef, name: '', categories: [] }),
+            website,
+            rating: 4.8,
+            reviewsCount: 120,
+          },
+        ],
+        usage: [{ sku: 'PLACE_DETAILS_ENTERPRISE', count: 1 }],
+      });
+      await service.enrichCandidate({ candidateId });
+      return (await ctx.prospect.getCandidate(candidateId))!;
+    };
+
+    it('two candidates with instagram.com/padaria-a and instagram.com/padaria-b are not duplicates', async () => {
+      // a company stored with the shared host as its domain, in a live deal
+      const companyId = await ctx.seedCompany(ctx.a.id, {
+        website: 'https://instagram.com/padaria-a',
+        domainKey: 'instagram.com',
+      });
+      await ctx.seedDeal(ctx.a.id, { companyId, stage: 'NEW' });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      const candidate = await enrichWithWebsite(
+        'p-insta-b',
+        'https://www.instagram.com/padaria-b'
+      );
+
+      expect(candidate.duplicateOfDealId).toBeNull();
+      expect(candidate.companyId).toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect((candidate.raw as any).website).toBe(
+        'https://www.instagram.com/padaria-b'
+      );
+      expect((candidate.raw as any).signals).toMatchObject({
+        noWebsite: true,
+        siteDown: false,
+        notHttps: false,
+      });
+    });
+
+    it('a website on wa.me scores no_website', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      const candidate = await enrichWithWebsite(
+        'p-wa-me',
+        'https://wa.me/5511987654321'
+      );
+
+      const fit = candidate.fitParts as any;
+      expect(pointsOf(fit.parts, 'no_website')).toBe(FIT_POINTS.no_website);
+      expect(pointsOf(fit.parts, 'site_down')).toBe(0);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -622,12 +692,90 @@ describe('ProspectService search', () => {
         cnpj: null,
       });
       expect(fetchSpy).not.toHaveBeenCalled();
+      // a page that is not HTML is no website the business can be judged on
       expect(await service.checkWebsite('http://plain.example/')).toEqual({
-        ok: true,
+        ok: false,
         https: false,
         status: 200,
         cnpj: null,
       });
+    });
+
+    it('checkWebsite of a 200 PDF is ok:false', async () => {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(
+            new TextEncoder().encode('%PDF-1.7 CNPJ: 11.222.333/0001-81')
+          );
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+        })
+      );
+
+      expect(
+        await service.checkWebsite('https://menu.example/menu.pdf')
+      ).toEqual({ ok: false, https: true, status: 200, cnpj: null });
+      expect(cancelled).toBe(true);
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response('<html><body>Padaria</body></html>', {
+          headers: { 'content-type': 'application/xhtml+xml; charset=utf-8' },
+        })
+      );
+      expect((await service.checkWebsite('https://xhtml.example/')).ok).toBe(
+        true
+      );
+    });
+  });
+
+  describe('Failing a search', () => {
+    it('a non-stop failure stores "The search failed" and logs the real error', async () => {
+      const searchId = await newSearch(ctx.a.id);
+      const internal =
+        'Invalid `prisma.prospectCandidate.create()` invocation: Unique constraint failed on the fields: (`id`)';
+      const log = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      await service.failSearch({ searchId, reason: internal });
+
+      expect(await ctx.prospect.getSearch(ctx.a.id, searchId)).toMatchObject({
+        status: 'FAILED',
+        failure: 'The search failed',
+      });
+      expect(log).toHaveBeenCalledWith(
+        `Prospect search ${searchId} failed:`,
+        internal
+      );
+      expect(
+        JSON.stringify(await service.getSearch(ctx.a.id, searchId))
+      ).not.toContain('prisma');
+    });
+
+    it('a stop reason written for the customer is shown as it is', async () => {
+      const searchId = await newSearch(ctx.a.id);
+      const log = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      await service.failSearch({
+        searchId,
+        reason: 'The monthly limit set in Sources is reached',
+        customer: true,
+      });
+
+      expect((await service.getSearch(ctx.a.id, searchId)).failure).toBe(
+        'The monthly limit set in Sources is reached'
+      );
+      expect(log).not.toHaveBeenCalled();
     });
   });
 
@@ -700,6 +848,21 @@ describe('ProspectService search', () => {
       ).toBe('acme.com.br');
       expect(service.normalizeKey('DOMAIN', 'acme.com.br')).toBe('acme.com.br');
       expect(service.hintFor('DOMAIN', 'acme.com.br')).toBe('acme.com.br');
+    });
+
+    it("normalizeKey('DOMAIN','https://www.instagram.com/x') is null", () => {
+      expect(
+        service.normalizeKey('DOMAIN', 'https://www.instagram.com/x')
+      ).toBeNull();
+      expect(
+        service.normalizeKey('DOMAIN', 'https://pt-br.facebook.com/padaria')
+      ).toBeNull();
+      expect(service.normalizeKey('DOMAIN', 'wa.me/5511987654321')).toBeNull();
+      expect(SHARED_HOSTS).toContain('linktr.ee');
+      // a business's own site on a look-alike host is still its own
+      expect(service.normalizeKey('DOMAIN', 'https://notinstagram.com')).toBe(
+        'notinstagram.com'
+      );
     });
 
     it('hashKey is the sha256 hex of kind:key', () => {

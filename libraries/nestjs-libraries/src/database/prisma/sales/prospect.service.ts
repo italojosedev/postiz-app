@@ -42,6 +42,32 @@ export const WEBSITE_MAX_BYTES = 512_000;
 export { SEARCH_LIMIT_MAX };
 export const SEARCH_STALE_MINUTES = 30;
 
+// Hosts many businesses share (a profile, a chat link, a link page): never
+// the business's own site, so never a domain to dedupe or suppress by
+export const SHARED_HOSTS = [
+  'instagram.com',
+  'facebook.com',
+  'fb.com',
+  'm.facebook.com',
+  'wa.me',
+  'api.whatsapp.com',
+  'whatsapp.com',
+  'linktr.ee',
+  'linkedin.com',
+  'tiktok.com',
+  'youtube.com',
+  'x.com',
+  'twitter.com',
+  'sites.google.com',
+  'google.com',
+  'g.page',
+  'maps.app.goo.gl',
+  'goo.gl',
+  'bit.ly',
+  'ifood.com.br',
+  'business.site',
+];
+
 export const FIT_POINTS = {
   no_website: 20,
   site_down: 10,
@@ -191,6 +217,26 @@ const fillMissing = <T extends object>(base: T, more: object | null = {}) => {
   }
   return out as T;
 };
+
+// https://www.Acme.com.br/contato and acme.com.br -> acme.com.br
+const hostOf = (url: string) => {
+  try {
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(url)
+      ? url
+      : `http://${url}`;
+    return (
+      new URL(withScheme).hostname.toLowerCase().replace(/^www\./, '') || null
+    );
+  } catch (err) {
+    return null;
+  }
+};
+
+// pt-br.facebook.com is Facebook too
+const isSharedHost = (host: string) =>
+  SHARED_HOSTS.includes(host) ||
+  host.endsWith('.facebook.com') ||
+  host.endsWith('.instagram.com');
 
 // "São Paulo " and "sao paulo" compare equal
 const plain = (text?: string | null) =>
@@ -412,9 +458,11 @@ export class ProspectService {
       });
     } catch (err) {
       // no workflow means nothing will ever finish the search
+      console.error(`Prospect search ${id} could not start:`, err);
       await this.failSearch({
         searchId: id,
         reason: 'Could not start the search',
+        customer: true,
       });
       throw new HttpException('Search is not available', 503);
     }
@@ -438,6 +486,7 @@ export class ProspectService {
       await this.failSearch({
         searchId: id,
         reason: 'The search did not finish',
+        customer: true,
       });
       search = (await this._prospectRepository.getSearch(orgId, id))!;
     }
@@ -580,9 +629,11 @@ export class ProspectService {
       company = fillMissing(company, details.candidates[0]);
     }
 
-    const site = company.website
-      ? await this.checkWebsite(company.website)
-      : null;
+    // an Instagram profile or a WhatsApp link is not a site of their own
+    const websiteHost = company.website ? hostOf(company.website) : null;
+    const website =
+      websiteHost && isSharedHost(websiteHost) ? null : company.website;
+    const site = website ? await this.checkWebsite(website) : null;
     const cnpj =
       site?.cnpj ||
       (company.cnpj ? CnpjLookupProvider.normalize(company.cnpj) : null);
@@ -592,7 +643,7 @@ export class ProspectService {
 
     const phoneKey = this.normalizeKey('PHONE', company.phone);
     const emailKey = this.normalizeKey('EMAIL', company.email);
-    const domainKey = this.normalizeKey('DOMAIN', company.website);
+    const domainKey = this.normalizeKey('DOMAIN', website);
     const match = await this._salesRepository.findCompany(orgId, {
       placeId: candidate.sourceRef,
       cnpj: cnpj || undefined,
@@ -608,7 +659,7 @@ export class ProspectService {
         : deal.winBackStage !== 'CLOSED' && deal.winBackStage !== 'REOPENED'
     );
 
-    const signals = this._signals(company, site);
+    const signals = this._signals(company, website, site);
     const plan = search.planId
       ? await this._salesRepository.getPlan(orgId, search.planId)
       : null;
@@ -639,11 +690,27 @@ export class ProspectService {
     });
   }
 
-  // Workflow step, also used when the workflow could not start or died
-  async failSearch({ searchId, reason }: { searchId: string; reason: string }) {
+  // Workflow step, also used when the workflow could not start or died.
+  // "customer" says the reason was written for the customer to read; anything
+  // else (a database error, a timeout) is logged and never shown
+  async failSearch({
+    searchId,
+    reason,
+    customer = false,
+  }: {
+    searchId: string;
+    reason: string;
+    customer?: boolean;
+  }) {
+    if (!customer) {
+      console.error(`Prospect search ${searchId} failed:`, reason);
+    }
+
     await this._prospectRepository.updateSearch(searchId, {
       status: 'FAILED',
-      failure: truncateForTemporal(reason, FAILURE_MAX),
+      failure: customer
+        ? truncateForTemporal(reason, FAILURE_MAX)
+        : 'The search failed',
       finishedAt: new Date(),
     });
   }
@@ -666,13 +733,15 @@ export class ProspectService {
       const res = await getSsrfSafeFetch()(target.toString(), {
         signal: AbortSignal.timeout(WEBSITE_TIMEOUT_MS),
       });
-      const isHtml = (res.headers.get('content-type') || '').includes(
-        'text/html'
-      );
+      // a PDF or an image answering 200 is not a website; an HTML page cut at
+      // WEBSITE_MAX_BYTES still is
+      const type = res.headers.get('content-type') || '';
+      const isHtml =
+        type.includes('text/html') || type.includes('application/xhtml+xml');
       const body = await this._readUpTo(res, isHtml ? WEBSITE_MAX_BYTES : 0);
 
       return {
-        ok: res.ok,
+        ok: res.ok && isHtml,
         https: (res.url || target.toString()).startsWith('https:'),
         status: res.status,
         cnpj: isHtml ? CnpjLookupProvider.extract(body) : null,
@@ -770,16 +839,8 @@ export class ProspectService {
       return digits.length <= 11 ? `55${digits}` : digits;
     }
 
-    try {
-      const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
-        ? text
-        : `http://${text}`;
-      return (
-        new URL(withScheme).hostname.toLowerCase().replace(/^www\./, '') || null
-      );
-    } catch (err) {
-      return null;
-    }
+    const host = hostOf(text);
+    return host && !isSharedHost(host) ? host : null;
   }
 
   hashKey(kind: SalesSuppressionKind, key: string) {
@@ -862,7 +923,7 @@ export class ProspectService {
 
   // Ends the search with a reason a retry cannot change
   private async _stopSearch(searchId: string, reason: string): Promise<never> {
-    await this.failSearch({ searchId, reason });
+    await this.failSearch({ searchId, reason, customer: true });
     throw ApplicationFailure.nonRetryable(
       truncateForTemporal(reason, FAILURE_MAX),
       STOP
@@ -896,13 +957,15 @@ export class ProspectService {
     return false;
   }
 
+  // `website` is the business's own site, never a shared host
   private _signals(
     company: EnrichedCandidate,
+    website: string | null | undefined,
     site: WebsiteCheck | null
   ): CompanySignals {
     const opened = company.openedAt ? dayjs(company.openedAt) : null;
     return {
-      noWebsite: !company.website,
+      noWebsite: !website,
       siteDown: !!site && !site.ok,
       notHttps: !!site && !site.https,
       rating: company.rating ?? null,

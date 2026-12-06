@@ -1,5 +1,6 @@
 import {
   ActivityFailure,
+  ApplicationFailure,
   CancellationScope,
   proxyActivities,
 } from '@temporalio/workflow';
@@ -25,11 +26,18 @@ const {
 const ENRICH_AT_ONCE = 5;
 
 // The workflow only sees the activity failure wrapper; the reason is its
-// cause. failProspectSearch truncates it with truncateForTemporal, which the
+// cause. Only a "prospect_search_stop" was written for the customer, anything
+// else (a database error, a timeout) is logged and shown as "The search
+// failed". failProspectSearch truncates it with truncateForTemporal, which the
 // workflow can't import (its module pulls sharp and fs into the sandbox)
 const reason = (err: any) => {
   const cause = err instanceof ActivityFailure ? err.cause : err;
-  return cause?.message || 'The search failed';
+  return {
+    reason: cause?.message || 'The search failed',
+    customer:
+      cause instanceof ApplicationFailure &&
+      cause.type === 'prospect_search_stop',
+  };
 };
 
 export async function salesProspectSearchWorkflow({
@@ -56,7 +64,7 @@ export async function salesProspectSearchWorkflow({
   } catch (err: any) {
     // a cancelled search is still closed, so the page stops polling
     await CancellationScope.nonCancellable(() =>
-      failProspectSearch({ searchId, reason: reason(err) })
+      failProspectSearch({ searchId, ...reason(err) })
     );
   }
 }

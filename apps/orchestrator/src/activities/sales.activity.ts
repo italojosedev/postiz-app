@@ -25,14 +25,17 @@ export class SalesTasksActivity {
     return this._prospectService.finishSearch({ searchId });
   }
 
+  // "customer" says the reason was written for the customer to read
   @ActivityMethod()
   async failProspectSearch({
     searchId,
     reason,
+    customer,
   }: {
     searchId: string;
     reason: string;
+    customer?: boolean;
   }) {
-    return this._prospectService.failSearch({ searchId, reason });
+    return this._prospectService.failSearch({ searchId, reason, customer });
   }
 }
