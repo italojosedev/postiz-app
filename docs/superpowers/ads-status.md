@@ -18,6 +18,56 @@ Last update: 2026-12-06
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
 
+## C1 tasks (branch `feat/ads-c1-platforms`)
+
+Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model (`AdAccount`, `AdDeployment`), provider contract and manager | Done, review clean | `9e3b13a8` |
+| 2 | Meta: sign in and list ad accounts | Done, review clean | `35746550` |
+| 3 | Google Ads: sign in and list accounts | Done, 1 fix round | `d2f51957`, `e1c740de` |
+| 4 | Backend: connect, list and disconnect accounts (`/ads/accounts`) | Done, review clean | `e3b5158c` |
+| 5 | Connections screens (#12, #32), choose the account (#11), rail link | Done, 1 fix round | `45106434`, `f8f4855c` |
+| 6 | Meta sync: campaign, ad set, creatives, ads, budget, status | Done, 1 fix round | `87adebd9`, `b6bd5f3c` |
+| 7 | Google Ads texts, keywords and Search sync | Done, 1 fix round | `81b7a926`, `d5943631`, `0eba24df` |
+| 8 | Start, the sync workflow, the lifecycle (Active) and safe disconnect | Done, 1 fix round | `1137b957`, `df112ad0`, `86a35787` |
+| 9 | Start button, Platforms tab (#3, #29) and sync states | Done, in review | `b61426e0` |
+| — | Final review of the whole branch, full test suite | Not started | |
+
+### C1 decisions taken during the work (changes to the approved plan)
+
+- Meta without a Facebook Page cannot be connected: each provider says whether it needs a Page.
+- Google Search also gets keywords written by the agent (up to 10, broad match): a Search campaign
+  without keywords does not run.
+- Google texts the platform would refuse ("!" in a headline, long keywords or banned characters) are
+  left out as "not allowed" and never sent; duplicates differing only in case are dropped; ads show
+  only to people in the country.
+- Meta images are uploaded as files (the API does not take a URL); videos use Meta's thumbnail and
+  wait while Meta processes them.
+- One sync at a time per campaign (Temporal signal), so Start then Pause can never leave a platform
+  running.
+- Resume goes back to Approved; the campaign is Active only once a platform confirms it runs on a
+  connected account. Start works again after every platform failed or the only account was removed.
+- Start answers like Approve (checks, over the limit, no account connected).
+- When a platform's account is lost, the other platform keeps its share of the budget (never raised
+  without a person deciding).
+- A campaign with no age set runs from 18.
+- Disconnect is refused while a sync runs, skips campaigns that never reached the platform, and an
+  expired account must be reconnected before it can be disconnected (ads would keep spending).
+
+### C1 small items for the final review
+
+- Two quick Connect clicks can create two accounts of one platform for one organization.
+- The server builds a sign-in link even when a platform is not set up (the screen disables it).
+- A lost answer from Meta or Google after a create: Meta may leave a paused duplicate; Google stays
+  in error (no money spent either way).
+- Other Google editorial rules (capitals, repeated punctuation, trademarks) can still refuse the
+  Google campaign, which then stays in error.
+- Image download has no size or time limit.
+- Accessibility: the reason a row cannot be picked is not read by screen readers; the Connect menu
+  has no keyboard handling.
+
 ## Group C: how it is built
 
 - Built against the official APIs and tested with simulated responses. No credentials exist yet;
