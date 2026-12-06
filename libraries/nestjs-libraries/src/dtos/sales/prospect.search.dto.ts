@@ -10,10 +10,11 @@ import {
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { SEARCH_LIMIT_MAX } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
+
+export const SEARCH_LIMIT_MAX = 60;
 
 export class ProspectEstimateDto {
   @IsInt()

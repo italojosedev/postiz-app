@@ -6,6 +6,7 @@ import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sa
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { PLACES_SKUS } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
+import { SEARCH_LIMIT_MAX } from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
 import type { SalesSettingsDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.settings.dto';
 
 // One definition of the free caps, kept next to the provider that bills them
@@ -13,7 +14,7 @@ export { PLACES_SKUS };
 
 export const WEBSITE_TIMEOUT_MS = 5000;
 export const WEBSITE_MAX_BYTES = 512_000;
-export const SEARCH_LIMIT_MAX = 60;
+export { SEARCH_LIMIT_MAX };
 export const SEARCH_STALE_MINUTES = 30;
 
 export const FIT_POINTS = {
@@ -46,13 +47,6 @@ export const WIN_BACK_DAYS: Record<SalesLostReason, number | null> = {
   COMPETITOR: 180,
   NOT_ICP: null,
   OTHER: null,
-};
-
-// How many billable calls a search for `limit` businesses makes, per SKU:
-// 20 places per text search page, one details call per place
-const CALLS_NEEDED: Record<string, (limit: number) => number> = {
-  TEXT_SEARCH_PRO: (limit) => Math.ceil(limit / 20),
-  PLACE_DETAILS_ENTERPRISE: (limit) => limit,
 };
 
 const NEAR_RATIO = 0.8;
@@ -185,21 +179,25 @@ export class ProspectService {
   }
 
   async estimate(orgId: string, limit: number): Promise<ProspectEstimate> {
-    const { identifier } = this._searchSource();
+    const { identifier, instance } = this._searchSource();
     const [account, meters] = await Promise.all([
       this._prospectRepository.getAccount(orgId, identifier),
       this._meters(orgId),
     ]);
 
-    const lines = meters
-      .filter(({ sku }) => CALLS_NEEDED[sku])
-      .map(({ sku, used, freeCap, hardLimit }) => ({
-        sku,
-        needed: CALLS_NEEDED[sku](limit),
-        used,
-        freeCap,
-        hardLimit,
-      }));
+    // The provider says which calls a search of this size makes
+    const lines = (instance.callsNeeded?.(limit) ?? []).flatMap(
+      ({ sku, count }) =>
+        meters
+          .filter((m) => m.sku === sku)
+          .map(({ used, freeCap, hardLimit }) => ({
+            sku,
+            needed: count,
+            used,
+            freeCap,
+            hardLimit,
+          }))
+    );
 
     return {
       lines,

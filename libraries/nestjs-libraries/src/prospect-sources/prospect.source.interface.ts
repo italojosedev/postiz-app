@@ -52,6 +52,8 @@ export abstract class ProspectSourceAbstract {
     apiKey: string,
     refs: string[]
   ): Promise<{ candidates: RawCandidate[]; usage: UsageLine[] }>;
+  // The billable calls a search for `limit` businesses makes, per SKU
+  callsNeeded?(limit: number): UsageLine[];
   lookupCnpj?(cnpj: string): Promise<CnpjLookupResult | null>;
 }
 

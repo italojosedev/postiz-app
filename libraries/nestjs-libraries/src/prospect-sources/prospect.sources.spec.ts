@@ -65,6 +65,13 @@ describe('GooglePlacesProvider', () => {
     businessStatus: 'OPERATIONAL',
   });
 
+  it('google callsNeeded(60) is 3 text search pages and 60 details calls', () => {
+    expect(new GooglePlacesProvider().callsNeeded(60)).toEqual([
+      { sku: 'TEXT_SEARCH_PRO', count: 3 },
+      { sku: 'PLACE_DETAILS_ENTERPRISE', count: 60 },
+    ]);
+  });
+
   it('google search sends the field mask and counts one TEXT_SEARCH_PRO per page', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')

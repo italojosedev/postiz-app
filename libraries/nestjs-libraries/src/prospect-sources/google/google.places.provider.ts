@@ -57,6 +57,14 @@ export class GooglePlacesProvider extends ProspectSourceAbstract {
     }
   }
 
+  // 20 places per text search page, one details call per place
+  callsNeeded(limit: number) {
+    return [
+      { sku: 'TEXT_SEARCH_PRO', count: Math.ceil(limit / 20) },
+      { sku: 'PLACE_DETAILS_ENTERPRISE', count: limit },
+    ];
+  }
+
   async search(apiKey: string, query: ProspectQuery) {
     const candidates: RawCandidate[] = [];
     const usage: UsageLine[] = [];

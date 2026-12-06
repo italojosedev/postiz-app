@@ -14,7 +14,6 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { SalesLostReason, SalesStage } from '@prisma/client';
-import { PLACES_SKUS } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -26,7 +25,7 @@ export const OPEN_STAGES = Object.values(SalesStage).filter(
 // An object whose keys are among the allowed ones and whose values are whole
 // numbers inside the range (or null, when it is allowed)
 const mapOf = (
-  keys: string[],
+  keys: string[] | null,
   min: number,
   max: number,
   allowNull: boolean
@@ -40,7 +39,7 @@ const mapOf = (
 
       return Object.entries(value).every(
         ([key, amount]) =>
-          keys.includes(key) &&
+          (!keys || keys.includes(key)) &&
           ((allowNull && amount === null) ||
             (Number.isInteger(amount) &&
               (amount as number) >= min &&
@@ -49,9 +48,9 @@ const mapOf = (
     }
 
     defaultMessage(args: ValidationArguments) {
-      return `${args.property} only takes ${keys.join(
-        ', '
-      )} with whole numbers from ${min} to ${max}${
+      return `${args.property} only takes ${
+        keys ? keys.join(', ') : 'known keys'
+      } with whole numbers from ${min} to ${max}${
         allowNull ? ' or null' : ''
       }.`;
     }
@@ -93,6 +92,6 @@ export class SalesSettingsDto {
 
   @IsDefined()
   @IsObject()
-  @Validate(mapOf(Object.keys(PLACES_SKUS), 0, 1_000_000, false))
-  skuLimits: Partial<Record<keyof typeof PLACES_SKUS, number>>;
+  @Validate(mapOf(null, 0, 1_000_000, false))
+  skuLimits: Record<string, number>;
 }
