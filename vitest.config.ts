@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => ({
       'libraries/nestjs-libraries/src/database/prisma/brand-hub/**/*.spec.ts',
       'libraries/nestjs-libraries/src/database/prisma/campaigns/**/*.spec.ts',
       'libraries/nestjs-libraries/src/database/prisma/ads/**/*.spec.ts',
+      'libraries/nestjs-libraries/src/ads/**/*.spec.ts',
       'libraries/helpers/src/utils/accept.svg.spec.ts',
       'apps/frontend/src/components/approvals/**/*.spec.ts',
       'apps/frontend/src/components/approvals/**/*.spec.tsx',

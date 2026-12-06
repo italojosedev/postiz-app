@@ -1,4 +1,11 @@
-import { AdCampaignStatus, Prisma, Provider, Role } from '@prisma/client';
+import {
+  AdCampaignStatus,
+  AdCurrency,
+  AdPlatform,
+  Prisma,
+  Provider,
+  Role,
+} from '@prisma/client';
 import {
   PrismaRepository,
   PrismaService,
@@ -24,6 +31,19 @@ export interface SeedOverrides {
   brief?: string | null;
 }
 
+export interface AccountOverrides {
+  externalId?: string;
+  name?: string;
+  currency?: AdCurrency;
+  country?: string;
+  pageId?: string | null;
+  pageName?: string | null;
+  fundingOk?: boolean | null;
+  status?: 'CONNECTED' | 'EXPIRED';
+  connectedById?: string;
+  deletedAt?: Date | null;
+}
+
 export interface AdsOrgs {
   prisma: PrismaService;
   repository: AdsRepository;
@@ -31,6 +51,11 @@ export interface AdsOrgs {
   b: FixtureOrg;
   seedMedia: (orgId: string, type: 'image' | 'video') => Promise<string>;
   seedCampaign: (orgId: string, overrides?: SeedOverrides) => Promise<string>;
+  seedAccount: (
+    orgId: string,
+    platform: AdPlatform,
+    overrides?: AccountOverrides
+  ) => Promise<string>;
   cleanup: () => Promise<void>;
 }
 
@@ -109,8 +134,16 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
   const prisma = new PrismaService();
   const orgIds: string[] = [];
   const userIds: string[] = [];
+  const orgAdmins: Record<string, string> = {};
 
   const cleanup = async () => {
+    // deployments point at both a campaign and an account
+    await prisma.adDeployment.deleteMany({
+      where: { adAccount: { organizationId: { in: orgIds } } },
+    });
+    await prisma.adAccount.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
     // copies, assets and variants go with their campaign (cascade)
     await prisma.adCampaign.deleteMany({
       where: { organizationId: { in: orgIds } },
@@ -173,9 +206,39 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return id;
   };
 
+  const seedAccount = async (
+    orgId: string,
+    platform: AdPlatform,
+    overrides: AccountOverrides = {}
+  ) => {
+    const { id } = await prisma.adAccount.create({
+      data: {
+        organizationId: orgId,
+        platform,
+        externalId: overrides.externalId ?? `act_${makeId(8)}`,
+        name: overrides.name ?? `Ad account ${makeId(6)}`,
+        currency: overrides.currency ?? AdCurrency.USD,
+        country: overrides.country ?? 'US',
+        pageId: overrides.pageId,
+        pageName: overrides.pageName,
+        fundingOk: overrides.fundingOk,
+        userName: 'Fixture User',
+        accessToken: `enc-${makeId(10)}`,
+        status: overrides.status,
+        connectedById: overrides.connectedById ?? orgAdmins[orgId],
+        deletedAt: overrides.deletedAt,
+      } satisfies Prisma.AdAccountUncheckedCreateInput,
+      select: { id: true },
+    });
+
+    return id;
+  };
+
   try {
     const a = await createOrg(prisma, 'a', orgIds, userIds);
     const b = await createOrg(prisma, 'b', orgIds, userIds);
+    orgAdmins[a.id] = a.admin;
+    orgAdmins[b.id] = b.admin;
 
     return {
       prisma,
@@ -184,6 +247,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
       b,
       seedMedia,
       seedCampaign,
+      seedAccount,
       cleanup,
     };
   } catch (err) {

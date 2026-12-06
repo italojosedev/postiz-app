@@ -54,6 +54,7 @@ model Organization {
   adsWarnPercent      Int                  @default(80)
   adsCurrency         AdCurrency           @default(USD)
   adCampaigns         AdCampaign[]
+  adAccounts          AdAccount[]
   campaigns           Campaign[]
   campaignRenderWorker CampaignRenderWorker?
 
@@ -137,6 +138,7 @@ model User {
   campaignDecisions     Campaign[]           @relation("campaignDecidedBy")
   adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
   adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
+  adAccounts            AdAccount[]
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -2078,6 +2080,67 @@ enum AdCampaignStatus {
   ENDED
 }
 
+enum AdAccountStatus {
+  CONNECTED
+  EXPIRED
+}
+
+enum AdSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+}
+
+model AdAccount {
+  id             String          @id @default(uuid())
+  organizationId String
+  platform       AdPlatform
+  externalId     String
+  name           String
+  currency       AdCurrency
+  country        String
+  pageId         String?
+  pageName       String?
+  fundingOk      Boolean?
+  userName       String
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  status         AdAccountStatus @default(CONNECTED)
+  expiredAt      DateTime?
+  connectedById  String
+  connectedAt    DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  connectedBy    User            @relation(fields: [connectedById], references: [id])
+  deployments    AdDeployment[]
+
+  @@index([organizationId])
+  @@index([deletedAt])
+}
+
+model AdDeployment {
+  id               String       @id @default(uuid())
+  adCampaignId     String
+  adAccountId      String
+  platform         AdPlatform
+  dailyBudgetCents Int
+  nativeType       String       @default("")
+  externalIds      Json         @default("{}")
+  texts            Json         @default("[]")
+  interests        Json         @default("[]")
+  syncStatus       AdSyncStatus @default(PENDING)
+  syncError        String?
+  syncedAt         DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  adCampaign       AdCampaign   @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  adAccount        AdAccount    @relation(fields: [adAccountId], references: [id])
+
+  @@unique([adCampaignId, platform])
+}
+
 model AdCampaign {
   id                      String           @id @default(uuid())
   organizationId          String
@@ -2110,6 +2173,7 @@ model AdCampaign {
   copies                  AdCopy[]
   assets                  AdAsset[]
   variants                AdVariant[]
+  deployments             AdDeployment[]
 
   @@index([organizationId])
   @@index([status])
