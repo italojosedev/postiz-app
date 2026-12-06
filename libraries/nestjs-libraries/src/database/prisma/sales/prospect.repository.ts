@@ -158,6 +158,26 @@ export class ProspectRepository {
     return ids;
   }
 
+  // Candidates that come scored, in one write
+  createScoredCandidates(
+    orgId: string,
+    searchId: string,
+    rows: {
+      sourceRef: string;
+      raw: Prisma.InputJsonValue;
+      fitScore: number;
+      fitParts: Prisma.InputJsonValue;
+    }[]
+  ) {
+    return this._candidate.model.prospectCandidate.createMany({
+      data: rows.map((row) => ({
+        ...row,
+        organizationId: orgId,
+        searchId,
+      })),
+    });
+  }
+
   getCandidate(id: string) {
     return this._candidate.model.prospectCandidate.findUnique({
       where: { id },

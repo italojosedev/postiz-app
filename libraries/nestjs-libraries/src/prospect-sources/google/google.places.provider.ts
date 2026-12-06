@@ -169,7 +169,8 @@ export class GooglePlacesProvider extends ProspectSourceAbstract {
         phone: place.nationalPhoneNumber || place.internationalPhoneNumber,
         website: place.websiteUri,
         rating: place.rating,
-        reviewsCount: place.userRatingCount,
+        // no rating count means no reviews, which Fit scores as a low rating
+        reviewsCount: place.userRatingCount ?? 0,
         categories: [],
         extra: {},
       });

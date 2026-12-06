@@ -56,6 +56,28 @@ export class SalesRepository {
     return null;
   }
 
+  // Every live company that has one of these keys, for a whole import file
+  findCompanies(
+    orgId: string,
+    keys: {
+      cnpjs: (string | null)[];
+      phoneKeys: (string | null)[];
+      domainKeys: (string | null)[];
+    }
+  ) {
+    const only = (list: (string | null)[]) =>
+      list.filter((key): key is string => !!key);
+    const or: Prisma.SalesCompanyWhereInput[] = [
+      { cnpj: { in: only(keys.cnpjs) } },
+      { phoneKey: { in: only(keys.phoneKeys) } },
+      { domainKey: { in: only(keys.domainKeys) } },
+    ];
+
+    return this._company.model.salesCompany.findMany({
+      where: { organizationId: orgId, deletedAt: null, OR: or },
+    });
+  }
+
   createCompany(
     orgId: string,
     data: Omit<Prisma.SalesCompanyUncheckedCreateInput, 'organizationId'>

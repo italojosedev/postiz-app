@@ -807,20 +807,16 @@ export class ProspectService {
       query: data.query,
       provider: 'csv',
     });
-    const ids = await this._prospectRepository.createCandidates(
+    await this._prospectRepository.createScoredCandidates(
       orgId,
       id,
-      data.rows.map(({ sourceRef, raw }) => ({
+      data.rows.map(({ sourceRef, raw, fit }) => ({
         sourceRef,
         raw: raw as unknown as Prisma.InputJsonValue,
-      }))
-    );
-    for (const [index, { fit }] of data.rows.entries()) {
-      await this._prospectRepository.updateCandidate(ids[index], {
         fitScore: fit.score,
         fitParts: { parts: fit.parts, disqualified: fit.disqualified },
-      });
-    }
+      }))
+    );
     await this._prospectRepository.updateSearch(id, {
       status: 'DONE',
       found: data.rows.length,
@@ -1132,7 +1128,7 @@ export class ProspectService {
       site_down: signals.siteDown || signals.notHttps,
       low_rating:
         (signals.rating != null && signals.rating < LOW_RATING) ||
-        (signals.reviewsCount ?? 0) < FEW_REVIEWS,
+        (signals.reviewsCount != null && signals.reviewsCount < FEW_REVIEWS),
       icp_category: inList(icp.categories),
       in_radius: inRadius,
       new_company:
@@ -1323,7 +1319,7 @@ export class ProspectService {
       rating: company.rating ?? null,
       reviewsCount: company.reviewsCount ?? null,
       openedMonthsAgo: opened?.isValid() ? dayjs().diff(opened, 'month') : null,
-      hasPhone: !!company.phone,
+      hasPhone: !!this.normalizeKey('PHONE', company.phone),
       hasEmail: !!company.email,
     };
   }

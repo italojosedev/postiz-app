@@ -303,6 +303,92 @@ describe('SalesService import and opt-out', () => {
     ).toBe(1);
   });
 
+  const keysOf = async (searchId: string) =>
+    (await prospect.candidates(ctx.a.id, searchId, 'pending'))[0].fitParts;
+  const points = (parts: { key: string; points: number }[], key: string) =>
+    parts.find((part) => part.key === key)?.points;
+
+  it('a CSV row with no reviews data gets no low_rating part', async () => {
+    const result = await service.import(
+      ctx.a.id,
+      ctx.a.admin,
+      importOf([
+        { company: `Unmeasured ${unique()}`, phone: '(11) 94444-0001' },
+      ])
+    );
+
+    expect(points(await keysOf(result.searchId), 'low_rating')).toBe(0);
+  });
+
+  it('a CSV row with phone "123" gets no phone points', async () => {
+    const result = await service.import(
+      ctx.a.id,
+      ctx.a.admin,
+      importOf([{ company: `Junk phone ${unique()}`, phone: '123' }])
+    );
+
+    expect(points(await keysOf(result.searchId), 'has_phone')).toBe(0);
+  });
+
+  it('a Google-shaped candidate with no reviews still gets low_rating', () => {
+    const company = {
+      sourceRef: 'place-x',
+      name: 'No reviews',
+      address: '',
+      city: '',
+      lat: null,
+      lng: null,
+      categories: [],
+      extra: {},
+      reviewsCount: 0,
+    };
+    const fit = prospect.fitFor(
+      {
+        ...company,
+        signals: prospect.signalsFor(company, undefined, null),
+      },
+      null,
+      { customer: false, suppressed: false }
+    );
+
+    expect(points(fit.parts, 'low_rating')).toBe(15);
+  });
+
+  it('a file of 200 rows classifies every row', async () => {
+    const tag = unique();
+    const host = `bulk-${tag}.com.br`;
+    await ctx.seedCompany(ctx.a.id, { domainKey: host });
+    await service.addSuppression(ctx.a.id, ctx.a.admin, {
+      kind: 'DOMAIN',
+      value: `blocked-${tag}.com.br`,
+      reason: 'Asked to stop',
+    });
+    const rows: SalesImportDto['rows'] = [];
+    for (let i = 0; i < 200; i++) {
+      rows.push(
+        i % 4 === 0
+          ? { company: `Known ${i}`, website: host }
+          : i % 4 === 1
+          ? { company: `Blocked ${i}`, website: `blocked-${tag}.com.br` }
+          : i % 4 === 2
+          ? { company: '' }
+          : { company: `Fresh ${tag} ${i}`, phone: `(11) 9${i}00-0000` }
+      );
+    }
+
+    const preview = await service.previewImport(ctx.a.id, importOf(rows));
+    // the 50 "Known" rows hit the same company; only the first is not a repeat
+    expect(preview.counts).toEqual({
+      new: 50,
+      existing: 50,
+      suppressed: 50,
+      invalid: 50,
+    });
+    expect(preview.rows[1].status).toBe('suppressed');
+    expect(preview.rows[2].status).toBe('invalid');
+    expect(preview.rows[3].status).toBe('new');
+  });
+
   it('suppression list is 404-free but scoped: org B sees none of org A', async () => {
     expect(await service.suppression(ctx.b.id)).toEqual([]);
     expect((await service.suppression(ctx.a.id)).length).toBeGreaterThan(0);

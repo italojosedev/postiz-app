@@ -377,7 +377,10 @@ export class SalesService {
   // The LOST deal is only read: the win-back is a separate deal that points at it
   async sweepWinBack(now = new Date()): Promise<{ created: number }> {
     // The sweep crosses organizations, each one is read once per run
-    const settings = new Map<string, ReturnType<ProspectService['settings']>>();
+    const settings = new Map<
+      string,
+      ReturnType<ProspectService['settings']>
+    >();
     let created = 0;
     let after: { stageChangedAt: Date; id: string } | undefined;
 
@@ -1011,9 +1014,86 @@ export class SalesService {
 
   // ---- Private ----
 
+  // The keys of this kind that are on the opt-out list
+  private async _listed(
+    orgId: string,
+    kind: SalesSuppressionKind,
+    keys: (string | null)[]
+  ) {
+    const unique = [...new Set(keys.filter((key): key is string => !!key))];
+    const hashes = new Map(
+      unique.map((key) => [this._prospectService.hashKey(kind, key), key])
+    );
+    const found = unique.length
+      ? await this._salesRepository.suppressed(orgId, kind, [...hashes.keys()])
+      : [];
+
+    return new Set(found.map((hash) => hashes.get(hash)!));
+  }
+
   // What each CSV row is, with no writes and no network call. Invalid wins
   // over suppressed, which wins over a repeat or a match in Sales
   private async _classify(orgId: string, rows: SalesImportDto['rows']) {
+    const prospect = this._prospectService;
+    const keyed = rows.map((row, index) => {
+      const name = (row.company || '').trim();
+      const cnpj = row.cnpj ? CnpjLookupProvider.normalize(row.cnpj) : null;
+      const emailKey = prospect.normalizeKey('EMAIL', row.email);
+      const phoneKey = prospect.normalizeKey('PHONE', row.phone);
+      const domainKey = prospect.normalizeKey('DOMAIN', row.website);
+      const sourceRef = `csv:${createHash('sha256')
+        .update(`${name.toLowerCase()}${domainKey ?? ''}${phoneKey ?? ''}`)
+        .digest('hex')}`;
+      const invalid = !name
+        ? 'No company name'
+        : row.cnpj && !cnpj
+        ? 'This CNPJ is not valid'
+        : row.email && !emailKey
+        ? 'This e-mail is not valid'
+        : null;
+
+      return {
+        index,
+        name,
+        cnpj,
+        emailKey,
+        phoneKey,
+        domainKey,
+        sourceRef,
+        invalid,
+      };
+    });
+
+    // one lookup per kind for the whole file, then every row in memory
+    const valid = keyed.filter(({ invalid }) => !invalid);
+    const listed = {
+      EMAIL: await this._listed(
+        orgId,
+        'EMAIL',
+        valid.map((r) => r.emailKey)
+      ),
+      PHONE: await this._listed(
+        orgId,
+        'PHONE',
+        valid.map((r) => r.phoneKey)
+      ),
+      DOMAIN: await this._listed(
+        orgId,
+        'DOMAIN',
+        valid.map((r) => r.domainKey)
+      ),
+    };
+    const companies = await this._salesRepository.findCompanies(orgId, {
+      cnpjs: valid.map((r) => r.cnpj),
+      phoneKeys: valid.map((r) => r.phoneKey),
+      domainKeys: valid.map((r) => r.domainKey),
+    });
+    // the strongest key wins, as in findCompany
+    const matchOf = (row: (typeof keyed)[number]) =>
+      companies.find((c) => row.cnpj && c.cnpj === row.cnpj) ??
+      companies.find((c) => row.phoneKey && c.phoneKey === row.phoneKey) ??
+      companies.find((c) => row.domainKey && c.domainKey === row.domainKey);
+
     const seen = new Set<string>();
     const out: {
       index: number;
@@ -1027,63 +1107,31 @@ export class SalesService {
       company?: SalesCompany;
     }[] = [];
 
-    for (const [index, row] of rows.entries()) {
-      const name = (row.company || '').trim();
-      const cnpj = row.cnpj ? CnpjLookupProvider.normalize(row.cnpj) : null;
-      const emailKey = this._prospectService.normalizeKey('EMAIL', row.email);
-      const phoneKey = this._prospectService.normalizeKey('PHONE', row.phone);
-      const domainKey = this._prospectService.normalizeKey(
-        'DOMAIN',
-        row.website
-      );
-      const sourceRef = `csv:${createHash('sha256')
-        .update(`${name.toLowerCase()}${domainKey ?? ''}${phoneKey ?? ''}`)
-        .digest('hex')}`;
-      const base = { index, name, cnpj, emailKey, phoneKey, sourceRef };
-
-      const invalid = !name
-        ? 'No company name'
-        : row.cnpj && !cnpj
-        ? 'This CNPJ is not valid'
-        : row.email && !emailKey
-        ? 'This e-mail is not valid'
-        : null;
+    for (const row of keyed) {
+      const { invalid, domainKey, ...base } = row;
       if (invalid) {
         out.push({ ...base, status: 'invalid', reason: invalid });
-        continue;
-      }
-
-      if (
-        await this._prospectService.suppressed(orgId, {
-          EMAIL: emailKey,
-          PHONE: phoneKey,
-          DOMAIN: domainKey,
-        })
+      } else if (
+        (row.emailKey && listed.EMAIL.has(row.emailKey)) ||
+        (row.phoneKey && listed.PHONE.has(row.phoneKey)) ||
+        (domainKey && listed.DOMAIN.has(domainKey))
       ) {
         out.push({
           ...base,
           status: 'suppressed',
           reason: 'On the opt-out list',
         });
-        continue;
-      }
-
-      if (seen.has(sourceRef)) {
+      } else if (seen.has(row.sourceRef)) {
         out.push({ ...base, status: 'existing', reason: 'duplicate in file' });
-        continue;
+      } else {
+        seen.add(row.sourceRef);
+        const company = matchOf(row);
+        out.push(
+          company
+            ? { ...base, status: 'existing', company }
+            : { ...base, status: 'new' }
+        );
       }
-      seen.add(sourceRef);
-
-      const company = await this._salesRepository.findCompany(orgId, {
-        cnpj: cnpj || undefined,
-        phoneKey: phoneKey ?? undefined,
-        domainKey: domainKey ?? undefined,
-      });
-      out.push(
-        company
-          ? { ...base, status: 'existing', company }
-          : { ...base, status: 'new' }
-      );
     }
 
     return out;
