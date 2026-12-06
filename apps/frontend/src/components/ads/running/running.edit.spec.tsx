@@ -151,6 +151,26 @@ describe('RunningEdit', () => {
     expect(saveButton('Save and send for approval').disabled).toBe(false);
   });
 
+  it('an unchanged over-limit pending budget does not block switching a copy off', () => {
+    render(
+      <RunningEdit campaign={campaign({ pendingDailyBudgetCents: 15000 })} />
+    );
+    fireEvent.click(screen.getByRole('switch', { name: 'URGENT' }));
+    expect(screen.queryByText(/Over the spending limit/)).toBeNull();
+    expect(saveButton('Save').disabled).toBe(false);
+  });
+
+  it('a paused campaign banner does not promise that pausing happens on save', () => {
+    render(<RunningEdit campaign={campaign({ status: 'PAUSED' })} />);
+    expect(screen.getByText('This campaign is paused')).toBeTruthy();
+    expect(screen.queryByText(/Pausing takes effect/)).toBeNull();
+    expect(
+      screen.getByText(
+        'It stays paused while you edit. Anything that adds spend or new text waits for approval first.'
+      )
+    ).toBeTruthy();
+  });
+
   it('adding a copy lists it under After approval', () => {
     render(<RunningEdit campaign={campaign()} />);
     fireEvent.click(screen.getByText('Add a copy'));

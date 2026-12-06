@@ -20,6 +20,11 @@ export interface AdFormCopy {
   text: string;
   author: AdAuthor;
   authorName: string | null;
+  // Only the screen that edits a running campaign sets these
+  enabled?: boolean;
+  pending?: boolean;
+  locked?: boolean;
+  codes?: string;
 }
 
 export interface AdFormAsset {
@@ -29,7 +34,32 @@ export interface AdFormAsset {
   path: string;
   thumbnail: string | null;
   kind: AdAssetKind;
+  enabled?: boolean;
+  pending?: boolean;
 }
+
+export const Toggle: FC<{
+  checked: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+}> = ({ checked, label, onChange }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={() => onChange(!checked)}
+    className={`relative h-[20px] w-[36px] shrink-0 rounded-full transition-colors ${
+      checked ? 'bg-btnPrimary' : 'bg-btnSimple'
+    }`}
+  >
+    <span
+      className={`absolute top-1/2 h-[14px] w-[14px] -translate-y-1/2 rounded-full bg-white transition-all ${
+        checked ? 'start-[19px]' : 'start-[2px]'
+      }`}
+    />
+  </button>
+);
 
 const inputClass =
   'w-full rounded-[8px] border border-newTableBorder bg-newBgColor px-[12px] py-[8px] text-[14px] text-newTextColor outline-none';
@@ -43,6 +73,9 @@ export const VariantsCard: FC<{
   copyTextErrors?: number[];
   assetsError?: string;
   googleMax?: number;
+  // A running campaign: rows switch on and off, only waiting rows can be removed
+  running?: boolean;
+  note?: string;
   onCopies: (copies: AdFormCopy[]) => void;
   onAssets: (assets: AdFormAsset[]) => void;
   onPickAssets: () => void;
@@ -55,6 +88,8 @@ export const VariantsCard: FC<{
   copyTextErrors = [],
   assetsError,
   googleMax,
+  running,
+  note,
   onCopies,
   onAssets,
   onPickAssets,
@@ -62,6 +97,15 @@ export const VariantsCard: FC<{
   const t = useT();
   const change = (index: number, value: Partial<AdFormCopy>) =>
     onCopies(copies.map((c, i) => (i === index ? { ...c, ...value } : c)));
+  const changeAsset = (index: number, value: Partial<AdFormAsset>) =>
+    onAssets(assets.map((a, i) => (i === index ? { ...a, ...value } : a)));
+  const removable = (row: { id?: string; pending?: boolean }) =>
+    !running || row.pending || !row.id;
+  const pendingMarker = (
+    <span className="rounded-full bg-[#ffac30]/15 px-[8px] py-[2px] text-[11px] text-[#ffac30]">
+      {t('ads_pending_marker', 'Waiting for approval')}
+    </span>
+  );
 
   return (
     <section className="rounded-[12px] border border-newTableBorder bg-newBgColorInner">
@@ -71,10 +115,11 @@ export const VariantsCard: FC<{
             {t('ads_variants', 'Variants')}
           </b>
           <div className="text-[12px] text-textItemBlur">
-            {t(
-              'ads_variants_note',
-              'Every copy is paired with every asset. Each pair is tracked on its own.'
-            )}
+            {note ||
+              t(
+                'ads_variants_note',
+                'Every copy is paired with every asset. Each pair is tracked on its own.'
+              )}
           </div>
         </div>
         <span
@@ -91,7 +136,9 @@ export const VariantsCard: FC<{
           {copies.map((copy, index) => (
             <div
               key={copy.id || index}
-              className="flex flex-col gap-[8px] rounded-[10px] border border-newTableBorder p-[12px]"
+              className={`flex flex-col gap-[8px] rounded-[10px] border border-newTableBorder p-[12px] ${
+                copy.enabled === false ? 'opacity-60' : ''
+              }`}
             >
               <div className="flex items-center gap-[8px]">
                 <input
@@ -110,11 +157,24 @@ export const VariantsCard: FC<{
                       : copy.authorName || ''
                   }
                 />
+                {running && (
+                  <Toggle
+                    checked={copy.enabled !== false}
+                    label={
+                      copy.name ||
+                      t('ads_copy_default_name', 'Copy {{n}}', {
+                        n: index + 1,
+                      })
+                    }
+                    onChange={(enabled) => change(index, { enabled })}
+                  />
+                )}
               </div>
               <textarea
                 aria-label={t('ads_copy_text', 'Copy text')}
                 className={`${inputClass} min-h-[72px]`}
                 maxLength={COPY_TEXT_MAX}
+                readOnly={copy.locked}
                 value={copy.text}
                 onChange={(e) => change(index, { text: e.target.value })}
               />
@@ -138,12 +198,22 @@ export const VariantsCard: FC<{
                     n: copy.text.length,
                   })}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onCopies(copies.filter((_, i) => i !== index))}
-                >
-                  {t('ads_remove', 'Remove')}
-                </button>
+                {running && (
+                  <span className="flex items-center gap-[8px]">
+                    {copy.codes}
+                    {copy.pending && pendingMarker}
+                  </span>
+                )}
+                {removable(copy) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCopies(copies.filter((_, i) => i !== index))
+                    }
+                  >
+                    {t('ads_remove', 'Remove')}
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -156,7 +226,13 @@ export const VariantsCard: FC<{
               onClick={() =>
                 onCopies([
                   ...copies,
-                  { name: '', text: '', author: 'HUMAN', authorName: null },
+                  {
+                    name: '',
+                    text: '',
+                    author: 'HUMAN',
+                    authorName: null,
+                    ...(running ? { enabled: true, pending: true } : {}),
+                  },
                 ])
               }
               className="flex items-center justify-center gap-[6px] rounded-[10px] border border-dashed border-newTableBorder py-[10px] text-[13px] text-textItemBlur"
@@ -171,7 +247,9 @@ export const VariantsCard: FC<{
           {assets.map((asset, index) => (
             <div
               key={asset.mediaId}
-              className="flex items-center gap-[12px] rounded-[10px] border border-newTableBorder p-[8px]"
+              className={`flex items-center gap-[12px] rounded-[10px] border border-newTableBorder p-[8px] ${
+                asset.enabled === false ? 'opacity-60' : ''
+              }`}
             >
               <div className="h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[6px] bg-btnSimple">
                 {(asset.thumbnail || asset.kind === 'IMAGE') && (
@@ -184,17 +262,30 @@ export const VariantsCard: FC<{
               </div>
               <div className="min-w-0 flex-1 text-[13px]">
                 <b className="block truncate">{asset.name}</b>
-                <span className="text-[12px] text-textItemBlur">
-                  {t('ads_from_media', 'From Media')}
-                </span>
+                {running && asset.pending ? (
+                  pendingMarker
+                ) : (
+                  <span className="text-[12px] text-textItemBlur">
+                    {t('ads_from_media', 'From Media')}
+                  </span>
+                )}
               </div>
-              <button
-                type="button"
-                className="text-[12px] text-textItemBlur"
-                onClick={() => onAssets(assets.filter((_, i) => i !== index))}
-              >
-                {t('ads_remove', 'Remove')}
-              </button>
+              {removable(asset) && (
+                <button
+                  type="button"
+                  className="text-[12px] text-textItemBlur"
+                  onClick={() => onAssets(assets.filter((_, i) => i !== index))}
+                >
+                  {t('ads_remove', 'Remove')}
+                </button>
+              )}
+              {running && (
+                <Toggle
+                  checked={asset.enabled !== false}
+                  label={asset.name}
+                  onChange={(enabled) => changeAsset(index, { enabled })}
+                />
+              )}
             </div>
           ))}
           {assetsError && (

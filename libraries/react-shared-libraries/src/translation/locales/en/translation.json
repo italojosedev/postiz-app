@@ -1510,7 +1510,7 @@
   "ads_running_save": "Save",
   "ads_running_banner_paused": "This campaign is paused",
   "ads_running_banner_approved": "This campaign is approved",
-  "ads_running_banner_paused_note": "It stays paused while you edit. Pausing takes effect when you save; anything that adds spend or new text waits for approval first.",
+  "ads_running_banner_paused_note": "It stays paused while you edit. Anything that adds spend or new text waits for approval first.",
   "ads_running_banner_approved_note": "It stays approved while you edit. Pausing takes effect when you save; anything that adds spend or new text waits for approval first.",
   "ads_running_variants_note": "Switch a copy or asset off to pause its variants. Text that already ran cannot be rewritten; add a new copy instead.",
   "ads_running_strategy_note": "Budget and audience can change while it runs. Objective and landing page cannot.",
