@@ -121,6 +121,37 @@ export const sameLineValue = (
   JSON.stringify(comparable(key, one)) ===
   JSON.stringify(comparable(key, other));
 
+const copyRows = (copies: AdFormCopy[]) =>
+  JSON.stringify(copies.map(({ id, name, text }) => [id ?? null, name, text]));
+
+// Whether the form holds something the server does not have yet; Draft again
+// and Try again save it first so the agent keeps it
+export const formChanged = (
+  values: AdDraftFormValues,
+  campaign: AdCampaignView
+) => {
+  const server = draftFormValues(campaign);
+  const fields: AdDraftLineKey[] = [
+    'name',
+    'objective',
+    'dailyBudget',
+    'landingUrl',
+    'audience',
+    'platforms',
+    'assets',
+  ];
+  return (
+    fields.some(
+      (key) =>
+        !sameLineValue(
+          key,
+          formLineValue(key, undefined, values),
+          formLineValue(key, undefined, server)
+        )
+    ) || copyRows(values.copies) !== copyRows(server.copies)
+  );
+};
+
 export const useLineLabels = (): Record<AdDraftLineKey, string> => {
   const t = useT();
   return {

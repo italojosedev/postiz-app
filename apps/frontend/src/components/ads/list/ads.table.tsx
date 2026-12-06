@@ -57,6 +57,11 @@ export const VersionChip: FC<{ version: number }> = ({ version }) => (
   </span>
 );
 
+// Where a campaign opens: the form while the agent writes it, so the lines
+// can be followed and stopped; otherwise its page
+export const campaignHref = ({ id, status }: AdCampaignView) =>
+  status === 'DRAFTING' ? `/ads/${id}/edit` : `/ads/${id}`;
+
 // The authorship pill, with who edited an AI campaign; `pills` writes both as
 // pills in a row, as the header of the form does
 export const CampaignMadeBy: FC<{
@@ -108,7 +113,7 @@ export const CampaignMadeBy: FC<{
 
 export const AdsTable: FC<{
   rows: AdCampaignView[];
-  onSelect: (id: string) => void;
+  onSelect: (campaign: AdCampaignView) => void;
 }> = ({ rows, onSelect }) => {
   const t = useT();
   const objectives = useObjectiveLabels();
@@ -130,7 +135,7 @@ export const AdsTable: FC<{
         <button
           key={campaign.id}
           type="button"
-          onClick={() => onSelect(campaign.id)}
+          onClick={() => onSelect(campaign)}
           className={`${columns} p-[16px] rounded-[12px] border border-newTableBorder bg-newBgColorInner text-newTextColor text-start`}
         >
           <span className="min-w-0 flex flex-col">

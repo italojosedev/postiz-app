@@ -475,6 +475,118 @@ describe('AI mode', () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
+  it('Draft again saves unsaved edits first', async () => {
+    const order: string[] = [];
+    actions.update.mockImplementation(async () => {
+      order.push('update');
+      return { ok: true, data: campaign() };
+    });
+    actions.draftAgain.mockImplementation(async () => {
+      order.push('draftAgain');
+      return { ok: true, data: drafting() };
+    });
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Write it yourself' }));
+    fireEvent.change(screen.getByLabelText('Campaign name'), {
+      target: { value: 'My plan' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Draft with the AI agent' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Draft again' }));
+    await waitFor(() => expect(actions.draftAgain).toHaveBeenCalled());
+    expect(order).toEqual(['update', 'draftAgain']);
+    expect(actions.update.mock.calls[0][1].name).toBe('My plan');
+  });
+
+  it('Draft again does not save when nothing changed', async () => {
+    actions.draftAgain.mockResolvedValue({ ok: true, data: drafting() });
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft again' }));
+    await waitFor(() => expect(actions.draftAgain).toHaveBeenCalled());
+    expect(actions.update).not.toHaveBeenCalled();
+  });
+
+  it('Try again saves unsaved edits first', async () => {
+    const order: string[] = [];
+    actions.update.mockImplementation(async () => {
+      order.push('update');
+      return { ok: true, data: stopped('NO_AUDIENCE') };
+    });
+    actions.retryDraft.mockImplementation(async () => {
+      order.push('retryDraft');
+      return { ok: true, data: drafting() };
+    });
+    render(<AdsForm campaign={stopped('NO_AUDIENCE')} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue by hand' }));
+    fireEvent.change(screen.getByLabelText('Campaign name'), {
+      target: { value: 'My plan' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Draft with the AI agent' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(actions.retryDraft).toHaveBeenCalledWith('c1'));
+    expect(order).toEqual(['update', 'retryDraft']);
+    expect(actions.update.mock.calls[0][1].name).toBe('My plan');
+  });
+
+  it('Draft again does not run when the save fails', async () => {
+    actions.update.mockResolvedValue({ ok: false, status: 409 });
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Write it yourself' }));
+    fireEvent.change(screen.getByLabelText('Campaign name'), {
+      target: { value: 'My plan' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Draft with the AI agent' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Draft again' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'The campaign changed, open it again.',
+        'warning'
+      )
+    );
+    expect(actions.draftAgain).not.toHaveBeenCalled();
+  });
+
+  it('Send is disabled while the draft failure is shown', () => {
+    render(<AdsForm campaign={stopped('NO_AUDIENCE')} />);
+    const send = () =>
+      screen.getByRole('button', {
+        name: 'Send for approval',
+      }) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue by hand' }));
+    expect(send().disabled).toBe(false);
+  });
+
+  it('a send blocked by checks shows the banner in AI mode', async () => {
+    actions.update.mockResolvedValue({ ok: true, data: campaign() });
+    actions.send.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        checks: [{ key: 'name', ok: false, blocking: true }],
+        campaign: campaign(),
+      },
+    });
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        '1 thing to fix before this can be sent for approval'
+      )
+    );
+    // still the AI view
+    expect(row('name')).toBeTruthy();
+  });
+
   it('the edit route opens the form for a DRAFTING campaign', () => {
     state.campaign = { data: drafting(), error: undefined };
     render(<AdsEditRoute />);

@@ -61,6 +61,7 @@ import {
   AD_DRAFT_LINES,
   AdDraftFormValues,
   draftFormValues,
+  formChanged,
 } from '@gitroom/frontend/components/ads/form/ai/draft.line.value';
 
 const isHttps = (url: string) => /^https:\/\/\S+$/i.test(url.trim());
@@ -529,7 +530,9 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     </div>
   );
 
-  // Nothing to save while the agent writes, or before it has a campaign
+  // Nothing to save while the agent writes, or before it has a campaign; #25
+  // cannot be sent until the missing lines are written
+  const failure = !drafting ? draft?.failure : null;
   const locked = busy || drafting || (mode === 'ai' && !campaign);
   const actionButtons = (
     <>
@@ -543,7 +546,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       </button>
       <button
         type="button"
-        disabled={locked}
+        disabled={locked || (mode === 'ai' && !!failure)}
         onClick={sendForApproval}
         className="h-[44px] rounded-[8px] bg-btnPrimary px-[20px] text-[14px] font-medium text-white disabled:opacity-50"
       >
@@ -692,7 +695,6 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     );
   }
 
-  const failure = !drafting ? draft?.failure : null;
   const segment = aiAllowed && (
     <DraftModeSegment
       mode={mode}
@@ -724,6 +726,34 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     copies,
     assets,
   };
+  // Draft again and Try again rewrite only the lines still written by the
+  // agent, so what the person changed here is saved first
+  const saveThenDraft = async (
+    call: () => Promise<AdActionResult<AdCampaignView>>
+  ) => {
+    if (campaign && formChanged(formValues, campaign)) {
+      setBusy(true);
+      let saved: string | null = null;
+      try {
+        saved = await save();
+        if (!saved && cents === null) {
+          toaster.show(
+            t('ads_field_budget_format', 'Enter an amount, like 25.00.'),
+            'warning'
+          );
+        }
+      } catch {
+        failed();
+      } finally {
+        setBusy(false);
+      }
+      if (!saved) {
+        return;
+      }
+    }
+    await runDraft(call);
+  };
+
   const draftLines = campaign && draft && (
     <DraftLines
       campaign={campaign}
@@ -772,7 +802,9 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
               type="button"
               disabled={busy || !brief.trim()}
               onClick={() =>
-                runDraft(() => actions.draftAgain(campaign.id, brief.trim()))
+                saveThenDraft(() =>
+                  actions.draftAgain(campaign.id, brief.trim())
+                )
               }
               className={aiButtonClass}
             >
@@ -803,8 +835,9 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
           written={draft?.lines.length || 0}
           busy={busy}
           onContinue={() => setMode('manual')}
-          onRetry={() => runDraft(() => actions.retryDraft(campaign.id))}
+          onRetry={() => saveThenDraft(() => actions.retryDraft(campaign.id))}
         />
+        {banner}
         {draftLines}
         <p className="text-[12px] text-textItemBlur">
           {t('ads_draft_failed_footer', 'Nothing was sent or spent.')}
@@ -817,7 +850,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     <div className="flex flex-1 flex-col gap-[16px] p-[20px] text-newTextColor">
       {top}
       {segment}
-      {mode === 'manual' && banner}
+      {banner}
       <div className="grid items-start gap-[16px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex flex-col gap-[16px]">
           {mode === 'ai' ? (

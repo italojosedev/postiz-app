@@ -17,7 +17,10 @@ import {
   adTabCount,
   useAdTabLabels,
 } from '@gitroom/frontend/components/ads/list/ads.rail';
-import { AdsTable } from '@gitroom/frontend/components/ads/list/ads.table';
+import {
+  AdsTable,
+  campaignHref,
+} from '@gitroom/frontend/components/ads/list/ads.table';
 import { MobileAdsList } from '@gitroom/frontend/components/ads/list/mobile.ads.list';
 
 // Active variants are the variants of the APPROVED campaigns
@@ -151,7 +154,7 @@ const DesktopAdsList: FC = () => {
             {rows.length ? (
               <AdsTable
                 rows={rows}
-                onSelect={(id) => router.push(`/ads/${id}`)}
+                onSelect={(campaign) => router.push(campaignHref(campaign))}
               />
             ) : (
               <span className="text-[14px] text-textItemBlur">

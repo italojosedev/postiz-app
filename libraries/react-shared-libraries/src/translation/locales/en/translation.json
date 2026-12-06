@@ -1668,5 +1668,6 @@
   "ads_summary_edited_lines": "{{n}} of {{total}} lines",
   "ads_marked": "How it will be marked",
   "ads_made_by_ai_pill": "Made by AI agent",
-  "ads_marked_note": "The campaign keeps the AI mark because the agent created it. Your name is added from the first line you change, and each line shows who wrote it."
+  "ads_marked_note": "The campaign keeps the AI mark because the agent created it. Your name is added from the first line you change, and each line shows who wrote it.",
+  "ads_open_draft": "Open draft"
 }
