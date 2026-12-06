@@ -36,6 +36,7 @@ import { WebhookController } from '@gitroom/backend/api/routes/webhooks.controll
 import { SignatureController } from '@gitroom/backend/api/routes/signature.controller';
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import { CampaignsController } from '@gitroom/backend/api/routes/campaigns.controller';
+import { AdsAccountsController } from '@gitroom/backend/api/routes/ads.accounts.controller';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
@@ -76,6 +77,8 @@ const authenticatedController = [
   SignatureController,
   BrandHubController,
   CampaignsController,
+  // before AdsController: its /ads/:id would capture /ads/accounts
+  AdsAccountsController,
   AdsController,
   AutopostController,
   SetsController,
