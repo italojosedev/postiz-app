@@ -12,6 +12,7 @@ import { ApplicationFailure, TypedSearchAttributes } from '@temporalio/common';
 import { TemporalService } from 'nestjs-temporal-core';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import {
+  CandidateShow,
   ProspectRepository,
   ProspectSearchQuery,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
@@ -29,6 +30,10 @@ import {
   ProspectSearchDto,
   SEARCH_LIMIT_MAX,
 } from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
+import {
+  ProspectAcceptDto,
+  ProspectDiscardDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/prospect.review.dto';
 import type { SalesSettingsDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.settings.dto';
 import { getSsrfSafeFetch } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
@@ -191,6 +196,27 @@ export type StartSearchResult =
       reason: 'NO_KEY' | 'PASSES_FREE' | 'HARD_LIMIT';
       estimate: ProspectEstimate;
     };
+
+export type CandidateView = {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  categories: string[];
+  rating: number | null;
+  reviewsCount: number | null;
+  phone: string | null;
+  website: string | null;
+  email: string | null;
+  contactName: string | null;
+  signals: CompanySignals | null;
+  fitScore: number;
+  fitParts: FitResult['parts'];
+  disqualified: FitDisqualified | null;
+  review: 'PENDING' | 'ACCEPTED' | 'DISCARDED';
+  duplicateOfDealId: string | null;
+  source: 'google' | 'csv';
+};
 
 type PlanIcp = {
   categories?: string[];
@@ -749,6 +775,273 @@ export class ProspectService {
     } catch (err) {
       return failed;
     }
+  }
+
+  // ---- Review: accept and discard ----
+
+  async candidates(
+    orgId: string,
+    searchId: string,
+    show: CandidateShow
+  ): Promise<CandidateView[]> {
+    const search = await this._prospectRepository.getSearch(orgId, searchId);
+    if (!search) {
+      throw new HttpException('Search not found', 404);
+    }
+
+    const views = (
+      await this._prospectRepository.candidates(orgId, searchId, show)
+    ).map((candidate): CandidateView => {
+      const raw = candidate.raw as unknown as EnrichedCandidate & {
+        contactName?: string;
+        signals?: CompanySignals;
+      };
+      // a candidate whose enrichment failed has no Fit parts yet
+      const fit = (candidate.fitParts || {}) as Partial<
+        Pick<FitResult, 'parts' | 'disqualified'>
+      >;
+      return {
+        id: candidate.id,
+        name: raw.name,
+        address: raw.address,
+        city: raw.city,
+        categories: raw.categories || [],
+        rating: raw.rating ?? null,
+        reviewsCount: raw.reviewsCount ?? null,
+        phone: raw.phone ?? null,
+        website: raw.website ?? null,
+        email: raw.email ?? null,
+        contactName: raw.contactName ?? null,
+        signals: raw.signals ?? null,
+        fitScore: candidate.fitScore,
+        fitParts: fit.parts || [],
+        disqualified: fit.disqualified ?? null,
+        review: candidate.review,
+        duplicateOfDealId: candidate.duplicateOfDealId,
+        source: search.provider === 'csv' ? 'csv' : 'google',
+      };
+    });
+
+    // the disqualified go last; the order by Fit is kept inside each group
+    return [
+      ...views.filter((view) => !view.disqualified),
+      ...views.filter((view) => view.disqualified),
+    ];
+  }
+
+  async accept(
+    orgId: string,
+    userId: string,
+    body: ProspectAcceptDto
+  ): Promise<{ accepted: string[]; skipped: string[] }> {
+    if (
+      body.planId &&
+      !(await this._salesRepository.getPlan(orgId, body.planId))
+    ) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    // only the call that flips PENDING gets the id, so a candidate is never
+    // turned into two deals
+    const accepted = await this._prospectRepository.review(
+      orgId,
+      body.ids,
+      'ACCEPTED',
+      userId
+    );
+
+    for (const id of accepted) {
+      try {
+        await this._createFromCandidate(orgId, userId, id, body.planId);
+      } catch (err) {
+        // nothing was made for it: offer it again instead of losing it
+        await this._prospectRepository.updateCandidate(id, {
+          review: 'PENDING',
+          reviewedById: null,
+          reviewedAt: null,
+        });
+        throw err;
+      }
+    }
+
+    return {
+      accepted,
+      skipped: body.ids.filter((id) => !accepted.includes(id)),
+    };
+  }
+
+  async discard(
+    orgId: string,
+    userId: string,
+    body: ProspectDiscardDto
+  ): Promise<{ discarded: string[] }> {
+    const discarded = await this._prospectRepository.review(
+      orgId,
+      body.ids,
+      'DISCARDED',
+      userId
+    );
+
+    if (body.reason) {
+      for (const id of discarded) {
+        const candidate = await this._prospectRepository.getCandidate(id);
+        await this._prospectRepository.updateCandidate(id, {
+          raw: {
+            ...(candidate!.raw as object),
+            discardReason: body.reason,
+          },
+        });
+      }
+    }
+
+    return { discarded };
+  }
+
+  // The company (found or new), its contact and a NEW deal for one candidate
+  private async _createFromCandidate(
+    orgId: string,
+    userId: string,
+    candidateId: string,
+    planId?: string
+  ) {
+    const candidate = (await this._prospectRepository.getCandidate(
+      candidateId
+    ))!;
+    const search = (await this._prospectRepository.getSearchById(
+      candidate.searchId
+    ))!;
+    const query = search.query as ProspectSearchQuery;
+    const raw = candidate.raw as unknown as EnrichedCandidate & {
+      contactName?: string;
+      signals?: CompanySignals;
+    };
+    const isGoogle = search.provider !== 'csv';
+    const source = {
+      source: search.provider,
+      sourceRef: isGoogle ? candidate.sourceRef : query.origin,
+      sourceFetchedAt: new Date(),
+      legalBasis: query.legalBasis || 'LEGITIMATE_INTEREST',
+    };
+
+    const phoneKey = this.normalizeKey('PHONE', raw.phone);
+    const emailKey = this.normalizeKey('EMAIL', raw.email);
+    const domainKey = this.normalizeKey('DOMAIN', raw.website);
+    const cnpj = raw.cnpj ? CnpjLookupProvider.normalize(raw.cnpj) : null;
+    const keys = {
+      placeId: isGoogle ? candidate.sourceRef : undefined,
+      cnpj: cnpj || undefined,
+      phoneKey: phoneKey ?? undefined,
+      domainKey: domainKey ?? undefined,
+    };
+
+    let company = await this._salesRepository.findCompany(orgId, keys);
+    if (!company) {
+      try {
+        company = await this._salesRepository.createCompany(orgId, {
+          name: raw.name,
+          legalName: raw.legalName,
+          cnpj,
+          placeId: keys.placeId,
+          address: raw.address,
+          city: raw.city,
+          lat: raw.lat,
+          lng: raw.lng,
+          phone: raw.phone,
+          phoneKey,
+          website: raw.website,
+          domainKey,
+          rating: raw.rating,
+          reviewsCount: raw.reviewsCount,
+          categories: raw.categories || [],
+          cnae: raw.cnae,
+          openedAt: raw.openedAt ? new Date(raw.openedAt) : undefined,
+          signals: (raw.signals || {}) as unknown as Prisma.InputJsonValue,
+          ...source,
+        });
+      } catch (err) {
+        // another accept made the same company a moment ago
+        company = await this._salesRepository.findCompany(orgId, keys);
+        if (!company) {
+          throw err;
+        }
+      }
+    }
+
+    const known = (await this._salesRepository.getCompany(orgId, company.id))!;
+    const contactPhone = (await this._suppressed(orgId, {
+      PHONE: phoneKey,
+      EMAIL: null,
+      DOMAIN: null,
+    }))
+      ? null
+      : phoneKey;
+    const contactEmail = (await this._suppressed(orgId, {
+      PHONE: null,
+      EMAIL: emailKey,
+      DOMAIN: null,
+    }))
+      ? null
+      : emailKey;
+    let contactId =
+      known.contacts.find(
+        (contact) =>
+          (contactEmail && contact.emailKey === contactEmail) ||
+          (contactPhone && contact.phoneKey === contactPhone)
+      )?.id ?? null;
+    if (!contactId && (contactPhone || contactEmail)) {
+      contactId = (
+        await this._salesRepository.createContact(orgId, {
+          companyId: company.id,
+          name: raw.contactName,
+          email: contactEmail ? raw.email!.trim() : null,
+          emailKey: contactEmail,
+          phone: contactPhone ? raw.phone : null,
+          phoneKey: contactPhone,
+          source: source.source,
+          legalBasis: source.legalBasis,
+        })
+      ).id;
+    }
+
+    // the plan the reviewer chose may not be the one the search scored with
+    const dealPlanId = planId ?? search.planId ?? null;
+    let fit = {
+      score: candidate.fitScore,
+      parts: candidate.fitParts,
+    } as { score: number; parts: Prisma.InputJsonValue | null | undefined };
+    if (dealPlanId !== search.planId && raw.signals) {
+      const plan = dealPlanId
+        ? await this._salesRepository.getPlan(orgId, dealPlanId)
+        : null;
+      const scored = this.fitFor({ ...raw, signals: raw.signals }, plan, {
+        customer: known.deals.some((deal) => deal.stage === 'WON'),
+        suppressed: await this._suppressed(orgId, {
+          PHONE: phoneKey,
+          EMAIL: emailKey,
+          DOMAIN: domainKey,
+        }),
+      });
+      fit = {
+        score: scored.score,
+        parts: { parts: scored.parts, disqualified: scored.disqualified },
+      };
+    }
+
+    const deal = await this._salesRepository.createDeal(orgId, {
+      companyId: company.id,
+      contactId,
+      planId: dealPlanId,
+      pipeline: 'NEW_BUSINESS',
+      stage: 'NEW',
+      ownerId: userId,
+      fitScore: fit.score,
+      fitParts: fit.parts ?? Prisma.DbNull,
+    });
+    await this._salesRepository.addActivity(orgId, {
+      dealId: deal.id,
+      kind: 'CREATED',
+      byId: userId,
+    });
   }
 
   // Fit against the plan's ICP; without a plan the ICP rows score 0
