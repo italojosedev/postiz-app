@@ -390,6 +390,60 @@ describe('SalesService pipeline', () => {
     expect(JSON.stringify(rows)).not.toContain('Joana@Acme');
   });
 
+  it('deal().contact is null after deleteContact', async () => {
+    const companyId = await ctx.seedCompany(ctx.a.id);
+    const contact = await ctx.prisma.salesContact.create({
+      data: {
+        organizationId: ctx.a.id,
+        companyId,
+        name: 'Marta',
+        email: 'marta@gone.test',
+        emailKey: 'marta@gone.test',
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      },
+    });
+    const id = await ctx.seedDeal(ctx.a.id, { companyId });
+    await ctx.prisma.salesDeal.update({
+      where: { id },
+      data: { contactId: contact.id },
+    });
+    expect((await service.deal(ctx.a.id, id)).contact?.name).toBe('Marta');
+
+    await service.deleteContact(ctx.a.id, ctx.a.admin, contact.id);
+
+    expect((await service.deal(ctx.a.id, id)).contact).toBeNull();
+  });
+
+  it('deals() shows no contact after deleteCompany', async () => {
+    const companyId = await ctx.seedCompany(ctx.a.id);
+    const contact = await ctx.prisma.salesContact.create({
+      data: {
+        organizationId: ctx.a.id,
+        companyId,
+        name: 'Paulo',
+        email: 'paulo@gone.test',
+        emailKey: 'paulo@gone.test',
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      },
+    });
+    const id = await ctx.seedDeal(ctx.a.id, { companyId });
+    await ctx.prisma.salesDeal.update({
+      where: { id },
+      data: { contactId: contact.id },
+    });
+    // a deleted contact that still sits on the deal is hidden by the view
+    await ctx.prisma.salesContact.update({
+      where: { id: contact.id },
+      data: { deletedAt: new Date() },
+    });
+
+    const views = await service.deals(ctx.a.id, { pipeline: 'NEW_BUSINESS' });
+    expect(views.find((view) => view.id === id)?.contact).toBeNull();
+    expect((await service.deal(ctx.a.id, id)).contact).toBeNull();
+  });
+
   it('deleteCompany soft-deletes its contacts and deals and suppresses its domain', async () => {
     const companyId = await ctx.seedCompany(ctx.a.id, {
       domainKey: `gone-${unique()}.test`,

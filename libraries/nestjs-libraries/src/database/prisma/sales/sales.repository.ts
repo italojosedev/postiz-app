@@ -129,6 +129,14 @@ export class SalesRepository {
     });
   }
 
+  // A deleted contact no longer shows on the deals that pointed at it
+  async clearDealContact(orgId: string, contactId: string) {
+    await this._deal.model.salesDeal.updateMany({
+      where: { organizationId: orgId, contactId },
+      data: { contactId: null },
+    });
+  }
+
   async softDeleteContact(orgId: string, id: string) {
     const { count } = await this._contact.model.salesContact.updateMany({
       where: { id, organizationId: orgId, deletedAt: null },
@@ -174,7 +182,15 @@ export class SalesRepository {
         company: {
           select: { id: true, name: true, city: true, signals: true },
         },
-        contact: { select: { id: true, name: true, email: true, phone: true } },
+        contact: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            deletedAt: true,
+          },
+        },
         plan: { select: { id: true, name: true } },
       },
       orderBy: { stageChangedAt: 'desc' },

@@ -642,6 +642,7 @@ export class SalesService {
     }
 
     await this._salesRepository.softDeleteContact(orgId, id);
+    await this._salesRepository.clearDealContact(orgId, id);
     await this._optOut(orgId, userId, {
       EMAIL: contact.emailKey,
       PHONE: contact.phoneKey,
@@ -822,12 +823,15 @@ export class SalesService {
         city: row.company.city,
         signals: this._signals(row.company),
       },
-      contact: row.contact && {
-        id: row.contact.id,
-        name: row.contact.name,
-        email: row.contact.email,
-        phone: row.contact.phone,
-      },
+      contact:
+        row.contact && !row.contact.deletedAt
+          ? {
+              id: row.contact.id,
+              name: row.contact.name,
+              email: row.contact.email,
+              phone: row.contact.phone,
+            }
+          : null,
       plan: row.plan && { id: row.plan.id, name: row.plan.name },
       fitScore: row.fitScore,
       fitParts: {
