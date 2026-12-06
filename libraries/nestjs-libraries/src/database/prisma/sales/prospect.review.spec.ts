@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ModuleRef } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { TemporalService } from 'nestjs-temporal-core';
@@ -248,6 +248,36 @@ describe('ProspectService review', () => {
       },
     });
     expect(company).toMatchObject({ legalBasis: 'CONSENT', placeId: null });
+  });
+
+  it('a failing candidate is offered again and the rest of the batch is accepted', async () => {
+    const search = await newSearch(ctx.a.id);
+    const one = await newCandidate(ctx.a.id, search);
+    const two = await newCandidate(ctx.a.id, search);
+    const three = await newCandidate(ctx.a.id, search);
+    const create = ctx.sales.createCompany.bind(ctx.sales);
+    vi.spyOn(ctx.sales, 'createCompany').mockImplementation((org, data) => {
+      if (data.sourceRef === two.ref) {
+        throw new Error('boom');
+      }
+      return create(org, data);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await service.accept(ctx.a.id, ctx.a.user, {
+      ids: [one.id, two.id, three.id],
+    });
+    vi.restoreAllMocks();
+
+    expect(result).toEqual({ accepted: [one.id, three.id], skipped: [two.id] });
+    const rows = await ctx.prisma.prospectCandidate.findMany({
+      where: { id: { in: [one.id, two.id, three.id] } },
+    });
+    expect(rows.find((r) => r.id === two.id)!.review).toBe('PENDING');
+    for (const { ref } of [one, three]) {
+      const company = await ctx.sales.findCompany(ctx.a.id, { placeId: ref });
+      expect((await dealOf(company!.id)).full.deals).toHaveLength(1);
+    }
   });
 
   it('discard records who and the reason', async () => {

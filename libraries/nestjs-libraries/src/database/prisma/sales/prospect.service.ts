@@ -841,33 +841,39 @@ export class ProspectService {
       throw new HttpException('Plan not found', 404);
     }
 
-    // only the call that flips PENDING gets the id, so a candidate is never
-    // turned into two deals
-    const accepted = await this._prospectRepository.review(
-      orgId,
-      body.ids,
-      'ACCEPTED',
-      userId
-    );
+    // one id at a time: only the call that flips PENDING gets the id, so a
+    // candidate is never turned into two deals, and one failure does not
+    // strand the rest of the batch
+    const accepted: string[] = [];
+    const skipped: string[] = [];
+    for (const id of body.ids) {
+      const [claimed] = await this._prospectRepository.review(
+        orgId,
+        [id],
+        'ACCEPTED',
+        userId
+      );
+      if (!claimed) {
+        skipped.push(id);
+        continue;
+      }
 
-    for (const id of accepted) {
       try {
         await this._createFromCandidate(orgId, userId, id, body.planId);
+        accepted.push(id);
       } catch (err) {
+        console.error('Accepting a prospect candidate failed', id, err);
         // nothing was made for it: offer it again instead of losing it
         await this._prospectRepository.updateCandidate(id, {
           review: 'PENDING',
           reviewedById: null,
           reviewedAt: null,
         });
-        throw err;
+        skipped.push(id);
       }
     }
 
-    return {
-      accepted,
-      skipped: body.ids.filter((id) => !accepted.includes(id)),
-    };
+    return { accepted, skipped };
   }
 
   async discard(
