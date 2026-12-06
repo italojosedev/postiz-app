@@ -23,7 +23,9 @@ export const ScoreChip: FC<{
   noPlan?: boolean;
 }> = ({ kind, value, tone, parts, noPlan }) => {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  // a click or tap pins it open, as a phone has no hover
+  const [pinned, setPinned] = useState(false);
   const explains = !!parts && (parts.length > 0 || !!noPlan);
 
   const labels: Record<string, string> = {
@@ -42,8 +44,10 @@ export const ScoreChip: FC<{
       data-testid="score-chip"
       data-tone={tone}
       className="relative inline-flex"
-      onMouseEnter={() => explains && setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      role={explains ? 'button' : undefined}
+      onMouseEnter={() => explains && setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={() => explains && setPinned(!pinned)}
     >
       <span
         className={clsx(
@@ -59,7 +63,7 @@ export const ScoreChip: FC<{
         </b>
         <span>{value ?? '—'}</span>
       </span>
-      {open && (
+      {(hovered || pinned) && explains && (
         <div className="absolute z-[300] top-[26px] start-0 w-[240px] rounded-[8px] border border-newTableBorder bg-newBgColorInner p-[12px] flex flex-col gap-[6px] text-[12px] text-newTextColor">
           <b>{t('sales_why_score', 'Why this score')}</b>
           {parts!.map((part) => (

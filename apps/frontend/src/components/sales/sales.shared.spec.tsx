@@ -94,6 +94,21 @@ describe('ScoreChip', () => {
     expect(screen.getByText('Why this score')).toBeTruthy();
     expect(screen.getByText('+20')).toBeTruthy();
   });
+
+  it('opens on a tap, where there is no hover', () => {
+    render(
+      <ScoreChip
+        kind="fit"
+        value={30}
+        tone="low"
+        parts={[{ key: 'no_website', points: 20 }]}
+      />
+    );
+    fireEvent.click(screen.getByTestId('score-chip'));
+    expect(screen.getByText('Why this score')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('score-chip'));
+    expect(screen.queryByText('Why this score')).toBeNull();
+  });
 });
 
 describe('UsageMeter', () => {

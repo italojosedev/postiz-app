@@ -1,4 +1,4 @@
-import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
+import { PipelineBoard } from '@gitroom/frontend/components/sales/pipeline/pipeline.board';
 import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 
@@ -8,9 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  return (
-    <SalesLayout active="pipeline">
-      <h3 className="text-[18px]">Pipeline</h3>
-    </SalesLayout>
-  );
+  return <PipelineBoard pipeline="NEW_BUSINESS" />;
 }
