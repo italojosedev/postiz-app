@@ -208,7 +208,8 @@ export class GoogleAdsProvider implements AdsProvider {
       refreshToken: token.refresh_token,
       // the access token is short-lived and refreshed on every use
       expiresAt: null,
-      userName: me.name,
+      // a person the platform does not name is still shown as someone
+      userName: me.name || `${this.name} user`,
     };
   }
 

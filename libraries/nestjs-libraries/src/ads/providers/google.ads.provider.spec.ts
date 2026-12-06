@@ -104,6 +104,16 @@ describe('GoogleAdsProvider', () => {
     expect(url.searchParams.get('state')).toBe('state-1');
   });
 
+  it('authenticate names the person after the platform when Google gives no name', async () => {
+    fetchMock
+      .mockReturnValueOnce(json({ access_token: 'acc', refresh_token: 'ref' }))
+      .mockReturnValueOnce(json({ sub: '1' }));
+
+    const result = await provider.authenticate('the-code');
+
+    expect(result.userName).toBe('Google Ads user');
+  });
+
   it('authenticate keeps the refresh token and the name', async () => {
     fetchMock
       .mockReturnValueOnce(

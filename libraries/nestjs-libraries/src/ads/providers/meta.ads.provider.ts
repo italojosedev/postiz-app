@@ -119,7 +119,8 @@ export class MetaAdsProvider implements AdsProvider {
       expiresAt: long.expires_in
         ? new Date(Date.now() + long.expires_in * 1000)
         : null,
-      userName: me.name,
+      // a person the platform does not name is still shown as someone
+      userName: me.name || `${this.name} user`,
     };
   }
 

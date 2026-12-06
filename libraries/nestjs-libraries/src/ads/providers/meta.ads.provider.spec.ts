@@ -100,6 +100,17 @@ describe('MetaAdsProvider', () => {
     expect(Math.abs(delta - 5184000 * 1000)).toBeLessThan(5000);
   });
 
+  it('authenticate names the person after the platform when Meta gives no name', async () => {
+    fetchMock
+      .mockImplementationOnce(() => json({ access_token: 'short-token' }))
+      .mockImplementationOnce(() => json({ access_token: 'long-token' }))
+      .mockImplementationOnce(() => json({ id: '1' }));
+
+    const result = await provider.authenticate('the-code');
+
+    expect(result.userName).toBe('Meta user');
+  });
+
   it('accounts keeps active accounts with currency, country and funding', async () => {
     fetchMock
       .mockImplementationOnce(() =>
