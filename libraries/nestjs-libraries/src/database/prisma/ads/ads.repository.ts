@@ -39,6 +39,8 @@ export type AdDraftInput = {
     text: string;
     author: AdAuthor;
     originalAiText?: string | null;
+    // an existing copy keeps its author unless the save decided it again
+    setAuthor?: boolean;
   }[];
   assets: { id?: string; mediaId: string }[];
 };
@@ -110,6 +112,13 @@ export interface AdDraftFailure {
   line: number;
   key: AdDraftLineKey;
   reason: AdDraftFailureReason;
+}
+
+// What a save decided about who wrote the lines of an agent draft (Ruling
+// B-8), written with the campaign
+export interface AdDraftProvenance {
+  draftLines: AdDraftState;
+  editedByIds: string[];
 }
 
 // The campaign columns a line of the agent writes
@@ -226,6 +235,13 @@ const assetLabel = (kind: AdAssetKind, position: number) =>
     65 + (position % 26)
   )}`;
 
+// Who wrote a copy: a person is its author, a copy of the agent has none
+const copyAuthor = (copy: AdDraftInput['copies'][number], userId: string) => ({
+  author: copy.author,
+  authorId: copy.author === AdAuthor.HUMAN ? userId : null,
+  originalAiText: copy.originalAiText,
+});
+
 const campaignData = (data: AdDraftInput) => ({
   name: data.name,
   objective: data.objective,
@@ -289,9 +305,7 @@ export class AdsRepository {
                 position,
                 name: copy.name,
                 text: copy.text,
-                author: copy.author,
-                authorId: copy.author === AdAuthor.HUMAN ? userId : null,
-                originalAiText: copy.originalAiText,
+                ...copyAuthor(copy, userId),
               })),
             },
             assets: {
@@ -331,8 +345,10 @@ export class AdsRepository {
   // Rows that are not in the input are soft-deleted, the others are updated by
   // id (an id of another campaign is created new), and positions are renumbered
   // With a guard, the status and organization change in the same transaction,
-  // only while the status is one of guard.from: false means somebody changed it
-  // first and nothing was written
+  // only while the status is one of guard.from (and the campaign is as it was
+  // read, when expectedUpdatedAt is given): false means somebody changed it
+  // first and nothing was written. The lines of an agent draft and who edited
+  // them are written with it
   replaceDraft(
     id: string,
     userId: string,
@@ -341,15 +357,32 @@ export class AdsRepository {
       from: AdCampaignStatus[];
       status: AdCampaignStatus;
       organizationId: string;
-    }
+      expectedUpdatedAt?: Date;
+    },
+    provenance?: AdDraftProvenance
   ) {
     return this._transaction.model.$transaction(async (tx) => {
+      const lines = provenance
+        ? {
+            draftLines:
+              provenance.draftLines as unknown as Prisma.InputJsonValue,
+            editedByIds: provenance.editedByIds,
+          }
+        : {};
       let organizationId: string;
       if (guard) {
         const { count } = await tx.adCampaign.updateMany({
-          where: { id, status: { in: guard.from }, deletedAt: null },
+          where: {
+            id,
+            status: { in: guard.from },
+            deletedAt: null,
+            ...(guard.expectedUpdatedAt
+              ? { updatedAt: guard.expectedUpdatedAt }
+              : {}),
+          },
           data: {
             ...campaignData(data),
+            ...lines,
             status: guard.status,
             organizationId: guard.organizationId,
           },
@@ -361,7 +394,7 @@ export class AdsRepository {
       } else {
         ({ organizationId } = await tx.adCampaign.update({
           where: { id },
-          data: campaignData(data),
+          data: { ...campaignData(data), ...lines },
           select: { organizationId: true },
         }));
       }
@@ -383,21 +416,18 @@ export class AdsRepository {
       for (const [position, copy] of data.copies.entries()) {
         const fields = { position, name: copy.name, text: copy.text };
         if (copy.id && copyIds.has(copy.id)) {
-          // an existing copy keeps its author, authorId and originalAiText
+          // an existing copy keeps its author, authorId and originalAiText,
+          // unless the save decided them again
           await tx.adCopy.update({
             where: { id: copy.id },
-            data: fields,
+            data: copy.setAuthor
+              ? { ...fields, ...copyAuthor(copy, userId) }
+              : fields,
             select: { id: true },
           });
         } else {
           await tx.adCopy.create({
-            data: {
-              adCampaignId: id,
-              ...fields,
-              author: copy.author,
-              authorId: copy.author === AdAuthor.HUMAN ? userId : null,
-              originalAiText: copy.originalAiText,
-            },
+            data: { adCampaignId: id, ...fields, ...copyAuthor(copy, userId) },
             select: { id: true },
           });
         }

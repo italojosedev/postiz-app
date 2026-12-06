@@ -19,6 +19,8 @@ import {
   AdDraftFailure,
   AdDraftInput,
   AdDraftLine,
+  AdDraftLineKey,
+  AdDraftProvenance,
   AdDraftSources,
   AdDraftState,
   AdsRepository,
@@ -166,6 +168,38 @@ const STATUS_RANK: AdCampaignStatus[] = [
   AdCampaignStatus.ENDED,
 ];
 
+// The value a save gives to a line of the agent, from the form. A copy line
+// takes the text of its copy row
+const LINE_VALUES: Partial<
+  Record<AdDraftLineKey, (input: AdDraftInput) => unknown>
+> = {
+  name: (input) => input.name,
+  objective: (input) => input.objective,
+  dailyBudget: (input) => input.dailyBudgetCents,
+  landingUrl: (input) => input.landingUrl,
+  audience: (input) => input.audience,
+  platforms: (input) => input.platforms,
+  assets: (input) => input.assets.map(({ mediaId }) => mediaId),
+};
+
+// A line value as it is compared: jsonb does not keep the order of the keys,
+// and the platforms are a set
+const comparable = (key: AdDraftLineKey, value: unknown) => {
+  if (key === 'audience' && value) {
+    const { ageMin, ageMax, interests } = value as AdAudience;
+    return JSON.stringify([
+      ageMin ?? null,
+      ageMax ?? null,
+      interests.map(({ label }) => label),
+    ]);
+  }
+  if (key === 'platforms' && Array.isArray(value)) {
+    return JSON.stringify([...value].sort());
+  }
+
+  return JSON.stringify(value ?? null);
+};
+
 const rankOf = (status: AdCampaignStatus) => {
   const rank = STATUS_RANK.indexOf(
     status === AdCampaignStatus.DRAFTING ? AdCampaignStatus.DRAFT : status
@@ -281,16 +315,24 @@ export class AdsService {
 
     // Editing a campaign that waits for approval returns it to a draft. The
     // status guard and the rewrite are one transaction, so a campaign that was
-    // approved meanwhile is left alone
+    // approved meanwhile is left alone. Who wrote each line is decided against
+    // the campaign as it was read, so the write is guarded on it too
+    const { input, provenance } = this._provenance(
+      campaign,
+      this._input(body),
+      userId
+    );
     const done = await this._adsRepository.replaceDraft(
       id,
       userId,
-      this._input(body),
+      input,
       {
         from: EDITABLE,
         status: AdCampaignStatus.DRAFT,
         organizationId: body.organizationId,
-      }
+        expectedUpdatedAt: campaign.updatedAt,
+      },
+      provenance
     );
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
@@ -931,14 +973,123 @@ export class AdsService {
         interests: body.audience.interests.map(({ label }) => ({ label })),
       },
       dailyBudgetCents: body.dailyBudgetCents,
-      // the API has no author: what a person writes is human
+      // what a person writes is human; a copy written with AI stays AI only
+      // while its text is the one the AI wrote (Ruling B-7)
       copies: body.copies.map((copy) => ({
         id: copy.id,
         name: copy.name,
         text: copy.text,
-        author: AdAuthor.HUMAN,
+        author:
+          copy.author === AdAuthor.AI && copy.text === copy.originalAiText
+            ? AdAuthor.AI
+            : AdAuthor.HUMAN,
+        originalAiText: copy.originalAiText ?? null,
       })),
       assets: body.assets.map(({ id, mediaId }) => ({ id, mediaId })),
+    };
+  }
+
+  // Ruling B-8, against what is stored. A copy that has text written with AI
+  // becomes HUMAN (its author the editor) when its text changes, and AI again
+  // when it is set back to that text; a copy a person wrote keeps its author.
+  // A line of the agent draft whose value changes becomes HUMAN with
+  // editedById, AI again when it is set back to originalAi, and the editor is
+  // added to editedByIds once
+  private _provenance(
+    campaign: AdCampaignRow,
+    input: AdDraftInput,
+    userId: string
+  ): { input: AdDraftInput; provenance?: AdDraftProvenance } {
+    const stored = new Map(campaign.copies.map((copy) => [copy.id, copy]));
+    const copies = input.copies.map((copy) => {
+      const current = copy.id ? stored.get(copy.id) : undefined;
+      if (!current) {
+        return copy;
+      }
+      if (copy.author === AdAuthor.AI) {
+        return { ...copy, setAuthor: true };
+      }
+      const original = copy.originalAiText ?? current.originalAiText;
+      if (
+        original === null ||
+        (copy.text === current.text && original === current.originalAiText)
+      ) {
+        return copy;
+      }
+
+      return {
+        ...copy,
+        author: copy.text === original ? AdAuthor.AI : AdAuthor.HUMAN,
+        originalAiText: original,
+        setAuthor: true,
+      };
+    });
+
+    const state = campaign.draftLines as unknown as AdDraftState | null;
+    if (!state) {
+      return { input: { ...input, copies } };
+    }
+
+    let edited = false;
+    const lines = state.lines.map((line): AdDraftLine => {
+      if (line.copyId) {
+        // the line follows its copy row; a copy that was removed is an edit
+        const current = stored.get(line.copyId);
+        const copy = current && copies.find(({ id }) => id === current.id);
+        if (!current || !copy) {
+          if (line.value === null && line.author === 'HUMAN') {
+            return line;
+          }
+          edited = true;
+
+          return { ...line, value: null, author: 'HUMAN', editedById: userId };
+        }
+        if (copy.text === line.value && !copy.setAuthor) {
+          return line;
+        }
+        edited ||= copy.text !== line.value;
+        const author = copy.setAuthor ? copy.author : current.author;
+
+        return {
+          ...line,
+          value: copy.text,
+          author,
+          originalAi:
+            (copy.setAuthor ? copy.originalAiText : current.originalAiText) ??
+            line.originalAi,
+          editedById:
+            author === AdAuthor.AI
+              ? null
+              : copy.setAuthor
+              ? userId
+              : current.authorId,
+        };
+      }
+
+      const value = LINE_VALUES[line.key]?.(input);
+      if (
+        value === undefined ||
+        comparable(line.key, value) === comparable(line.key, line.value)
+      ) {
+        return line;
+      }
+      edited = true;
+
+      return comparable(line.key, value) ===
+        comparable(line.key, line.originalAi)
+        ? { ...line, value, author: 'AI', editedById: null }
+        : { ...line, value, author: 'HUMAN', editedById: userId };
+    });
+
+    return {
+      input: { ...input, copies },
+      provenance: {
+        draftLines: { ...state, lines },
+        editedByIds:
+          edited && !campaign.editedByIds.includes(userId)
+            ? [...campaign.editedByIds, userId]
+            : campaign.editedByIds,
+      },
     };
   }
 
@@ -1069,8 +1220,8 @@ export class AdsService {
     });
   }
 
-  // A copy line takes its author from the copy row: that is where a person
-  // edits it
+  // A copy line takes its text and author from the copy row: that is where a
+  // person edits it
   private _draftView(
     row: AdCampaignRow,
     names: Map<string, string>
@@ -1089,6 +1240,7 @@ export class AdsService {
         const copy = row.copies.find(({ id }) => id === line.copyId);
         const edited = copy
           ? {
+              value: copy.text,
               author: copy.author,
               originalAi: copy.originalAiText,
               editedById: copy.authorId,

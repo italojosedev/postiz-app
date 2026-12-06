@@ -23,6 +23,7 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import {
+  AdAuthor,
   AdCampaignStatus,
   AdCurrency,
   AdObjective,
@@ -44,6 +45,8 @@ export const AD_AGE_MAX = 65;
 export const MAX_DAILY_BUDGET_CENTS = 10_000_000;
 export const MAX_MONTHLY_LIMIT_CENTS = 2_000_000_000;
 export const MAX_AD_LIMIT_ROWS = 100;
+export const MAX_AD_COPY_NAME = 40;
+export const MAX_AD_COPY_REWRITE = 600;
 
 // The maximum age may not be below the minimum age
 @ValidatorConstraint({ name: 'ageMaxFromMin', async: false })
@@ -96,7 +99,7 @@ export class AdCopyDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
-  @MaxLength(40)
+  @MaxLength(MAX_AD_COPY_NAME)
   name: string;
 
   @Transform(trim)
@@ -104,6 +107,18 @@ export class AdCopyDto {
   @IsNotEmpty()
   @MaxLength(2000)
   text: string;
+
+  // A copy written with AI (POST /ads/copies/write) is saved as AI only while
+  // its text is still originalAiText; anything else is HUMAN
+  @IsOptional()
+  @IsEnum(AdAuthor)
+  author?: AdAuthor;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2000)
+  originalAiText?: string;
 }
 
 export class AdAssetDto {
@@ -282,4 +297,59 @@ export class AdDraftStartDto extends AdRedraftDto {
   @IsString()
   @IsNotEmpty()
   organizationId: string;
+}
+
+// What the form already says, so the copy fits the campaign
+export class AdCopyContextDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsEnum(AdObjective)
+  objective?: AdObjective;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  landingUrl?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_INTERESTS)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  interests?: string[];
+
+  @IsArray()
+  @ArrayMaxSize(MAX_AD_COPIES)
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  otherCopies: string[];
+}
+
+// One copy written with AI for the form, saved only when the form is
+export class AdCopyWriteDto {
+  @IsString()
+  @IsNotEmpty()
+  organizationId: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(MAX_AD_COPY_NAME)
+  name: string;
+
+  // The text to rewrite; without it a new copy is written
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(MAX_AD_COPY_REWRITE)
+  rewrite?: string;
+
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => AdCopyContextDto)
+  context: AdCopyContextDto;
 }

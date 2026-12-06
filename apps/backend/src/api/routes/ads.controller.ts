@@ -5,6 +5,7 @@ import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.req
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import {
+  AdCopyWriteDto,
   AdDraftDto,
   AdDraftStartDto,
   AdLandingDto,
@@ -73,6 +74,15 @@ export class AdsController {
   @Post('/draft')
   async draft(@GetUserFromRequest() user: User, @Body() body: AdDraftStartDto) {
     return this._adsDraftService.draft(user.id, body);
+  }
+
+  // One copy written with AI for the form: nothing is saved
+  @Post('/copies/write')
+  async writeCopy(
+    @GetUserFromRequest() user: User,
+    @Body() body: AdCopyWriteDto
+  ) {
+    return this._adsDraftService.writeCopy(user.id, body);
   }
 
   @Get('/')
