@@ -39,6 +39,8 @@ const commaList = (values: string[]) =>
 export const MAX_AD_COPIES = 10;
 export const MAX_AD_ASSETS = 10;
 export const MAX_AD_INTERESTS = 20;
+export const AD_AGE_MIN = 13;
+export const AD_AGE_MAX = 65;
 export const MAX_DAILY_BUDGET_CENTS = 10_000_000;
 export const MAX_MONTHLY_LIMIT_CENTS = 2_000_000_000;
 export const MAX_AD_LIMIT_ROWS = 100;
@@ -68,14 +70,14 @@ export class AdInterestDto {
 export class AdAudienceDto {
   @IsOptional()
   @IsInt()
-  @Min(13)
-  @Max(65)
+  @Min(AD_AGE_MIN)
+  @Max(AD_AGE_MAX)
   ageMin?: number | null;
 
   @IsOptional()
   @IsInt()
-  @Min(13)
-  @Max(65)
+  @Min(AD_AGE_MIN)
+  @Max(AD_AGE_MAX)
   @Validate(AgeMaxFromMin)
   ageMax?: number | null;
 

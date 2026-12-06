@@ -45,6 +45,7 @@ import {
   MAX_PRODUCTS,
   ProductDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
+import { BrandAudienceDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.audience.dto';
 import { EditorGrantDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/editor.grant.dto';
 import { acceptSvg } from '@gitroom/helpers/utils/accept.svg';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
@@ -172,6 +173,7 @@ type ProductRow = {
   name: string;
   description: string;
   valuePropositionMd: string;
+  landingUrl: string | null;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -405,6 +407,11 @@ export class BrandHubService {
         updatedAt: brandDna?.positioningUpdatedAt ?? null,
         updatedBy: this.displayName(brandDna?.positioningUpdatedBy ?? null),
       },
+      audience: {
+        ageMin: brandDna?.audienceAgeMin ?? null,
+        ageMax: brandDna?.audienceAgeMax ?? null,
+        interests: brandDna?.audienceInterests ?? [],
+      },
       visualIdentity: {
         colors: kit.colors,
         fonts: kit.fonts,
@@ -443,6 +450,38 @@ export class BrandHubService {
           tx
         );
       }
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  async saveAudience(
+    organizationId: string,
+    userId: string,
+    body: BrandAudienceDto
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    const seen = new Set<string>();
+    const interests = body.interests.filter((interest) => {
+      const key = interest.toLowerCase();
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) =>
+        this._brandHubRepository.saveAudience(
+          organizationId,
+          {
+            ageMin: body.ageMin ?? null,
+            ageMax: body.ageMax ?? null,
+            interests,
+          },
+          tx
+        )
     );
 
     return this.getBrandDna(organizationId);
@@ -860,6 +899,7 @@ export class BrandHubService {
       name: row.name,
       description: row.description,
       valueProposition: row.valuePropositionMd,
+      landingUrl: row.landingUrl,
       active: row.active,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -887,6 +927,7 @@ export class BrandHubService {
       name: body.name,
       description: body.description ?? '',
       valuePropositionMd: body.valueProposition,
+      landingUrl: body.landingUrl,
     };
   }
 

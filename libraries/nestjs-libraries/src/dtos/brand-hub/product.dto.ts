@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   Matches,
   MaxLength,
   Validate,
@@ -92,6 +93,20 @@ export class ProductDto {
   @MaxLength(4000, { message: 'Use at most 4,000 characters.' })
   @Validate(HasPain)
   valueProposition: string;
+
+  // omitted keeps the stored page, '' or null clears it
+  @Transform(({ value }) => {
+    const text = trim({ value });
+    return text === '' ? null : text;
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048, { message: 'Use at most 2,048 characters.' })
+  @IsUrl(
+    { protocols: ['https'], require_protocol: true },
+    { message: 'Use a full https:// address.' }
+  )
+  landingUrl?: string | null;
 }
 
 export class CreateProductDto extends ProductDto {

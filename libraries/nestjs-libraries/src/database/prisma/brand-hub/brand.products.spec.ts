@@ -410,6 +410,7 @@ describe('Products API', () => {
       name: 'Postiz Cloud',
       description: 'Hosted.',
       valueProposition: VP,
+      landingUrl: null,
       active: true,
       createdAt: expect.any(Date),
       updatedAt: expect.any(Date),

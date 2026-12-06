@@ -300,6 +300,7 @@ describe('BrandHubService', () => {
       expect(await ctx.service.getBrandDna(ctx.a.id)).toEqual({
         brandVoice: { markdown: null, updatedAt: null, updatedBy: null },
         positioning: { markdown: null, updatedAt: null, updatedBy: null },
+        audience: { ageMin: null, ageMax: null, interests: [] },
         visualIdentity: EMPTY_VISUAL_IDENTITY,
       });
     });
@@ -320,6 +321,7 @@ describe('BrandHubService', () => {
       expect(Object.keys(brandDna)).toEqual([
         'brandVoice',
         'positioning',
+        'audience',
         'visualIdentity',
       ]);
     });
@@ -377,6 +379,7 @@ describe('BrandHubService', () => {
       expect(await ctx.service.getBrandDna(ctx.b.id)).toEqual({
         brandVoice: { markdown: null, updatedAt: null, updatedBy: null },
         positioning: { markdown: null, updatedAt: null, updatedBy: null },
+        audience: { ageMin: null, ageMax: null, interests: [] },
         visualIdentity: EMPTY_VISUAL_IDENTITY,
       });
 
