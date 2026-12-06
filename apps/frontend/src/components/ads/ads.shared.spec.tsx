@@ -16,6 +16,7 @@ import {
   parseAdMoney,
   variantCount,
 } from '@gitroom/frontend/components/ads/ads.format';
+import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
 import { MadeBy } from '@gitroom/frontend/components/ads/made.by';
 import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
@@ -133,5 +134,28 @@ describe('MadeBy and AdStatus', () => {
     render(<AdStatus status="PAUSED" hasPendingChanges />);
     expect(screen.getByText('Paused')).toBeTruthy();
     expect(screen.getByText('Changes waiting for approval')).toBeTruthy();
+  });
+});
+
+describe('AdAssetThumb', () => {
+  it('a video without a thumbnail is a video element, not an image', () => {
+    const { container } = render(
+      <AdAssetThumb
+        asset={{ path: '/a.mp4', thumbnail: null, kind: 'VIDEO' }}
+      />
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('video')?.getAttribute('preload')).toBe(
+      'metadata'
+    );
+  });
+
+  it('a video with a thumbnail shows the thumbnail', () => {
+    const { container } = render(
+      <AdAssetThumb
+        asset={{ path: '/a.mp4', thumbnail: '/t.png', kind: 'VIDEO' }}
+      />
+    );
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/t.png');
   });
 });

@@ -14,6 +14,7 @@ import {
   Role,
 } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { extname } from 'path';
 
 export type AdAudience = {
   ageMin: number | null;
@@ -45,9 +46,14 @@ const mediaSelect = {
   id: true,
   name: true,
   path: true,
-  type: true,
   thumbnail: true,
 } satisfies Prisma.MediaSelect;
+
+// Media.type is not reliable (uploads keep the default), the extension is
+export const assetKindOf = (path: string) =>
+  ['.mp4', '.mov'].includes(extname(path.split('?')[0]).toLowerCase())
+    ? AdAssetKind.VIDEO
+    : AdAssetKind.IMAGE;
 
 // A campaign with its organization, people, live copies and assets, and variants
 const rowInclude = {
@@ -415,12 +421,6 @@ export class AdsRepository {
 
   // One variant per enabled, non-pending copy x asset that has none yet. Codes
   // continue the sequence of the version: v-07 after v-06, v2-01 for version 2
-  createVariants(id: string, version: number) {
-    return this._transaction.model.$transaction((tx) =>
-      this._variants(tx, id, version)
-    );
-  }
-
   private async _variants(
     tx: Prisma.TransactionClient,
     id: string,
@@ -484,27 +484,6 @@ export class AdsRepository {
     await tx.adVariant.createMany({ data });
   }
 
-  // The running edit was approved: what waited becomes part of the campaign
-  applyPending(id: string) {
-    return this._transaction.model.$transaction(async (tx) => {
-      const campaign = await tx.adCampaign.findUnique({
-        where: { id },
-        select: { pendingDailyBudgetCents: true },
-      });
-      await this._promote(tx, id);
-      await tx.adCampaign.update({
-        where: { id },
-        data: {
-          ...(campaign?.pendingDailyBudgetCents != null
-            ? { dailyBudgetCents: campaign.pendingDailyBudgetCents }
-            : {}),
-          pendingDailyBudgetCents: null,
-        },
-        select: { id: true },
-      });
-    });
-  }
-
   // The claim (on the snapshot whose limit was checked), what waited, and the
   // variants of the new copies and assets in one transaction. false means
   // somebody changed the campaign first
@@ -548,7 +527,8 @@ export class AdsRepository {
   }
 
   // The edit of a running campaign: toggles, texts, budget, audience, removed
-  // pending items and new pending items, all or nothing. Guarded on the status
+  // pending items and new pending items, and the variants of what was switched
+  // on, all or nothing. Guarded on the status
   // and on the snapshot that was validated: false means somebody changed it
   // first and nothing was written, otherwise the ids of the new rows
   saveRunning(
@@ -556,7 +536,8 @@ export class AdsRepository {
     userId: string,
     from: AdCampaignStatus[],
     expectedUpdatedAt: Date,
-    data: AdRunningInput
+    data: AdRunningInput,
+    version: number
   ) {
     return this._transaction.model.$transaction(async (tx) => {
       const { count } = await tx.adCampaign.updateMany({
@@ -657,28 +638,27 @@ export class AdsRepository {
         assetIds.push(assetId);
       }
 
+      // a copy or asset switched on that never had variants gets them now
+      await this._variants(tx, id, version);
+
       return { copyIds, assetIds };
     });
   }
 
-  // The running edit was discarded: what waited is dropped. With a guard, only
-  // while the status is one of guard.from and the campaign is as it was read:
-  // false means somebody changed it first and nothing was written
+  // The running edit was discarded: what waited is dropped, only while the
+  // status is one of guard.from and the campaign is as it was read: false
+  // means somebody changed it first and nothing was written
   discardPending(
     id: string,
-    guard?: { from: AdCampaignStatus[]; expectedUpdatedAt: Date }
+    guard: { from: AdCampaignStatus[]; expectedUpdatedAt: Date }
   ) {
     return this._transaction.model.$transaction(async (tx) => {
       const { count } = await tx.adCampaign.updateMany({
         where: {
           id,
           deletedAt: null,
-          ...(guard
-            ? {
-                status: { in: guard.from },
-                updatedAt: guard.expectedUpdatedAt,
-              }
-            : {}),
+          status: { in: guard.from },
+          updatedAt: guard.expectedUpdatedAt,
         },
         data: { pendingDailyBudgetCents: null },
       });
@@ -696,28 +676,6 @@ export class AdsRepository {
       });
 
       return true;
-    });
-  }
-
-  // Only rows of this campaign are touched
-  setToggles(
-    id: string,
-    copies: { id: string; enabled: boolean }[],
-    assets: { id: string; enabled: boolean }[]
-  ) {
-    return this._transaction.model.$transaction(async (tx) => {
-      for (const copy of copies) {
-        await tx.adCopy.updateMany({
-          where: { id: copy.id, adCampaignId: id },
-          data: { enabled: copy.enabled },
-        });
-      }
-      for (const asset of assets) {
-        await tx.adAsset.updateMany({
-          where: { id: asset.id, adCampaignId: id },
-          data: { enabled: asset.enabled },
-        });
-      }
     });
   }
 
@@ -806,13 +764,10 @@ export class AdsRepository {
         deletedAt: null,
         id: { in: assets.map(({ mediaId }) => mediaId) },
       },
-      select: { id: true, type: true },
+      select: { id: true, path: true },
     });
     const kinds = Object.fromEntries(
-      rows.map(({ id, type }) => [
-        id,
-        type.startsWith('video') ? AdAssetKind.VIDEO : AdAssetKind.IMAGE,
-      ])
+      rows.map(({ id, path }) => [id, assetKindOf(path)])
     ) as Record<string, AdAssetKind>;
     if (assets.some(({ mediaId }) => !kinds[mediaId])) {
       throw new Error('Media not found');

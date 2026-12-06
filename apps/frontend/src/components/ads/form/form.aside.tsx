@@ -120,11 +120,16 @@ export const checkFieldMessage = (
     }
     case 'landing':
       return params?.status
-        ? t(
-            'ads_field_landing_status',
-            'This page was not found ({{status}}). Check the address.',
-            { status: params.status }
-          )
+        ? Number(params.status) === 404
+          ? t(
+              'ads_field_landing_404',
+              'This page was not found (404). Check the address.'
+            )
+          : t(
+              'ads_check_landing_status',
+              'This page did not answer correctly ({{status}}). Check the address.',
+              { status: params.status }
+            )
         : t(
             'ads_field_landing',
             'Use an https address, like https://example.com.'

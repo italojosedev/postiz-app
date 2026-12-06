@@ -1,5 +1,6 @@
 'use client';
 
+import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
 import { FC, useState } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useAdMedia } from '@gitroom/frontend/components/ads/ads.hooks';
@@ -44,7 +45,7 @@ export const AdsMediaPicker: FC<{
             name: media.name,
             path: media.path,
             thumbnail: media.thumbnail,
-            kind: media.type === 'video' ? 'VIDEO' : 'IMAGE',
+            kind: media.kind,
           };
           const already = picked.includes(media.id);
           const selected = chosen.some((c) => c.mediaId === media.id);
@@ -59,13 +60,7 @@ export const AdsMediaPicker: FC<{
                 selected ? 'border-btnPrimary' : 'border-transparent'
               } ${already ? 'opacity-40' : ''}`}
             >
-              {(asset.thumbnail || asset.kind === 'IMAGE') && (
-                <img
-                  alt={media.name}
-                  src={asset.thumbnail || asset.path}
-                  className="h-full w-full object-cover"
-                />
-              )}
+              <AdAssetThumb asset={asset} alt={media.name} />
               {asset.kind === 'VIDEO' && (
                 <span className="absolute bottom-[4px] start-[4px] rounded bg-black/60 px-[5px] text-[10px] text-white">
                   {t('ads_video', 'Video')}

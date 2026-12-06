@@ -380,23 +380,27 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   );
 };
 
+export const AdNotFound: FC = () => {
+  const t = useT();
+  return (
+    <div className="flex flex-col items-start gap-[12px] p-[20px] text-newTextColor">
+      <b className="text-[16px] font-semibold">
+        {t('ads_not_found', 'This campaign was not found.')}
+      </b>
+      <Link href="/ads" className="text-[14px] text-textItemBlur">
+        {t('ads_back', '‹ Campaigns')}
+      </Link>
+    </div>
+  );
+};
+
 // /ads/[id]
 export const AdsDetailRoute: FC = () => {
-  const t = useT();
   const { id } = useParams<{ id: string }>();
   const { data, error, isLoading } = useAdCampaign(id);
 
   if (error || (data && !data.id)) {
-    return (
-      <div className="flex flex-col items-start gap-[12px] p-[20px] text-newTextColor">
-        <b className="text-[16px] font-semibold">
-          {t('ads_not_found', 'This campaign was not found.')}
-        </b>
-        <Link href="/ads" className="text-[14px] text-textItemBlur">
-          {t('ads_back', '‹ Campaigns')}
-        </Link>
-      </div>
-    );
+    return <AdNotFound />;
   }
   if (isLoading || !data) {
     return <LoadingComponent />;

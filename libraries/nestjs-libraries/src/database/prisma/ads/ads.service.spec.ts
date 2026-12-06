@@ -184,6 +184,20 @@ describe('AdsService', () => {
     expect(view.copies[0].author).toBe(AdAuthor.HUMAN);
   });
 
+  it('a media file named .mp4 is a VIDEO asset even when its type column says image', async () => {
+    const video = await ctx.seedMedia(ctx.a.id, 'video');
+    expect(
+      (await ctx.prisma.media.findUniqueOrThrow({ where: { id: video } })).type
+    ).toBe('image');
+
+    const view = await service.create(
+      ctx.a.admin,
+      valid({ assets: [{ mediaId: imageA }, { mediaId: video }] })
+    );
+
+    expect(view.assets.map(({ kind }) => kind)).toEqual(['IMAGE', 'VIDEO']);
+  });
+
   it('create rejects a media of another org', async () => {
     await expect(
       service.create(ctx.a.admin, valid({ assets: [{ mediaId: imageB }] }))
@@ -380,6 +394,32 @@ describe('AdsService', () => {
     );
   });
 
+  describe('landing', () => {
+    it('a non-admin gets 404 and the page is not fetched', async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(null, { status: 200 }));
+      const body = {
+        organizationId: ctx.a.id,
+        url: 'https://shop.example.com/',
+      };
+
+      await expect(service.landing(ctx.a.user, body)).rejects.toThrow(
+        NotFoundException
+      );
+      await expect(service.landing(ctx.b.admin, body)).rejects.toThrow(
+        NotFoundException
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      expect(await service.landing(ctx.a.admin, body)).toEqual({
+        ok: true,
+        status: 200,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('checkLanding', () => {
     const answer = (status: number) =>
       vi
@@ -452,7 +492,7 @@ describe('AdsService', () => {
     });
   });
 
-  it('media returns only the org files mapped to the five fields and 404s for a non-admin', async () => {
+  it('media returns only the org files mapped to the fields and the kind of each and 404s for a non-admin', async () => {
     media.getMedia.mockResolvedValue({
       pages: 2,
       results: [
@@ -461,9 +501,16 @@ describe('AdsService', () => {
           name: 'a.png',
           originalName: 'secret.png',
           path: 'https://fixture.test/a.png',
-          type: 'image',
           thumbnail: null,
           alt: 'alt',
+          createdAt: new Date(),
+        },
+        {
+          id: 'm2',
+          name: 'b.mp4',
+          path: 'https://fixture.test/b.mp4',
+          thumbnail: null,
+          alt: null,
           createdAt: new Date(),
         },
       ],
@@ -476,8 +523,15 @@ describe('AdsService', () => {
           id: 'm1',
           name: 'a.png',
           path: 'https://fixture.test/a.png',
-          type: 'image',
           thumbnail: null,
+          kind: 'IMAGE',
+        },
+        {
+          id: 'm2',
+          name: 'b.mp4',
+          path: 'https://fixture.test/b.mp4',
+          thumbnail: null,
+          kind: 'VIDEO',
         },
       ],
     });

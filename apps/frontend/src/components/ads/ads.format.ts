@@ -74,3 +74,16 @@ export const variantCount = (copies: number, assets: number) => copies * assets;
 // The part of a variant code that names the asset: IMG1, VID2
 export const assetLabel = (kind: AdAssetKind, index: number) =>
   `${kind === 'VIDEO' ? 'VID' : 'IMG'}${index + 1}`;
+
+export const toBudgetText = (cents: number, currency: string) =>
+  (cents / 100).toFixed(2).replace('.', currency === 'BRL' ? ',' : '.');
+
+// The server answers a 400 with the reason in `message`
+export const serverMessage = (body: unknown) => {
+  const message = (body as { message?: unknown } | undefined)?.message;
+  return Array.isArray(message)
+    ? message.join(' ')
+    : typeof message === 'string'
+    ? message
+    : '';
+};

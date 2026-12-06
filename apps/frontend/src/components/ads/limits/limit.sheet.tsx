@@ -10,8 +10,11 @@ import {
   AdLimitView,
   useAdActions,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { parseAdMoney } from '@gitroom/frontend/components/ads/ads.format';
-import { toBudgetText } from '@gitroom/frontend/components/ads/running/running.changes';
+import {
+  parseAdMoney,
+  serverMessage,
+  toBudgetText,
+} from '@gitroom/frontend/components/ads/ads.format';
 import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
 
 // The values the server accepts for warnPercent
@@ -20,16 +23,6 @@ export const CURRENCIES: AdCurrency[] = ['USD', 'BRL'];
 
 export const inputClass =
   'w-full rounded-[8px] border border-newTableBorder bg-newBgColor px-[12px] py-[8px] text-[14px] text-newTextColor outline-none disabled:opacity-60';
-
-// The server answers a 400 with the reason in `message`
-const serverMessage = (body: unknown) => {
-  const message = (body as { message?: unknown } | undefined)?.message;
-  return Array.isArray(message)
-    ? message.join(' ')
-    : typeof message === 'string'
-    ? message
-    : '';
-};
 
 export const limitText = (limit: AdLimitView) =>
   limit.limitCents === null

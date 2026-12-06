@@ -16,6 +16,8 @@ import {
 import {
   formatAdMoney,
   parseAdMoney,
+  serverMessage,
+  toBudgetText,
 } from '@gitroom/frontend/components/ads/ads.format';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
 import {
@@ -43,22 +45,11 @@ import { MobileRunningEdit } from '@gitroom/frontend/components/ads/running/mobi
 import {
   initialRunningBudget,
   RunningChange,
-  toBudgetText,
   useRunningChanges,
 } from '@gitroom/frontend/components/ads/running/running.changes';
 
 const inputClass =
   'w-full rounded-[8px] border border-newTableBorder bg-newBgColor px-[12px] py-[8px] text-[14px] text-newTextColor outline-none';
-
-// The server answers a 400 with the reason in `message`
-const serverMessage = (body: unknown) => {
-  const message = (body as { message?: unknown } | undefined)?.message;
-  return Array.isArray(message)
-    ? message.join(' ')
-    : typeof message === 'string'
-    ? message
-    : '';
-};
 
 const Locked: FC<{ label: string; value: string; note: string }> = ({
   label,

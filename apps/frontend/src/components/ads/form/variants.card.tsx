@@ -1,5 +1,6 @@
 'use client';
 
+import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
 import { FC } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type {
@@ -252,13 +253,7 @@ export const VariantsCard: FC<{
               }`}
             >
               <div className="h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[6px] bg-btnSimple">
-                {(asset.thumbnail || asset.kind === 'IMAGE') && (
-                  <img
-                    alt=""
-                    src={asset.thumbnail || asset.path}
-                    className="h-full w-full object-cover"
-                  />
-                )}
+                <AdAssetThumb asset={asset} />
               </div>
               <div className="min-w-0 flex-1 text-[13px]">
                 <b className="block truncate">{asset.name}</b>

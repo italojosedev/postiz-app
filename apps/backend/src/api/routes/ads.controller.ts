@@ -56,8 +56,11 @@ export class AdsController {
   }
 
   @Post('/check-landing')
-  async checkLanding(@Body() body: AdLandingDto) {
-    return this._adsService.checkLanding(body.url);
+  async checkLanding(
+    @GetUserFromRequest() user: User,
+    @Body() body: AdLandingDto
+  ) {
+    return this._adsService.landing(user.id, body);
   }
 
   @Get('/')

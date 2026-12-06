@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
   Validate,
+  ValidateIf,
   ValidateNested,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -228,6 +229,10 @@ export class AdMediaQueryDto {
 export class AdLandingDto {
   @IsString()
   @IsNotEmpty()
+  organizationId: string;
+
+  @IsString()
+  @IsNotEmpty()
   @MaxLength(2000)
   url: string;
 }
@@ -237,7 +242,9 @@ export class AdLimitRowDto {
   @IsNotEmpty()
   organizationId: string;
 
-  @IsOptional()
+  // null means no limit, it has to be sent explicitly
+  @IsDefined()
+  @ValidateIf((o) => o.limitCents !== null)
   @IsInt()
   @Min(0)
   @Max(MAX_MONTHLY_LIMIT_CENTS)

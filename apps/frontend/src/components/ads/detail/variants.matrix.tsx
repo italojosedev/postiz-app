@@ -1,5 +1,6 @@
 'use client';
 
+import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
 import { FC } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type { AdCampaignView } from '@gitroom/frontend/components/ads/ads.hooks';
@@ -35,15 +36,7 @@ const PendingMarker: FC = () => {
 
 const AssetThumb: FC<{ asset: Asset }> = ({ asset }) => (
   <span className="flex h-[44px] w-[44px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-btnSimple text-[10px] text-textItemBlur">
-    {asset.thumbnail || asset.kind === 'IMAGE' ? (
-      <img
-        src={asset.thumbnail || asset.path}
-        alt=""
-        className="h-full w-full object-cover"
-      />
-    ) : (
-      'VID'
-    )}
+    <AdAssetThumb asset={asset} />
   </span>
 );
 

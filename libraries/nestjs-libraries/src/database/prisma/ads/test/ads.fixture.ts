@@ -133,7 +133,6 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
         path: `https://fixture.test/${makeId(8)}.${
           type === 'image' ? 'png' : 'mp4'
         }`,
-        type,
       },
       select: { id: true },
     });

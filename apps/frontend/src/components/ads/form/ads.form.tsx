@@ -22,6 +22,7 @@ import {
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
   parseAdMoney,
+  toBudgetText,
   variantCount,
 } from '@gitroom/frontend/components/ads/ads.format';
 import { MadeBy } from '@gitroom/frontend/components/ads/made.by';
@@ -43,14 +44,10 @@ import { AudienceModal } from '@gitroom/frontend/components/ads/form/audience.mo
 import { AdsMediaPicker } from '@gitroom/frontend/components/ads/form/ads.media.picker';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import { RunningEdit } from '@gitroom/frontend/components/ads/running/running.edit';
+import { AdNotFound } from '@gitroom/frontend/components/ads/detail/ads.detail';
 import { MobileAdsForm } from '@gitroom/frontend/components/ads/form/mobile.ads.form';
 
 const isHttps = (url: string) => /^https:\/\/\S+$/i.test(url.trim());
-
-const toBudgetText = (cents: number, currency: string) =>
-  cents
-    ? (cents / 100).toFixed(2).replace('.', currency === 'BRL' ? ',' : '.')
-    : '';
 
 // Names the blocking checks that failed: "Campaign name, daily budget and assets"
 const useFailedList = (checks: AdCheck[], hasAssets: boolean) => {
@@ -84,13 +81,16 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   const { data: organizations } = useAdOrganizations();
 
   const [savedId, setSavedId] = useState(campaign?.id || null);
+  const [trackingKey, setTrackingKey] = useState(campaign?.trackingKey || null);
   const [orgId, setOrgId] = useState(campaign?.organization.id || '');
   const [name, setName] = useState(campaign?.name || '');
   const [objective, setObjective] = useState<AdObjective | null>(
     campaign?.objective || null
   );
   const [budget, setBudget] = useState(
-    campaign ? toBudgetText(campaign.dailyBudgetCents, campaign.currency) : ''
+    campaign?.dailyBudgetCents
+      ? toBudgetText(campaign.dailyBudgetCents, campaign.currency)
+      : ''
   );
   const [budgetInvalid, setBudgetInvalid] = useState(false);
   const [landingUrl, setLandingUrl] = useState(campaign?.landingUrl || '');
@@ -142,12 +142,15 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
 
   // The page is only fetched once typing stops
   useEffect(() => {
-    if (!isHttps(landingUrl)) {
+    if (!isHttps(landingUrl) || !organizationId) {
       return;
     }
     let live = true;
     const timer = setTimeout(async () => {
-      const result = await actions.checkLanding(landingUrl.trim());
+      const result = await actions.checkLanding(
+        organizationId,
+        landingUrl.trim()
+      );
       if (live && result.ok) {
         setLandingChecked({ url: landingUrl, ...result.data });
       }
@@ -156,7 +159,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       live = false;
       clearTimeout(timer);
     };
-  }, [landingUrl]);
+  }, [landingUrl, organizationId]);
 
   const landing =
     landingChecked?.url === landingUrl
@@ -318,6 +321,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       window.history.replaceState(null, '', `/ads/${result.data.id}/edit`);
     }
     setSavedId(result.data.id);
+    setTrackingKey(result.data.trackingKey);
     refresh();
     return result.data.id;
   };
@@ -527,12 +531,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       copies={copies}
       checks={checks}
       failed={!!failedChecks.length}
-      tracking={trackingLink(
-        landingUrl,
-        campaign?.trackingKey || null,
-        platforms[0],
-        savedId
-      )}
+      tracking={trackingLink(landingUrl, trackingKey, platforms[0], savedId)}
     />
   );
 
@@ -572,7 +571,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
 export const AdsEditRoute: FC = () => {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
-  const { data: campaign } = useAdCampaign(id);
+  const { data: campaign, error } = useAdCampaign(id);
 
   useEffect(() => {
     if (campaign?.status === 'ENDED') {
@@ -580,6 +579,9 @@ export const AdsEditRoute: FC = () => {
     }
   }, [campaign?.status]);
 
+  if (error || (campaign && !campaign.id)) {
+    return <AdNotFound />;
+  }
   if (!campaign) {
     return <LoadingComponent />;
   }

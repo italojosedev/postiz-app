@@ -161,6 +161,55 @@ describe('AdsService running edit', () => {
     expect(result.applied).toEqual([`copy_on:${campaign.copies[0].id}`]);
   });
 
+  it('switching on an approved copy that never had variants creates its variants', async () => {
+    const { id } = await service.create(ctx.a.admin, {
+      organizationId: ctx.a.id,
+      name: 'Black Friday',
+      objective: AdObjective.SALES,
+      landingUrl: 'https://shop.example.com/offer',
+      platforms: [AdPlatform.META],
+      audience: { ageMin: 18, ageMax: 45, interests: [] },
+      dailyBudgetCents: 2500,
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer' },
+      ],
+      assets: [{ mediaId: imageA1 }, { mediaId: imageA2 }],
+    });
+    // the second copy is off when the campaign is approved, so it has no variants
+    const off = await service.get(ctx.a.admin, id);
+    await ctx.prisma.adCopy.update({
+      where: { id: off.copies[1].id },
+      data: { enabled: false },
+    });
+    expect((await service.send(ctx.a.admin, id)).ok).toBe(true);
+    expect((await service.approve(ctx.a.admin, id)).ok).toBe(true);
+    const campaign = await service.get(ctx.a.admin, id);
+    expect(campaign.variants).toHaveLength(2);
+
+    await service.saveRunning(
+      ctx.a.admin,
+      id,
+      same(campaign, {
+        copies: campaign.copies.map(({ id: copyId, name, text }) => ({
+          id: copyId,
+          name,
+          text,
+          enabled: true,
+        })),
+      })
+    );
+
+    const after = await service.get(ctx.a.admin, id);
+    expect(after.variants).toHaveLength(4);
+    expect(after.variants.map(({ code }) => code)).toEqual([
+      'v-01',
+      'v-02',
+      'v-03',
+      'v-04',
+    ]);
+  });
+
   it('a budget decrease applies right away', async () => {
     const id = await approved();
     const campaign = await service.get(ctx.a.admin, id);

@@ -139,8 +139,8 @@ export interface AdMediaPage {
     id: string;
     name: string;
     path: string;
-    type: string;
     thumbnail: string | null;
+    kind: AdAssetKind;
   }[];
 }
 
@@ -326,11 +326,12 @@ export const useAdActions = () => {
       call<AdCampaignView>(`/ads/${id}/changes/discard`, 'POST'),
     saveLimits: (body: AdLimitsBody) =>
       call<AdLimitView[]>('/ads/limits', 'PUT', body),
-    checkLanding: (url: string) =>
+    checkLanding: (organizationId: string, url: string) =>
       call<{ ok: boolean; status: number | null }>(
         '/ads/check-landing',
         'POST',
         {
+          organizationId,
           url,
         }
       ),

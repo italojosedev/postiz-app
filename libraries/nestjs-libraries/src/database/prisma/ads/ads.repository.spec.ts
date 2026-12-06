@@ -251,75 +251,6 @@ describe('AdsRepository', () => {
     );
   });
 
-  it('createVariants makes copies x assets codes v-01..v-06 for 3 x 2', async () => {
-    const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
-
-    await ctx.repository.createVariants(id, 1);
-    // a second call finds nothing new
-    await ctx.repository.createVariants(id, 1);
-
-    const row = await ctx.repository.findOne([ctx.a.id], id);
-    expect(row?.variants.map(({ code }) => code)).toEqual([
-      'v-01',
-      'v-02',
-      'v-03',
-      'v-04',
-      'v-05',
-      'v-06',
-    ]);
-    const [v1, v2] = row!.variants;
-    expect(v1.copyId).toBe(row!.copies[0].id);
-    expect(v1.assetId).toBe(row!.assets[0].id);
-    expect(v2.copyId).toBe(row!.copies[0].id);
-    expect(v2.assetId).toBe(row!.assets[1].id);
-  });
-
-  it('createVariants after adding a copy continues at v-07 and skips disabled ones', async () => {
-    const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
-    await ctx.repository.createVariants(id, 1);
-
-    const row = await ctx.repository.findOne([ctx.a.id], id);
-    const copies = row!.copies.map(({ id, name, text, author }) => ({
-      id,
-      name,
-      text,
-      author,
-    }));
-    await ctx.repository.replaceDraft(
-      id,
-      ctx.a.admin,
-      draft({
-        copies: [
-          ...copies,
-          { name: 'New', text: 'Four', author: AdAuthor.HUMAN },
-          { name: 'Off', text: 'Five', author: AdAuthor.HUMAN },
-        ],
-        assets: row!.assets.map(({ id, mediaId }) => ({ id, mediaId })),
-      })
-    );
-    const added = (await ctx.repository.findOne([ctx.a.id], id))!.copies.slice(
-      3
-    );
-    await ctx.repository.setToggles(
-      id,
-      [{ id: added[1].id, enabled: false }],
-      []
-    );
-
-    await ctx.repository.createVariants(id, 1);
-
-    const after = await ctx.repository.findOne([ctx.a.id], id);
-    expect(after?.variants).toHaveLength(8);
-    expect(after?.variants.slice(6).map(({ code }) => code)).toEqual([
-      'v-07',
-      'v-08',
-    ]);
-    expect(after?.variants.slice(6).map(({ copyId }) => copyId)).toEqual([
-      added[0].id,
-      added[0].id,
-    ]);
-  });
-
   it('hasLiveCampaign is true for APPROVED, ACTIVE and PAUSED and false for DRAFT/ENDED', async () => {
     const check = async (statuses: AdCampaignStatus[]) => {
       const orgId = await newOrg();
@@ -352,33 +283,6 @@ describe('AdsRepository', () => {
     ]);
   });
 
-  it('applyPending promotes the pending budget and clears pending flags', async () => {
-    const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
-    await ctx.prisma.adCampaign.update({
-      where: { id },
-      data: { pendingDailyBudgetCents: 4000 },
-    });
-    await ctx.prisma.adCopy.updateMany({
-      where: { adCampaignId: id },
-      data: { pending: true },
-    });
-    await ctx.prisma.adAsset.updateMany({
-      where: { adCampaignId: id },
-      data: { pending: true },
-    });
-
-    await ctx.repository.applyPending(id);
-
-    const row = await ctx.repository.findOne([ctx.a.id], id);
-    expect(row).toMatchObject({
-      dailyBudgetCents: 4000,
-      pendingDailyBudgetCents: null,
-    });
-    expect(row?.copies).toHaveLength(3);
-    expect(row?.copies.every(({ pending }) => !pending)).toBe(true);
-    expect(row?.assets.every(({ pending }) => !pending)).toBe(true);
-  });
-
   it('discardPending soft-deletes pending copies/assets and clears the pending budget', async () => {
     const { id } = await ctx.repository.create(ctx.a.id, ctx.a.admin, draft());
     const before = await ctx.repository.findOne([ctx.a.id], id);
@@ -395,7 +299,13 @@ describe('AdsRepository', () => {
       data: { pending: true },
     });
 
-    await ctx.repository.discardPending(id);
+    const current = await ctx.repository.findOne([ctx.a.id], id);
+    expect(
+      await ctx.repository.discardPending(id, {
+        from: [AdCampaignStatus.DRAFT],
+        expectedUpdatedAt: current!.updatedAt,
+      })
+    ).toBe(true);
 
     const row = await ctx.repository.findOne([ctx.a.id], id);
     expect(row).toMatchObject({
@@ -420,7 +330,7 @@ describe('AdsRepository', () => {
       foreign,
     ]);
     expect(rows.map(({ id }) => id)).toEqual([image1]);
-    expect(rows[0]).toMatchObject({ type: 'image', thumbnail: null });
+    expect(rows[0]).toMatchObject({ thumbnail: null });
   });
 
   it('countByStatus and countByAuthor zero-fill and count per org set', async () => {

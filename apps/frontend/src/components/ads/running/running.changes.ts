@@ -1,6 +1,7 @@
 'use client';
 
 import { Dispatch, SetStateAction } from 'react';
+import { toBudgetText } from '@gitroom/frontend/components/ads/ads.format';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   AdAudience,
@@ -26,9 +27,6 @@ export interface RunningChange {
 // What the budget field starts with: a raise that still waits, else the budget
 export const initialRunningBudget = (campaign: AdCampaignView) =>
   campaign.pendingDailyBudgetCents ?? campaign.dailyBudgetCents;
-
-export const toBudgetText = (cents: number, currency: string) =>
-  (cents / 100).toFixed(2).replace('.', currency === 'BRL' ? ',' : '.');
 
 const sameAudience = (a: AdAudience, b: AdAudience) =>
   a.ageMin === b.ageMin &&

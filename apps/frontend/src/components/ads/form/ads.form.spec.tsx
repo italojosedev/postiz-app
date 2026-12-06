@@ -26,9 +26,25 @@ const actions = vi.hoisted(() => ({
   send: vi.fn(),
   checkLanding: vi.fn(),
 }));
-const state = vi.hoisted(() => ({ mobile: false }));
+const state = vi.hoisted(() => ({
+  mobile: false,
+  campaign: { data: undefined as any, error: undefined as any },
+}));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push, replace }),
+  useParams: () => ({ id: 'c1' }),
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: any) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock('@gitroom/frontend/components/layout/loading', () => ({
+  LoadingComponent: () => <div>loading</div>,
+}));
 vi.mock('@gitroom/react/toaster/toaster', () => ({
   useToaster: () => ({ show: toast }),
 }));
@@ -52,9 +68,13 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useAdLimits: () => ({ data: undefined as any }),
   useAdMedia: () => ({ data: undefined as any }),
   useAdActions: () => actions,
+  useAdCampaign: () => state.campaign,
 }));
 
-import { AdsForm } from '@gitroom/frontend/components/ads/form/ads.form';
+import {
+  AdsEditRoute,
+  AdsForm,
+} from '@gitroom/frontend/components/ads/form/ads.form';
 
 const copy = (id: string, text = 'Short text', author = 'HUMAN') => ({
   id,
@@ -103,6 +123,7 @@ const campaign = (over: any = {}): any => ({
 
 beforeEach(() => {
   state.mobile = false;
+  state.campaign = { data: undefined, error: undefined };
   actions.checkLanding.mockResolvedValue({
     ok: true,
     data: { ok: true, status: 200 },
@@ -392,5 +413,44 @@ describe('AdsForm', () => {
     render(<AdsForm campaign={campaign()} />);
     expect(screen.getByText('3 copies × 2 assets = 6 variants')).toBeTruthy();
     expect(screen.getByTestId('ads-form-footer')).toBeTruthy();
+  });
+
+  it('the landing check is sent with the organization, and not before one is chosen', async () => {
+    render(<AdsForm campaign={campaign()} />);
+    await waitFor(() =>
+      expect(actions.checkLanding).toHaveBeenCalledWith(
+        'o1',
+        'https://alya.dev/shop'
+      )
+    );
+  });
+
+  it('the tracking link uses the tracking key from the first save, not the campaign id', async () => {
+    actions.create.mockResolvedValue({
+      ok: true,
+      data: campaign({ id: 'new1', trackingKey: 'uc_a1b2c3' }),
+    });
+    render(<AdsForm />);
+    expect(screen.getAllByText(/utm_campaign=\{campaign id\}/).length).toBe(1);
+
+    fireEvent.click(screen.getByText('Save draft'));
+
+    expect(await screen.findByText(/utm_campaign=uc_a1b2c3&/)).toBeTruthy();
+    expect(screen.queryByText(/utm_campaign=new1/)).toBeNull();
+  });
+});
+
+describe('AdsEditRoute', () => {
+  it('shows not found with a link back instead of a blank page', () => {
+    state.campaign = { data: undefined, error: new Error('404') };
+    render(<AdsEditRoute />);
+    expect(screen.getByText('This campaign was not found.')).toBeTruthy();
+    expect(screen.getByText('‹ Campaigns').getAttribute('href')).toBe('/ads');
+  });
+
+  it('shows the form for a draft', () => {
+    state.campaign = { data: campaign(), error: undefined };
+    render(<AdsEditRoute />);
+    expect(screen.getByText('Save draft')).toBeTruthy();
   });
 });

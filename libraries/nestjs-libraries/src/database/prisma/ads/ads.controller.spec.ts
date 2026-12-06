@@ -114,4 +114,45 @@ describe('AdsController', () => {
     );
     expect(message.length).toBeGreaterThan(0);
   });
+
+  describe('limitCents', () => {
+    const rows = (row: Record<string, unknown>) => ({
+      rows: [
+        { organizationId: 'org', warnPercent: 80, currency: 'USD', ...row },
+      ],
+    });
+
+    it('is required: omitted is 400', async () => {
+      const message = await messagesOf(
+        pipeFor('saveLimits', 1, 'body')(rows({}))
+      );
+      expect(message.length).toBeGreaterThan(0);
+    });
+
+    it('null clears the limit and a number sets it', async () => {
+      const pipe = pipeFor('saveLimits', 1, 'body');
+      expect((await pipe(rows({ limitCents: null }))).rows[0].limitCents).toBe(
+        null
+      );
+      expect((await pipe(rows({ limitCents: 5000 }))).rows[0].limitCents).toBe(
+        5000
+      );
+    });
+
+    it('a negative or fractional number is still 400', async () => {
+      await messagesOf(
+        pipeFor('saveLimits', 1, 'body')(rows({ limitCents: -1 }))
+      );
+      await messagesOf(
+        pipeFor('saveLimits', 1, 'body')(rows({ limitCents: 1.5 }))
+      );
+    });
+  });
+
+  it('check-landing needs the organization', async () => {
+    const message = await messagesOf(
+      pipeFor('checkLanding', 1, 'body')({ url: 'https://shop.example.com/' })
+    );
+    expect(message).toContain('organizationId should not be empty');
+  });
 });

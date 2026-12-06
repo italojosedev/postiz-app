@@ -19,9 +19,11 @@ import {
   AdDraftInput,
   AdsRepository,
   AdRunningInput,
+  assetKindOf,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import {
   AdDraftDto,
+  AdLandingDto,
   AdLimitsDto,
   AdListQueryDto,
   AdRunningEditDto,
@@ -204,12 +206,12 @@ export class AdsService {
 
     return {
       pages,
-      results: results.map(({ id, name, path, type, thumbnail }) => ({
+      results: results.map(({ id, name, path, thumbnail }) => ({
         id,
         name,
         path,
-        type,
         thumbnail,
+        kind: assetKindOf(path),
       })),
     };
   }
@@ -509,7 +511,8 @@ export class AdsService {
       userId,
       RUNNING,
       campaign.updatedAt,
-      input
+      input,
+      campaign.version
     );
     if (!created) {
       throw new ConflictException('The campaign changed, open it again.');
@@ -736,6 +739,13 @@ export class AdsService {
     }
 
     return checks;
+  }
+
+  // The landing check of the form: only for an organization you administer
+  async landing(userId: string, body: AdLandingDto) {
+    await this._adminOrg(userId, body.organizationId);
+
+    return this.checkLanding(body.url);
   }
 
   async checkLanding(url: string) {

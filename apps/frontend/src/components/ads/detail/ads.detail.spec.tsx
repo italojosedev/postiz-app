@@ -219,6 +219,31 @@ describe('AdsDetail', () => {
     expect(mutate).toHaveBeenCalled();
   });
 
+  it('approve with a landing page that answers 500 does not say it was not found', async () => {
+    actions.approve.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: campaign(),
+        checks: [
+          {
+            key: 'landing',
+            ok: false,
+            blocking: true,
+            params: { status: 500 },
+          },
+        ],
+      },
+    });
+    render(<AdsDetail campaign={campaign()} />);
+    fireEvent.click(screen.getByText('Approve'));
+    expect(
+      await screen.findByText(
+        'This page did not answer correctly (500). Check the address.'
+      )
+    ).toBeTruthy();
+  });
+
   it('approve success toasts and revalidates', async () => {
     actions.approve.mockResolvedValue({
       ok: true,
