@@ -57,12 +57,36 @@ export const VersionChip: FC<{ version: number }> = ({ version }) => (
   </span>
 );
 
-// The authorship pill, with who edited an AI campaign
-export const CampaignMadeBy: FC<{ campaign: AdCampaignView }> = ({
-  campaign,
-}) => {
+// The authorship pill, with who edited an AI campaign; `pills` writes both as
+// pills in a row, as the header of the form does
+export const CampaignMadeBy: FC<{
+  campaign: AdCampaignView;
+  pills?: boolean;
+}> = ({ campaign, pills }) => {
   const t = useT();
   const editor = campaign.editedBy[0];
+  if (pills) {
+    return (
+      <span className="flex items-center gap-[8px]">
+        <MadeBy
+          by={campaign.createdByAi ? 'ai' : 'human'}
+          name={
+            campaign.createdByAi
+              ? t('ads_made_by_ai_pill', 'Made by AI agent')
+              : campaign.createdBy?.name || t('ads_made_by_people', 'People')
+          }
+        />
+        {campaign.createdByAi && !!editor && (
+          <MadeBy
+            by="human"
+            name={t('ads_edited_by_pill', 'Edited by {{name}}', {
+              name: editor.name,
+            })}
+          />
+        )}
+      </span>
+    );
+  }
   return (
     <span className="flex flex-col items-start gap-[2px]">
       <MadeBy

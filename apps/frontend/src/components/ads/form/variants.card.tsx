@@ -77,6 +77,9 @@ export const VariantsCard: FC<{
   // A running campaign: rows switch on and off, only waiting rows can be removed
   running?: boolean;
   note?: string;
+  // The id of a copy's text area by copy id, so a line of an agent draft can
+  // open it (Ruling B-9)
+  copyFieldIds?: Record<string, string>;
   onCopies: (copies: AdFormCopy[]) => void;
   onAssets: (assets: AdFormAsset[]) => void;
   onPickAssets: () => void;
@@ -91,6 +94,7 @@ export const VariantsCard: FC<{
   googleMax,
   running,
   note,
+  copyFieldIds = {},
   onCopies,
   onAssets,
   onPickAssets,
@@ -172,6 +176,7 @@ export const VariantsCard: FC<{
                 )}
               </div>
               <textarea
+                id={copy.id ? copyFieldIds[copy.id] : undefined}
                 aria-label={t('ads_copy_text', 'Copy text')}
                 className={`${inputClass} min-h-[72px]`}
                 maxLength={COPY_TEXT_MAX}
@@ -243,7 +248,11 @@ export const VariantsCard: FC<{
             </button>
           )}
         </div>
-        <div className="flex flex-col gap-[10px]">
+        <div
+          id="ads-field-assets"
+          tabIndex={-1}
+          className="flex flex-col gap-[10px] outline-none"
+        >
           <span className="text-[14px]">{t('ads_assets', 'Assets')}</span>
           {assets.map((asset, index) => (
             <div

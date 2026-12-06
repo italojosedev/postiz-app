@@ -30,6 +30,74 @@ export interface AdAudience {
   }[];
 }
 
+// The lines of an agent draft, see AdDraftLine of the backend ads.repository
+export type AdDraftLineKey =
+  | 'name'
+  | 'objective'
+  | 'dailyBudget'
+  | 'landingUrl'
+  | 'audience'
+  | 'platforms'
+  | 'copyShort'
+  | 'copyLong'
+  | 'copyAggressive'
+  | 'assets';
+
+// Why a line the agent did not reason about has its value; the screen
+// translates it (Ruling B-2)
+export type AdDraftNote =
+  | 'BRIEF_URL'
+  | 'PRODUCT_URL'
+  | 'PLATFORMS_ALL'
+  | 'ASSETS_PRODUCT'
+  | 'ASSETS_NEWEST'
+  | 'BUDGET_MINIMUM'
+  | 'BUDGET_LOWERED';
+
+export type AdDraftFailureReason =
+  | 'NO_AUDIENCE'
+  | 'NO_LANDING'
+  | 'NO_MEDIA'
+  | 'LIMIT_FULL'
+  | 'TIMEOUT'
+  | 'ERROR';
+
+// value: name string, objective AdObjective, dailyBudget cents, landingUrl
+// string, audience AdAudience, platforms AdPlatform[], a copy its text (the
+// copy in copyId), assets mediaId[]
+export interface AdDraftLineView {
+  key: AdDraftLineKey;
+  author: AdAuthor;
+  value: unknown;
+  originalAi: unknown;
+  rationale: string;
+  note: AdDraftNote | null;
+  editedById: string | null;
+  copyId?: string;
+  editedBy: { id: string; name: string } | null;
+}
+
+export interface AdDraftSources {
+  brandVoice: boolean;
+  positioning: boolean;
+  productId: string | null;
+  productName: string | null;
+  mediaCount: number | null;
+}
+
+// null for a campaign written by hand
+export interface AdDraftView {
+  startedAt: string | null;
+  sources: AdDraftSources | null;
+  lines: AdDraftLineView[];
+  // line is 1-based, as people see it
+  failure: {
+    line: number;
+    key: AdDraftLineKey;
+    reason: AdDraftFailureReason;
+  } | null;
+}
+
 // Mirrors AdCampaignView of the backend AdsService
 export interface AdCampaignView {
   id: string;
@@ -77,6 +145,8 @@ export interface AdCampaignView {
   }[];
   variants: { id: string; code: string; copyId: string; assetId: string }[];
   hasPendingChanges: boolean;
+  brief: string | null;
+  draft: AdDraftView | null;
 }
 
 export interface AdCheck {
@@ -247,12 +317,15 @@ export const useAdCounts = (
   return useSWR<AdCounts>(noOrgs(orgIds) ? null : `ads-${url}`, load);
 };
 
+// While the agent writes, the lines are read again every 2 seconds
 export const useAdCampaign = (id: string | null) => {
   const fetch = useFetch();
   const load = useCallback(async () => {
     return (await fetch(`/ads/${id}`)).json();
   }, [id]);
-  return useSWR<AdCampaignView>(id ? `ads-/ads/${id}` : null, load);
+  return useSWR<AdCampaignView>(id ? `ads-/ads/${id}` : null, load, {
+    refreshInterval: (data) => (data?.status === 'DRAFTING' ? 2000 : 0),
+  });
 };
 
 export const useAdLimits = (orgIds: string[] | null) => {
@@ -326,6 +399,14 @@ export const useAdActions = () => {
       call<AdCampaignView>(`/ads/${id}/changes/discard`, 'POST'),
     saveLimits: (body: AdLimitsBody) =>
       call<AdLimitView[]>('/ads/limits', 'PUT', body),
+    draft: (body: { organizationId: string; brief: string }) =>
+      call<AdCampaignView>('/ads/draft', 'POST', body),
+    stopDraft: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/draft/stop`, 'POST'),
+    retryDraft: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/draft/retry`, 'POST'),
+    draftAgain: (id: string, brief: string) =>
+      call<AdCampaignView>(`/ads/${id}/draft/again`, 'POST', { brief }),
     checkLanding: (organizationId: string, url: string) =>
       call<{ ok: boolean; status: number | null }>(
         '/ads/check-landing',
