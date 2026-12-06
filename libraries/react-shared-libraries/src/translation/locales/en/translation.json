@@ -1801,5 +1801,6 @@
   "sales_delete_company_title": "Delete (LGPD request)",
   "sales_delete_failed": "Could not delete the company.",
   "sales_delete_contact_note": "Delete this contact? Its e-mail and phone go on the opt-out list so they are never added again.",
-  "sales_company_load_failed": "This company could not be loaded."
+  "sales_company_load_failed": "This company could not be loaded.",
+  "sales_delete_contact_failed": "Could not delete the contact."
 }

@@ -148,7 +148,14 @@ const CnpjField: FC<{
       setBusy(false);
       return;
     }
-    await actions.refreshCompany(company.id);
+    const refreshed = await actions.refreshCompany(company.id);
+    if (!refreshed.ok) {
+      setError(
+        failureReason(refreshed) ||
+          t('sales_refresh_failed', 'Could not refresh.')
+      );
+    }
+    // the CNPJ is saved either way, so the company is asked again
     await reload();
     setBusy(false);
   };
@@ -487,7 +494,7 @@ export const CompanyBody: FC<CompanyScreen & { columns: boolean }> = ({
           </button>
         }
       >
-        <CnpjField key={company.cnpj || ''} company={company} reload={reload} />
+        <CnpjField company={company} reload={reload} />
         <DataRows company={company} />
       </Section>
       <Contacts company={company} admin={admin} onDelete={onDeleteContact} />
@@ -582,7 +589,7 @@ export const CompanyDetail: FC<{ id: string }> = ({ id }) => {
     if (approved) {
       await run(
         actions.deleteContact(contact.id),
-        t('sales_delete_failed', 'Could not delete the company.')
+        t('sales_delete_contact_failed', 'Could not delete the contact.')
       );
     }
   };

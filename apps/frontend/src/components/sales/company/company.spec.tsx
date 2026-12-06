@@ -219,6 +219,22 @@ describe('CompanyDetail', () => {
     expect(reload).toHaveBeenCalled();
   });
 
+  it('Enrich shows a refused refresh and still reloads the company', async () => {
+    setCnpj.mockResolvedValue({ ok: true, data: { id: 'c1', cnpj: '1' } });
+    refreshCompany.mockResolvedValue({
+      ok: false,
+      status: 502,
+      body: { message: 'The CNPJ lookup is not available.' },
+    });
+    render(<CompanyDetail id="c1" />);
+    fireEvent.change(screen.getByLabelText('CNPJ'), {
+      target: { value: '41.287.903/0001-62' },
+    });
+    fireEvent.click(screen.getByText('Enrich'));
+    await screen.findByText('The CNPJ lookup is not available.');
+    expect(reload).toHaveBeenCalled();
+  });
+
   it('Refresh shows a spinner while it runs', async () => {
     let finish: (value: unknown) => void = () => undefined;
     refreshCompany.mockReturnValue(
