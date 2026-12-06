@@ -11,7 +11,7 @@ Last update: 2026-12-06
 |---|---|---|
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
-| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | In progress: Tasks 1-5 of 9 done (data model and provider contract, Meta sign-in, Google Ads sign-in, connect accounts backend, Connections screens). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
+| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | In progress: Tasks 1-6 of 9 done (data model and provider contract, Meta sign-in, Google Ads sign-in, connect accounts backend, Connections screens, Meta sync). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Not started |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
@@ -37,6 +37,7 @@ Last update: 2026-12-06
 - [ ] Group B: run the orchestrator once and draft a campaign with the agent (real Temporal run)
 - [ ] C1: connect a real Meta and a real Google Ads account (needs the credentials)
 - [ ] C1: compare frames #11, #12, #32 in a browser with the Doop design
+- [ ] C1: run a real campaign on Meta with a test ad account (needs the credentials)
 
 ## Known open items (accepted, can wait)
 

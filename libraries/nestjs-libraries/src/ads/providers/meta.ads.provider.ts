@@ -9,12 +9,38 @@ import {
   AdsSyncError,
   AdsSyncInput,
   AdsSyncState,
+  AdsSyncVariant,
+  AdWantedStatus,
+  adTrackingUrl,
 } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
 
 const META_ADS_API_VERSION = 'v25.0';
 const META_ADS_SCOPES =
   'ads_management,ads_read,pages_show_list,business_management';
 const META_RATE_LIMIT_CODES = [4, 17, 613, 80004];
+const META_OPTIMIZATION_GOALS: Record<string, string> = {
+  OUTCOME_AWARENESS: 'REACH',
+  OUTCOME_TRAFFIC: 'LANDING_PAGE_VIEWS',
+  OUTCOME_SALES: 'OFFSITE_CONVERSIONS',
+  OUTCOME_LEADS: 'OFFSITE_CONVERSIONS',
+};
+const META_PIXEL_EVENTS: Record<string, string> = {
+  OUTCOME_SALES: 'PURCHASE',
+  OUTCOME_LEADS: 'LEAD',
+};
+
+// What a Meta sync keeps in AdDeployment.externalIds; `status` is the last
+// status sent to each campaign / ad set / ad id
+interface MetaExternalIds {
+  campaignId?: string;
+  adSetId?: string;
+  pixelId?: string;
+  budgetCents?: number;
+  ads: Record<string, string>;
+  creatives: Record<string, string>;
+  media: Record<string, { hash?: string; videoId?: string }>;
+  status: Record<string, AdWantedStatus>;
+}
 
 @Injectable()
 export class MetaAdsProvider implements AdsProvider {
@@ -90,7 +116,9 @@ export class MetaAdsProvider implements AdsProvider {
     return {
       accessToken: long.access_token,
       refreshToken: null,
-      expiresAt: new Date(Date.now() + long.expires_in * 1000),
+      expiresAt: long.expires_in
+        ? new Date(Date.now() + long.expires_in * 1000)
+        : null,
       userName: me.name,
     };
   }
@@ -124,8 +152,282 @@ export class MetaAdsProvider implements AdsProvider {
     };
   }
 
-  // Stub: the real sync comes in a later task
-  async sync(_input: AdsSyncInput): Promise<AdsSyncState> {
-    throw new Error('Not built yet');
+  // Graph form post: nested objects travel as JSON strings
+  private _post(path: string, token: string, fields: Record<string, unknown>) {
+    const body = new URLSearchParams();
+    for (const [key, value] of Object.entries(fields)) {
+      body.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+    return this._graph(path, token, {}, { method: 'POST', body });
+  }
+
+  // Creates what is missing, then sets budget and status; every created id is
+  // saved at once so a retry after any failure reuses it
+  async sync(input: AdsSyncInput): Promise<AdsSyncState> {
+    const stored = input.state.externalIds as Partial<MetaExternalIds>;
+    const wanted = input.campaign.wanted;
+    // Nothing exists yet, so there is nothing to pause
+    if (wanted === 'PAUSED' && !stored.campaignId) {
+      return input.state;
+    }
+    if (wanted === 'ACTIVE' && !input.account.pageId) {
+      throw new AdsSyncError('ERROR', 'Meta needs a Facebook Page to run ads');
+    }
+
+    const ids: MetaExternalIds = {
+      ...stored,
+      ads: { ...stored.ads },
+      creatives: { ...stored.creatives },
+      media: { ...stored.media },
+      status: { ...stored.status },
+    };
+    const state: AdsSyncState = {
+      nativeType: input.state.nativeType,
+      externalIds: ids as unknown as Record<string, unknown>,
+      texts: [],
+      interests: [...(input.state.interests || [])],
+    };
+    const save = () => input.save(state);
+
+    if (wanted === 'ACTIVE') {
+      await this._create(input, state, ids, save);
+    }
+
+    // Pausing first, so a budget edit Meta refuses never keeps it spending
+    if (wanted === 'PAUSED') {
+      await this._status(input, ids, save);
+      await this._budget(input, ids, save);
+    } else {
+      await this._budget(input, ids, save);
+      await this._status(input, ids, save);
+    }
+    return state;
+  }
+
+  private async _create(
+    input: AdsSyncInput,
+    state: AdsSyncState,
+    ids: MetaExternalIds,
+    save: () => Promise<void>
+  ) {
+    const { externalId: act, accessToken: token } = input.account;
+    const { campaign } = input;
+
+    if (!state.nativeType) {
+      state.nativeType = await this._nativeType(input, ids);
+    }
+
+    if (!state.interests.length && campaign.interests.length) {
+      for (const label of campaign.interests) {
+        const found = await this._graph('/search', token, {
+          type: 'adinterest',
+          q: label,
+          limit: '1',
+        });
+        state.interests.push({
+          label,
+          ids: (found.data || [])
+            .slice(0, 1)
+            .map((interest: any) => String(interest.id)),
+        });
+      }
+    }
+
+    if (!ids.campaignId) {
+      const created = await this._post(`/${act}/campaigns`, token, {
+        name: campaign.name,
+        objective: state.nativeType,
+        status: 'PAUSED',
+        special_ad_categories: [],
+      });
+      ids.campaignId = created.id as string;
+      ids.status[created.id] = 'PAUSED';
+      await save();
+    }
+
+    if (!ids.adSetId) {
+      const interestIds = state.interests.flatMap((interest) => interest.ids);
+      const pixelEvent = META_PIXEL_EVENTS[state.nativeType];
+      const created = await this._post(`/${act}/adsets`, token, {
+        name: `Ages ${campaign.ageMin} to ${campaign.ageMax}`,
+        campaign_id: ids.campaignId,
+        daily_budget: input.dailyBudgetCents,
+        billing_event: 'IMPRESSIONS',
+        optimization_goal: META_OPTIMIZATION_GOALS[state.nativeType],
+        bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+        ...(pixelEvent && ids.pixelId
+          ? {
+              promoted_object: {
+                pixel_id: ids.pixelId,
+                custom_event_type: pixelEvent,
+              },
+            }
+          : {}),
+        targeting: {
+          age_min: campaign.ageMin,
+          age_max: campaign.ageMax,
+          geo_locations: { countries: [input.account.country] },
+          ...(interestIds.length
+            ? {
+                flexible_spec: [
+                  { interests: interestIds.map((id) => ({ id })) },
+                ],
+              }
+            : {}),
+        },
+        status: 'PAUSED',
+      });
+      ids.adSetId = created.id as string;
+      ids.budgetCents = input.dailyBudgetCents;
+      ids.status[created.id] = 'PAUSED';
+      await save();
+    }
+
+    for (const variant of input.variants) {
+      if (ids.ads[variant.code]) {
+        continue;
+      }
+      if (!ids.creatives[variant.code]) {
+        const media = await this._media(input, variant, ids, save);
+        const link = adTrackingUrl(
+          campaign.landingUrl,
+          'meta',
+          campaign.trackingKey,
+          variant.code
+        );
+        const created = await this._post(`/${act}/adcreatives`, token, {
+          object_story_spec: {
+            page_id: input.account.pageId,
+            ...(media.videoId
+              ? {
+                  video_data: {
+                    video_id: media.videoId,
+                    message: variant.copyText,
+                    call_to_action: { type: 'LEARN_MORE', value: { link } },
+                  },
+                }
+              : {
+                  link_data: {
+                    message: variant.copyText,
+                    link,
+                    image_hash: media.hash,
+                  },
+                }),
+          },
+        });
+        ids.creatives[variant.code] = created.id;
+        await save();
+      }
+      const created = await this._post(`/${act}/ads`, token, {
+        name: variant.code,
+        adset_id: ids.adSetId,
+        creative: { creative_id: ids.creatives[variant.code] },
+        status: 'PAUSED',
+      });
+      ids.ads[variant.code] = created.id;
+      ids.status[created.id] = 'PAUSED';
+      await save();
+    }
+  }
+
+  // C1-5: sales and leads need the account's pixel, else they run as traffic
+  private async _nativeType(input: AdsSyncInput, ids: MetaExternalIds) {
+    if (input.campaign.objective === 'AWARENESS') {
+      return 'OUTCOME_AWARENESS';
+    }
+    const pixels = await this._graph(
+      `/${input.account.externalId}/adspixels`,
+      input.account.accessToken,
+      { fields: 'id', limit: '1' }
+    );
+    const pixelId = pixels.data?.[0]?.id;
+    if (!pixelId) {
+      return 'OUTCOME_TRAFFIC';
+    }
+    ids.pixelId = String(pixelId);
+    return input.campaign.objective === 'SALES'
+      ? 'OUTCOME_SALES'
+      : 'OUTCOME_LEADS';
+  }
+
+  // One upload per asset url, shared by the variants that use it
+  private async _media(
+    input: AdsSyncInput,
+    variant: AdsSyncVariant,
+    ids: MetaExternalIds,
+    save: () => Promise<void>
+  ) {
+    const { externalId: act, accessToken: token } = input.account;
+    const url = variant.asset.url;
+    if (!ids.media[url]) {
+      if (variant.asset.kind === 'VIDEO') {
+        const video = await this._post(`/${act}/advideos`, token, {
+          file_url: url,
+        });
+        ids.media[url] = { videoId: video.id };
+      } else {
+        const image = await this._post(`/${act}/adimages`, token, { url });
+        const hash = Object.values<any>(image.images || {})[0]?.hash;
+        if (!hash) {
+          throw new AdsSyncError(
+            'ERROR',
+            `Meta did not take the image ${variant.asset.name}`
+          );
+        }
+        ids.media[url] = { hash };
+      }
+      await save();
+    }
+    return ids.media[url];
+  }
+
+  private async _budget(
+    input: AdsSyncInput,
+    ids: MetaExternalIds,
+    save: () => Promise<void>
+  ) {
+    if (!ids.adSetId || ids.budgetCents === input.dailyBudgetCents) {
+      return;
+    }
+    await this._post(`/${ids.adSetId}`, input.account.accessToken, {
+      daily_budget: input.dailyBudgetCents,
+    });
+    ids.budgetCents = input.dailyBudgetCents;
+    await save();
+  }
+
+  // Pausing goes top-down so spending stops with the first call; activating
+  // goes bottom-up so the campaign goes live last. The ad of a variant that is
+  // no longer enabled is paused.
+  private async _status(
+    input: AdsSyncInput,
+    ids: MetaExternalIds,
+    save: () => Promise<void>
+  ) {
+    const wanted = input.campaign.wanted;
+    const enabled = new Set(input.variants.map((variant) => variant.code));
+    const ads = Object.entries(ids.ads).map(
+      ([code, id]): [string, AdWantedStatus] => [
+        id,
+        wanted === 'ACTIVE' && enabled.has(code) ? 'ACTIVE' : 'PAUSED',
+      ]
+    );
+    const parents: [string, AdWantedStatus][] = [
+      ids.campaignId,
+      ids.adSetId,
+    ].flatMap((id) => (id ? [[id, wanted] as [string, AdWantedStatus]] : []));
+    const ordered =
+      wanted === 'PAUSED'
+        ? [...parents, ...ads]
+        : [...ads, ...parents.reverse()];
+
+    for (const [id, status] of ordered) {
+      if (ids.status[id] === status) {
+        continue;
+      }
+      await this._post(`/${id}`, input.account.accessToken, { status });
+      ids.status[id] = status;
+      await save();
+    }
   }
 }
