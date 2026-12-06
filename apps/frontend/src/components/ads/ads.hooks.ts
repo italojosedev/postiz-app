@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import useSWR from 'swr';
 import { useMediaQuery } from '@mantine/hooks';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
-import { startingDeployments } from '@gitroom/frontend/components/ads/ads.format';
+import { pendingDeployments } from '@gitroom/frontend/components/ads/ads.format';
 
 export type AdCampaignStatus =
   | 'DRAFTING'
@@ -225,7 +225,8 @@ export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
   | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null }
-  | { ok: false; reason: 'NO_ACCOUNT' };
+  | { ok: false; reason: 'NO_ACCOUNT' }
+  | { ok: false; reason: 'SYNC_UNAVAILABLE' };
 
 // Short keys the screen translates, see AdRunningResult of the backend
 export interface AdRunningResult {
@@ -328,7 +329,8 @@ export interface AdAccountView {
   currency: AdCurrency;
   country: string;
   pageName: string | null;
-  connectedBy: { id: string; name: string | null };
+  // null once the person who connected it is gone
+  connectedBy: { id: string; name: string | null } | null;
   connectedAt: string;
   status: 'CONNECTED' | 'EXPIRED';
   expiredAt: string | null;
@@ -458,7 +460,7 @@ export const useAdCounts = (
 };
 
 // While the agent writes, the lines are read again every 2 seconds; while a
-// platform starts, every 3 seconds
+// platform starts or turns off, every 3 seconds
 export const useAdCampaign = (id: string | null) => {
   const fetch = useFetch();
   const load = useCallback(async () => {
@@ -468,7 +470,7 @@ export const useAdCampaign = (id: string | null) => {
     refreshInterval: (data) =>
       data?.status === 'DRAFTING'
         ? 2000
-        : data && startingDeployments(data).length
+        : data && pendingDeployments(data).length
         ? 3000
         : 0,
   });

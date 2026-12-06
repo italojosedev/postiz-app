@@ -55,7 +55,7 @@ const AccountRow: FC<{
       <span className="truncate text-[14px]">{account.organization.name}</span>
       <div className="flex min-w-0 flex-col">
         <span className="truncate text-[14px]">
-          {account.connectedBy.name || t('ads_none', '—')}
+          {account.connectedBy?.name || t('ads_none', '—')}
         </span>
         <small className="text-[12px] text-textItemBlur">
           {dayjs(account.connectedAt).format('MMM D')}

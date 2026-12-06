@@ -324,6 +324,65 @@ describe('PlatformsTab', () => {
     ).toBeTruthy();
   });
 
+  it('a connected platform a running campaign was not started on says why', () => {
+    render(
+      <PlatformsTab
+        campaign={campaign({
+          status: 'ACTIVE',
+          platforms: ['META', 'GOOGLE_ADS'],
+          deployments: [deployment('GOOGLE_ADS', { syncStatus: 'SYNCED' })],
+        })}
+      />
+    );
+    expect(
+      within(card('META')).getByText(
+        'Not part of this campaign. It was started before this account was connected.'
+      )
+    ).toBeTruthy();
+    expect(
+      within(card('META')).queryByText('Runs here once someone presses Start.')
+    ).toBeNull();
+  });
+
+  it('after a pause a platform says it is turning off, or that it could not', () => {
+    render(
+      <PlatformsTab
+        campaign={campaign({
+          status: 'PAUSED',
+          deployments: [
+            deployment('META', { nativeType: 'OUTCOME_SALES' }),
+            deployment('GOOGLE_ADS', {
+              syncStatus: 'FAILED',
+              syncError: 'RATE_LIMITED',
+              nativeType: 'SEARCH',
+            }),
+          ],
+        })}
+      />
+    );
+    const meta = within(card('META'));
+    expect(meta.getByText('Turning off…')).toBeTruthy();
+    expect(meta.queryByText('Starting…')).toBeNull();
+    expect(meta.queryByText('In sync')).toBeNull();
+    const google = within(card('GOOGLE_ADS'));
+    const failed = google.getByText(
+      'Could not turn off: The platform asked to wait, it will try again'
+    );
+    expect(failed.className).toContain('text-[#f97066]');
+  });
+
+  it('an ended campaign turns off like a paused one', () => {
+    render(
+      <PlatformsTab
+        campaign={campaign({
+          status: 'ENDED',
+          deployments: [deployment('META', { nativeType: 'OUTCOME_SALES' })],
+        })}
+      />
+    );
+    expect(within(card('META')).getByText('Turning off…')).toBeTruthy();
+  });
+
   it('tracking links use the first variant code', () => {
     render(<PlatformsTab campaign={campaign()} />);
     expect(

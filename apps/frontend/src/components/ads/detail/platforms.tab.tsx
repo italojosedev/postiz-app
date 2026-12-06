@@ -11,7 +11,10 @@ import type {
   AdPlatform,
   AdSyncErrorReason,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  formatAdMoney,
+  turnsOff,
+} from '@gitroom/frontend/components/ads/ads.format';
 import {
   PlatformIcons,
   useObjectiveLabels,
@@ -47,7 +50,7 @@ const useNativeTypeLabels = (): Record<string, string> => {
   };
 };
 
-const useSyncErrorLabels = (): Record<AdSyncErrorReason, string> => {
+export const useSyncErrorLabels = (): Record<AdSyncErrorReason, string> => {
   const t = useT();
   return {
     ACCOUNT_EXPIRED: t(
@@ -71,13 +74,17 @@ const useSyncErrorLabels = (): Record<AdSyncErrorReason, string> => {
   };
 };
 
-const SyncBadge: FC<{ deployment: AdDeploymentView; leftOut: number }> = ({
-  deployment,
-  leftOut,
-}) => {
+// After a Pause or an End (off) the sync turns the platform off: until it
+// is done it is not "In sync", and a failure is one to turn it off
+const SyncBadge: FC<{
+  deployment: AdDeploymentView;
+  leftOut: number;
+  off: boolean;
+}> = ({ deployment, leftOut, off }) => {
   const t = useT();
   const errors = useSyncErrorLabels();
   const { account, syncStatus, syncError } = deployment;
+  const reason = errors[syncError as AdSyncErrorReason] || errors.ERROR;
 
   if (account.status === 'EXPIRED') {
     return (
@@ -92,16 +99,20 @@ const SyncBadge: FC<{ deployment: AdDeploymentView; leftOut: number }> = ({
   if (syncStatus === 'PENDING') {
     return (
       <span className="text-[13px] text-textItemBlur">
-        {t('ads_platform_starting', 'Starting…')}
+        {off
+          ? t('ads_platform_turning_off', 'Turning off…')
+          : t('ads_platform_starting', 'Starting…')}
       </span>
     );
   }
   if (syncStatus === 'FAILED') {
     return (
       <span className={`text-[13px] ${red}`}>
-        {t('ads_platform_failed', 'Failed: {{reason}}', {
-          reason: errors[syncError as AdSyncErrorReason] || errors.ERROR,
-        })}
+        {off
+          ? t('ads_platform_not_off', 'Could not turn off: {{reason}}', {
+              reason,
+            })
+          : t('ads_platform_failed', 'Failed: {{reason}}', { reason })}
       </span>
     );
   }
@@ -440,7 +451,13 @@ const DeploymentCard: FC<{
           total: money(campaign.dailyBudgetCents, true),
         }
       )}
-      badge={<SyncBadge deployment={deployment} leftOut={leftOut} />}
+      badge={
+        <SyncBadge
+          deployment={deployment}
+          leftOut={leftOut}
+          off={turnsOff(campaign.status)}
+        />
+      }
     >
       {body()}
     </Card>
@@ -526,6 +543,7 @@ export const PlatformsTab: FC<{
 }> = ({ campaign, mobile }) => {
   const t = useT();
   const deployments = campaign.deployments || [];
+  const started = deployments.length > 0;
   const platforms = [
     ...new Set([
       ...campaign.platforms,
@@ -559,10 +577,17 @@ export const PlatformsTab: FC<{
               platform={platform}
               dashed
               subtitle={
-                connected
+                // Start runs an APPROVED campaign on every connected
+                // platform; one started already keeps its platforms
+                connected && (campaign.status === 'APPROVED' || !started)
                   ? t(
                       'ads_platform_not_started',
                       'Runs here once someone presses Start.'
+                    )
+                  : connected
+                  ? t(
+                      'ads_platform_not_part',
+                      'Not part of this campaign. It was started before this account was connected.'
                     )
                   : t(
                       'ads_platform_not_connected',

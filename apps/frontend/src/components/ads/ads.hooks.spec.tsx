@@ -206,6 +206,51 @@ describe('useAdCampaign', () => {
   });
 });
 
+describe('useAdCampaign while turning off', () => {
+  it('polls while a paused campaign has a platform still turning off', async () => {
+    vi.useFakeTimers();
+    const deployment = (syncStatus: string) => ({
+      platform: 'META',
+      account: { id: 'a1', name: 'Gamelo Ads', status: 'CONNECTED' },
+      syncStatus,
+    });
+    fetch
+      .mockResolvedValueOnce(
+        answer({
+          id: 'c1',
+          status: 'PAUSED',
+          deployments: [deployment('PENDING')],
+        })
+      )
+      .mockResolvedValue(
+        answer({
+          id: 'c1',
+          status: 'PAUSED',
+          deployments: [deployment('FAILED')],
+        })
+      );
+
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        {children}
+      </SWRConfig>
+    );
+    const { result } = renderHook(() => useAdCampaign('c1').data, {
+      wrapper,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.current?.deployments[0].syncStatus).toBe('FAILED');
+
+    // it could not turn off: nothing left to wait for
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('adAccountActions', () => {
   it('calls the ad account routes with the platform slug', async () => {
     fetch.mockResolvedValue(answer({ url: 'https://example.com' }));

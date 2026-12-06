@@ -89,15 +89,20 @@ export const serverMessage = (body: unknown) => {
     : '';
 };
 
-// The platforms still starting. One on an expired account is not synced, so
-// it would wait forever
-export const startingDeployments = ({
+// The platforms the sync has not reached yet: starting, or turning off after
+// a Pause or an End. One on an expired account is not synced, so it would
+// wait forever
+export const pendingDeployments = ({
   deployments,
 }: Pick<AdCampaignView, 'deployments'>) =>
   (deployments || []).filter(
     ({ syncStatus, account }) =>
       syncStatus === 'PENDING' && account.status === 'CONNECTED'
   );
+
+// A paused or ended campaign has its platforms turned off by the sync
+export const turnsOff = (status: AdCampaignView['status']) =>
+  status === 'PAUSED' || status === 'ENDED';
 
 // Same rule as maskExternalId of the backend AdsAccountsService, for the ids
 // of the accounts to choose from, which come whole

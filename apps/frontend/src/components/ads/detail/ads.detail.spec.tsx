@@ -383,6 +383,61 @@ describe('AdsDetail', () => {
     expect(screen.getByText('Pause')).toBeTruthy();
   });
 
+  it('a SYNC_UNAVAILABLE answer asks to try again and shows Start again', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'SYNC_UNAVAILABLE' },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Could not start now, try again in a minute.',
+        'warning'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+    expect(screen.queryByText('Connect an ad account first')).toBeNull();
+  });
+
+  it('a paused campaign says what is still turning off and what could not', () => {
+    const deployment = (platform: string, over: any = {}) => ({
+      platform,
+      account: { id: `a-${platform}`, name: 'Ads', status: 'CONNECTED' },
+      dailyBudgetCents: 2000,
+      nativeType: 'NATIVE',
+      texts: [] as any[],
+      interests: [] as any[],
+      syncStatus: 'PENDING',
+      syncError: null as any,
+      syncedAt: null as any,
+      ...over,
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'PAUSED',
+          platforms: ['META', 'GOOGLE_ADS'],
+          deployments: [
+            deployment('META'),
+            deployment('GOOGLE_ADS', {
+              syncStatus: 'FAILED',
+              syncError: 'REJECTED',
+            }),
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Turning off on Meta…')).toBeTruthy();
+    const failed = screen.getByText(
+      'Could not turn off on Google Ads: The platform refused the ads'
+    );
+    expect(failed.className).toContain('text-[#f97066]');
+    expect(screen.queryByText('Start')).toBeNull();
+    expect(screen.getByText('Resume')).toBeTruthy();
+  });
+
   it('an ACTIVE campaign offers Pause, Edit and End', () => {
     render(<AdsDetail campaign={{ ...approved(), status: 'ACTIVE' }} />);
     expect(screen.getByText('Pause')).toBeTruthy();

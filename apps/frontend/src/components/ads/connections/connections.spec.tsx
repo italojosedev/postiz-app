@@ -128,6 +128,19 @@ describe('AdsConnections', () => {
     expect(screen.getByText('Connected')).toBeTruthy();
   });
 
+  it('an account whose connector is gone shows a dash', () => {
+    state.accounts = [
+      account('a1', {
+        connectedBy: null,
+        campaigns: { running: 1, paused: 0 },
+      }),
+    ];
+    render(<AdsConnections />);
+    expect(screen.getByText('Gamelo Ads')).toBeTruthy();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Lena Park')).toBeNull();
+  });
+
   it('an expired account shows the banner and Reconnect', async () => {
     state.accounts = [account('a1'), expired()];
     render(<AdsConnections />);

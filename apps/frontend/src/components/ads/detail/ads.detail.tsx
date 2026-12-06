@@ -12,6 +12,7 @@ import {
   AdCampaignView,
   AdCheck,
   AdDecision,
+  AdSyncErrorReason,
   useAdActions,
   useAdCampaign,
   useAdLimits,
@@ -19,7 +20,8 @@ import {
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
   formatAdMoney,
-  startingDeployments,
+  pendingDeployments,
+  turnsOff,
 } from '@gitroom/frontend/components/ads/ads.format';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
 import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
@@ -38,7 +40,10 @@ import {
   VariantsMatrix,
 } from '@gitroom/frontend/components/ads/detail/variants.matrix';
 import { MobileAdsDetail } from '@gitroom/frontend/components/ads/detail/mobile.ads.detail';
-import { PlatformsTab } from '@gitroom/frontend/components/ads/detail/platforms.tab';
+import {
+  PlatformsTab,
+  useSyncErrorLabels,
+} from '@gitroom/frontend/components/ads/detail/platforms.tab';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 
 const buttons = {
@@ -66,6 +71,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const { mutate } = useSWRConfig();
   const actions = useAdActions();
   const objectives = useObjectiveLabels();
+  const syncErrors = useSyncErrorLabels();
   const { data: limits } = useAdLimits([campaign.organization.id]);
 
   const [busy, setBusy] = useState(false);
@@ -75,7 +81,15 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
 
   const { id, status, currency } = campaign;
   // Start again only once no platform is still starting
-  const starting = startingDeployments(campaign);
+  const pending = pendingDeployments(campaign);
+  const starting = status === 'APPROVED' ? pending : [];
+  // After a Pause or an End, what the sync has not turned off yet or could not
+  const turningOff = turnsOff(status) ? pending : [];
+  const notOff = turnsOff(status)
+    ? (campaign.deployments || []).filter(
+        ({ syncStatus }) => syncStatus === 'FAILED'
+      )
+    : [];
   const money = (cents: number, whole = false) =>
     formatAdMoney(cents, currency, { whole });
 
@@ -108,6 +122,18 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       const { data } = result;
       if ('reason' in data && data.reason === 'NO_ACCOUNT') {
         setNoAccount(true);
+        return;
+      }
+      // the platforms are left failed, so Start shows again
+      if ('reason' in data && data.reason === 'SYNC_UNAVAILABLE') {
+        toaster.show(
+          t(
+            'ads_sync_unavailable',
+            'Could not start now, try again in a minute.'
+          ),
+          'warning'
+        );
+        refresh();
         return;
       }
       if ('reason' in data) {
@@ -310,6 +336,28 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
               )}
         </span>
       )}
+      {!!turningOff.length && (
+        <span className="text-[12px] text-textItemBlur">
+          {t('ads_turning_off_on', 'Turning off on {{platforms}}…', {
+            platforms: turningOff
+              .map(({ platform }) => platformName(platform))
+              .join(', '),
+          })}
+        </span>
+      )}
+      {notOff.map(({ platform, syncError }) => (
+        <span key={platform} className="text-[12px] text-[#f97066]">
+          {t(
+            'ads_not_off_on',
+            'Could not turn off on {{platform}}: {{reason}}',
+            {
+              platform: platformName(platform),
+              reason:
+                syncErrors[syncError as AdSyncErrorReason] || syncErrors.ERROR,
+            }
+          )}
+        </span>
+      ))}
     </div>
   );
 
