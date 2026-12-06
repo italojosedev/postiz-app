@@ -1,0 +1,43 @@
+import dayjs from 'dayjs';
+import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import type { AdCurrency } from '@gitroom/frontend/components/ads/ads.hooks';
+import type {
+  SalesPeriod,
+  SalesPlanRates,
+} from '@gitroom/frontend/components/sales/sales.hooks';
+
+export type ScoreTone = 'high' | 'mid' | 'low' | 'off';
+
+export const formatSalesMoney = (cents: number, currency: string) =>
+  formatAdMoney(cents, currency as AdCurrency, { whole: true });
+
+// Each step needs the next one divided by its rate: contacts -> replies ->
+// meetings -> proposals -> won
+export const reverseFunnel = (
+  goalCents: number,
+  ticketCents: number,
+  rates: SalesPlanRates,
+  period: SalesPeriod
+) => {
+  const back = (next: number, rate: number) => Math.ceil((next * 100) / rate);
+  const won = Math.ceil(goalCents / ticketCents);
+  const proposals = back(won, rates.won);
+  const meetings = back(proposals, rates.proposal);
+  const replies = back(meetings, rates.meeting);
+  const contacts = back(replies, rates.reply);
+  const weeks = period === 'QUARTER' ? 13 : 4;
+  return {
+    won,
+    proposals,
+    meetings,
+    replies,
+    contacts,
+    perWeek: Math.ceil(contacts / weeks),
+  };
+};
+
+export const fitTone = (score: number, disqualified: boolean): ScoreTone =>
+  disqualified ? 'off' : score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low';
+
+export const daysIn = (date: string | Date) =>
+  Math.max(0, dayjs().diff(dayjs(date), 'day'));
