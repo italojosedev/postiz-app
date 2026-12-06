@@ -17,7 +17,11 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => t,
 }));
 
-const state = vi.hoisted(() => ({ plan: {} as any, plans: [] as any[] }));
+const state = vi.hoisted(() => ({
+  plan: {} as any,
+  plans: [] as any[],
+  error: undefined as any,
+}));
 const createPlan = vi.hoisted(() => vi.fn());
 const updatePlan = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
@@ -52,8 +56,14 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   ...(await original<
     typeof import('@gitroom/frontend/components/sales/sales.hooks')
   >()),
-  useSalesPlan: () => ({ data: state.plan }),
-  useSalesPlans: () => ({ data: state.plans }),
+  useSalesPlan: () => ({
+    data: state.error ? undefined : state.plan,
+    error: state.error,
+  }),
+  useSalesPlans: () => ({
+    data: state.error ? undefined : state.plans,
+    error: state.error,
+  }),
   useSalesSettings: () => ({ data: { currency: 'BRL' } }),
   useSalesActions: () => ({
     createPlan,
@@ -103,6 +113,7 @@ describe('plans', () => {
   beforeEach(() => {
     state.plan = plan();
     state.plans = [];
+    state.error = undefined;
     createPlan.mockResolvedValue({ ok: true, data: { id: 'new1' } });
     updatePlan.mockResolvedValue({ ok: true, data: plan() });
   });
@@ -227,6 +238,23 @@ describe('plans', () => {
       )
     ).toBe(true);
     await waitFor(() => expect(push).toHaveBeenCalledWith('/sales/plans/new1'));
+  });
+
+  it('a plan that fails to load shows the error and a link back, not Loading', () => {
+    state.error = new Error('404');
+    render(<PlanEditor id="missing" />);
+    expect(screen.getByText('This plan could not be loaded.')).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Sales plans' }).getAttribute('href')
+    ).toBe('/sales/plans');
+    expect(screen.queryByText('Loading')).toBeNull();
+  });
+
+  it('a plans list that fails to load shows the error, not the presets', () => {
+    state.error = new Error('500');
+    render(<PlansList />);
+    expect(screen.getByText('The plans could not be loaded.')).toBeTruthy();
+    expect(screen.queryByTestId('preset-physical_services')).toBeNull();
   });
 
   it('the mobile outline renders the funnel line of frame 20', () => {

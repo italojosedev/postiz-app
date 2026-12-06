@@ -516,7 +516,7 @@ const Editor: FC<{ plan: SalesPlanView }> = ({ plan }) => {
     <div className="rounded-[8px] border border-[#ffac30]/40 bg-[#ffac30]/10 px-[14px] py-[8px] text-[13px]">
       {t(
         'sales_preset_banner',
-        'Starting values from research — replace with your own after 30 days. Conversion rates come from vendor benchmarks, not your pipeline.'
+        'Starting values from public benchmarks and our estimates — replace with your own after 30 days.'
       )}
     </div>
   );
@@ -602,12 +602,24 @@ const Editor: FC<{ plan: SalesPlanView }> = ({ plan }) => {
 // S#8, and the phone's numbers and outline (frame 20)
 export const PlanEditor: FC<{ id: string }> = ({ id }) => {
   const t = useT();
-  const { data: plan } = useSalesPlan(id);
+  const { data: plan, error } = useSalesPlan(id);
 
   return (
     <SalesLayout active="plans">
       {plan ? (
         <Editor key={plan.id} plan={plan} />
+      ) : error ? (
+        <div className="flex flex-wrap items-center justify-between gap-[10px] rounded-[10px] border border-[#f97066]/50 p-[12px] text-[#f97066]">
+          <span>
+            {t('sales_plan_load_failed', 'This plan could not be loaded.')}
+          </span>
+          <Link
+            href="/sales/plans"
+            className="h-[36px] px-[14px] flex items-center rounded-[8px] bg-btnSimple text-newTextColor"
+          >
+            {t('sales_plans_back', 'Sales plans')}
+          </Link>
+        </div>
       ) : (
         <span className="text-[13px] text-textItemBlur">
           {t('sales_loading', 'Loading')}

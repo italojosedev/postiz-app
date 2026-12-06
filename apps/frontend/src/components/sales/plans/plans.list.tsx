@@ -161,7 +161,7 @@ export const PlansList: FC = () => {
   const toaster = useToaster();
   const mobile = useIsMobile();
   const actions = useSalesActions();
-  const { data: plans } = useSalesPlans();
+  const { data: plans, error } = useSalesPlans();
   const { data: settings } = useSalesSettings();
   const presets = useSalesPresets();
   const [busy, setBusy] = useState(false);
@@ -189,7 +189,11 @@ export const PlansList: FC = () => {
     router.push(`/sales/plans/${result.data.id}`);
   };
 
-  const body = (
+  const body = error ? (
+    <div className="rounded-[10px] border border-[#f97066]/50 p-[12px] text-[#f97066]">
+      {t('sales_plans_load_failed', 'The plans could not be loaded.')}
+    </div>
+  ) : (
     <>
       {!!plans?.length && (
         <div

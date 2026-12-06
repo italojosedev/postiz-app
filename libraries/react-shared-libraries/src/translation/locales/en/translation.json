@@ -1830,7 +1830,7 @@
   "sales_preset_badge": "Preset: {{name}}",
   "sales_delete_plan": "Delete plan",
   "sales_save_plan": "Save plan",
-  "sales_preset_banner": "Starting values from research — replace with your own after 30 days. Conversion rates come from vendor benchmarks, not your pipeline.",
+  "sales_preset_banner": "Starting values from public benchmarks and our estimates — replace with your own after 30 days.",
   "sales_tab_numbers": "Numbers",
   "sales_tab_map": "Map",
   "sales_mind_map": "Mind map",
@@ -1908,5 +1908,7 @@
   "sales_preset_saas_tag_0": "PLG",
   "sales_preset_saas_tag_1": "Dunning",
   "sales_preset_saas_markdown": "Starting values — replace with your own after 30 days.\n## Offers\n- Trial without card\n- Price per brand, discount from 5 brands\n## Cadence\n- Human touch on WhatsApp when they connect 3 or more channels or add 3 or more brands\n- Dunning from 3 days before to 7 days after a failed charge\n## Objections\n- Price: annual plan with a Pix discount\n## Recovery & LGPD\n- Win-back of cancelled plans\n- Explicit WhatsApp opt-in at sign-up",
-  "sales_icp_card_note": "Find businesses and the Fit score read these fields."
+  "sales_icp_card_note": "Find businesses and the Fit score read these fields.",
+  "sales_plan_load_failed": "This plan could not be loaded.",
+  "sales_plans_load_failed": "The plans could not be loaded."
 }
