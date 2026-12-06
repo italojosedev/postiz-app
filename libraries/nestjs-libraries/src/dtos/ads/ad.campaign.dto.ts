@@ -266,3 +266,20 @@ export class AdLimitsDto {
   @Type(() => AdLimitRowDto)
   rows: AdLimitRowDto[];
 }
+
+export const AD_BRIEF_MAX = 2000;
+
+// What the agent drafts from
+export class AdRedraftDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(AD_BRIEF_MAX)
+  brief: string;
+}
+
+export class AdDraftStartDto extends AdRedraftDto {
+  @IsString()
+  @IsNotEmpty()
+  organizationId: string;
+}

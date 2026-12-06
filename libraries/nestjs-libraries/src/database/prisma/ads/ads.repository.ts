@@ -97,6 +97,21 @@ export interface AdDraftState {
   lines: AdDraftLine[];
 }
 
+export type AdDraftFailureReason =
+  | 'NO_AUDIENCE'
+  | 'NO_LANDING'
+  | 'NO_MEDIA'
+  | 'LIMIT_FULL'
+  | 'TIMEOUT'
+  | 'ERROR';
+
+// AdCampaign.draftFailure: line is 1-based, as people see it
+export interface AdDraftFailure {
+  line: number;
+  key: AdDraftLineKey;
+  reason: AdDraftFailureReason;
+}
+
 // The campaign columns a line of the agent writes
 export type AdDraftColumns = Partial<
   Pick<
@@ -180,6 +195,31 @@ const liveStatuses = [
 
 const newTrackingKey = () => `uc_${randomBytes(3).toString('hex')}`;
 
+// A tracking key that is already taken aborts the write, so it is tried again
+// with a new key
+const withTrackingKey = async <T>(
+  write: (trackingKey: string) => Promise<T>
+) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write(newTrackingKey());
+    } catch (err) {
+      const taken =
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002';
+      if (!taken || attempt >= 4) {
+        throw err;
+      }
+    }
+  }
+};
+
+// The Draft tab shows the drafts the agent is still writing
+const withDrafting = (statuses: AdCampaignStatus[]) =>
+  statuses.includes(AdCampaignStatus.DRAFT)
+    ? [...statuses, AdCampaignStatus.DRAFTING]
+    : statuses;
+
 // "Image A", "Video B": the letter comes from the position
 const assetLabel = (kind: AdAssetKind, position: number) =>
   `${kind === AdAssetKind.VIDEO ? 'Video' : 'Image'} ${String.fromCharCode(
@@ -234,50 +274,58 @@ export class AdsRepository {
 
   // Campaign, copies and assets in one transaction. A tracking key that is
   // already taken aborts the transaction, so the whole write is tried again
-  async create(orgId: string, userId: string, data: AdDraftInput) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await this._transaction.model.$transaction(async (tx) => {
-          const media = await this.mediaKinds(tx, orgId, data.assets);
-          const { id } = await tx.adCampaign.create({
-            data: {
-              organizationId: orgId,
-              createdById: userId,
-              trackingKey: newTrackingKey(),
-              ...campaignData(data),
-              copies: {
-                create: data.copies.map((copy, position) => ({
-                  position,
-                  name: copy.name,
-                  text: copy.text,
-                  author: copy.author,
-                  authorId: copy.author === AdAuthor.HUMAN ? userId : null,
-                  originalAiText: copy.originalAiText,
-                })),
-              },
-              assets: {
-                create: data.assets.map((asset, position) => ({
-                  position,
-                  mediaId: asset.mediaId,
-                  kind: media[asset.mediaId],
-                  label: assetLabel(media[asset.mediaId], position),
-                })),
-              },
+  create(orgId: string, userId: string, data: AdDraftInput) {
+    return withTrackingKey((trackingKey) =>
+      this._transaction.model.$transaction(async (tx) => {
+        const media = await this.mediaKinds(tx, orgId, data.assets);
+        const { id } = await tx.adCampaign.create({
+          data: {
+            organizationId: orgId,
+            createdById: userId,
+            trackingKey,
+            ...campaignData(data),
+            copies: {
+              create: data.copies.map((copy, position) => ({
+                position,
+                name: copy.name,
+                text: copy.text,
+                author: copy.author,
+                authorId: copy.author === AdAuthor.HUMAN ? userId : null,
+                originalAiText: copy.originalAiText,
+              })),
             },
-            select: { id: true },
-          });
-
-          return { id };
+            assets: {
+              create: data.assets.map((asset, position) => ({
+                position,
+                mediaId: asset.mediaId,
+                kind: media[asset.mediaId],
+                label: assetLabel(media[asset.mediaId], position),
+              })),
+            },
+          },
+          select: { id: true },
         });
-      } catch (err) {
-        const taken =
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === 'P2002';
-        if (!taken || attempt >= 4) {
-          throw err;
-        }
-      }
-    }
+
+        return { id };
+      })
+    );
+  }
+
+  // An empty campaign the agent drafts from the brief: nobody created it
+  createDrafting(orgId: string, brief: string) {
+    return withTrackingKey((trackingKey) =>
+      this._campaign.model.adCampaign.create({
+        data: {
+          organizationId: orgId,
+          status: AdCampaignStatus.DRAFTING,
+          createdByAi: true,
+          brief,
+          trackingKey,
+          audience: { ageMin: null, ageMax: null, interests: [] },
+        },
+        select: { id: true },
+      })
+    );
   }
 
   // Rows that are not in the input are soft-deleted, the others are updated by
@@ -400,7 +448,9 @@ export class AdsRepository {
       where: {
         organizationId: { in: orgIds },
         deletedAt: null,
-        ...(filter.statuses ? { status: { in: filter.statuses } } : {}),
+        ...(filter.statuses
+          ? { status: { in: withDrafting(filter.statuses) } }
+          : {}),
         ...(filter.madeBy ? { createdByAi: filter.madeBy === 'AI' } : {}),
       },
       include: rowInclude,
@@ -432,6 +482,9 @@ export class AdsRepository {
     for (const group of groups) {
       counts[group.status] = group._count._all;
     }
+    // counted once, in the Draft tab
+    counts[AdCampaignStatus.DRAFT] += counts[AdCampaignStatus.DRAFTING];
+    counts[AdCampaignStatus.DRAFTING] = 0;
 
     return counts;
   }
@@ -922,8 +975,9 @@ export class AdsRepository {
 
   // One line of the agent: the line in draftLines (in place of the one with
   // the same key), its columns, and the copy or the assets it wrote, in one
-  // transaction. Only while the campaign is DRAFTING and as it was read: false
-  // means it was stopped (or changed) first and nothing was written
+  // transaction. Only while the campaign is DRAFTING, as it was read, and the
+  // line (or its copy) is not written by a person: false means nothing was
+  // written
   writeDraftLine(
     id: string,
     line: AdDraftLine,
@@ -940,19 +994,21 @@ export class AdsRepository {
         return false;
       }
 
-      // the AI copy of this line is rewritten, anything else gets a new row
+      // a person may have written the line since the agent read it (a run
+      // that was ended can still have a call in flight)
+      const stored = state.lines.find(({ key }) => key === line.key);
       const copy =
         rows.copy && line.copyId
           ? await tx.adCopy.findFirst({
-              where: {
-                id: line.copyId,
-                adCampaignId: id,
-                author: AdAuthor.AI,
-                deletedAt: null,
-              },
-              select: { id: true },
+              where: { id: line.copyId, adCampaignId: id, deletedAt: null },
+              select: { id: true, author: true },
             })
           : null;
+      if (stored?.author === 'HUMAN' || copy?.author === AdAuthor.HUMAN) {
+        return false;
+      }
+
+      // the AI copy of this line is rewritten, a missing one gets a new row
       const entry = rows.copy
         ? { ...line, copyId: copy?.id ?? randomUUID() }
         : line;

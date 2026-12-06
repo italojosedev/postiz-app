@@ -35,6 +35,7 @@ import {
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
+import { TemporalService } from 'nestjs-temporal-core';
 
 const BRIEF_URL = 'https://shop.example.com/spring';
 
@@ -150,7 +151,8 @@ describe('AdsDraftService', () => {
       ctx.repository,
       ads,
       brand as unknown as BrandContextService,
-      openai as unknown as OpenaiService
+      openai as unknown as OpenaiService,
+      {} as TemporalService
     );
     imageA = await ctx.seedMedia(ctx.a.id, 'image');
     await setAudience(ctx.a.id, {
@@ -719,5 +721,113 @@ describe('AdsDraftService', () => {
     await draft.start(id);
 
     expect(await draft.writeLine(id, 'name')).toBe('written');
+  });
+
+  it('a write that misses while still drafting fails the line with ERROR', async () => {
+    const id = await drafting(ctx.a.id);
+    await draft.start(id);
+    // the guarded write found the campaign changed, but it is still DRAFTING:
+    // ending as stopped would leave it drafting forever
+    vi.spyOn(ctx.repository, 'writeDraftLine').mockResolvedValueOnce(false);
+
+    expect(await draft.writeLine(id, 'name')).toBe('failed');
+
+    const campaign = await row(id);
+    expect(campaign.status).toBe(AdCampaignStatus.DRAFT);
+    expect(campaign.draftFailure).toEqual({
+      line: 1,
+      key: 'name',
+      reason: 'ERROR',
+    });
+  });
+
+  it('a write that misses after Stop is stopped', async () => {
+    const id = await drafting(ctx.a.id);
+    await draft.start(id);
+    vi.spyOn(ctx.repository, 'writeDraftLine').mockImplementationOnce(
+      async () => {
+        await ctx.prisma.adCampaign.update({
+          where: { id },
+          data: { status: AdCampaignStatus.DRAFT },
+        });
+
+        return false;
+      }
+    );
+
+    expect(await draft.writeLine(id, 'name')).toBe('stopped');
+    expect((await row(id)).draftFailure).toBeNull();
+  });
+
+  // A run that was ended can still have a call in flight: what a person wrote
+  // meanwhile is checked again inside the write
+  it('a copy that became human during the write is skipped', async () => {
+    const id = await drafting(ctx.a.id);
+    await draft.start(id);
+    await draft.writeLine(id, 'copyShort');
+    const { copyId } = await line(id, 'copyShort');
+    answer({ copy: { text: 'Spring is here.', rationale: 'Again.' } });
+    const real = ctx.repository.writeDraftLine.bind(ctx.repository);
+    vi.spyOn(ctx.repository, 'writeDraftLine').mockImplementationOnce(
+      async (...args) => {
+        await ctx.prisma.adCopy.update({
+          where: { id: copyId },
+          data: {
+            text: 'Mine',
+            author: AdAuthor.HUMAN,
+            authorId: ctx.a.admin,
+          },
+        });
+
+        return real(...args);
+      }
+    );
+
+    expect(await draft.writeLine(id, 'copyShort')).toBe('skipped');
+
+    const campaign = await row(id);
+    expect(campaign.status).toBe(AdCampaignStatus.DRAFTING);
+    expect(campaign.copies.map(({ text }) => text)).toEqual(['Mine']);
+    expect((await line(id, 'copyShort')).value).toBe('Run faster this spring.');
+  });
+
+  it('a line marked human during the write is skipped', async () => {
+    const id = await drafting(ctx.a.id);
+    await draft.start(id);
+    await draft.writeLine(id, 'name');
+    const real = ctx.repository.writeDraftLine.bind(ctx.repository);
+    vi.spyOn(ctx.repository, 'writeDraftLine').mockImplementationOnce(
+      async (...args) => {
+        const current = await state(id);
+        await ctx.prisma.adCampaign.update({
+          where: { id },
+          data: {
+            name: 'My own name',
+            draftLines: {
+              ...current,
+              lines: current.lines.map((item) =>
+                item.key === 'name'
+                  ? {
+                      ...item,
+                      author: 'HUMAN',
+                      value: 'My own name',
+                      editedById: ctx.a.admin,
+                    }
+                  : item
+              ),
+            } as object,
+          },
+        });
+
+        return real(...args);
+      }
+    );
+
+    expect(await draft.writeLine(id, 'name')).toBe('skipped');
+
+    const campaign = await row(id);
+    expect(campaign.status).toBe(AdCampaignStatus.DRAFTING);
+    expect(campaign.name).toBe('My own name');
+    expect((await line(id, 'name')).author).toBe('HUMAN');
   });
 });

@@ -16,13 +16,18 @@ import {
 import {
   AdAudience,
   AdCampaignRow,
+  AdDraftFailure,
   AdDraftInput,
+  AdDraftLine,
+  AdDraftSources,
+  AdDraftState,
   AdsRepository,
   AdRunningInput,
   assetKindOf,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import {
   AdDraftDto,
+  AdDraftStartDto,
   AdLandingDto,
   AdLimitsDto,
   AdListQueryDto,
@@ -35,6 +40,11 @@ import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/s
 export const MIN_DAILY_PER_PLATFORM_CENTS = 500;
 export const GOOGLE_DESCRIPTION_MAX = 90;
 export const LANDING_TIMEOUT_MS = 5000;
+
+// A line of the agent with the name of the person who edited it
+export type AdDraftLineView = AdDraftLine & {
+  editedBy: { id: string; name: string } | null;
+};
 
 export interface AdCampaignView {
   id: string;
@@ -82,6 +92,15 @@ export interface AdCampaignView {
   }[];
   variants: { id: string; code: string; copyId: string; assetId: string }[];
   hasPendingChanges: boolean;
+  brief: string | null;
+  // Every campaign of the agent has one; startedAt and sources are null
+  // until the agent starts
+  draft: {
+    startedAt: string | null;
+    sources: AdDraftSources | null;
+    lines: AdDraftLineView[];
+    failure: AdDraftFailure | null;
+  } | null;
 }
 
 export interface AdCheck {
@@ -138,7 +157,7 @@ const EDITABLE: AdCampaignStatus[] = [
   AdCampaignStatus.AWAITING_APPROVAL,
 ];
 
-// The list order of the Ads screen
+// The list order of the Ads screen. A draft the agent writes ranks with DRAFT
 const STATUS_RANK: AdCampaignStatus[] = [
   AdCampaignStatus.AWAITING_APPROVAL,
   AdCampaignStatus.APPROVED,
@@ -148,7 +167,9 @@ const STATUS_RANK: AdCampaignStatus[] = [
 ];
 
 const rankOf = (status: AdCampaignStatus) => {
-  const rank = STATUS_RANK.indexOf(status);
+  const rank = STATUS_RANK.indexOf(
+    status === AdCampaignStatus.DRAFTING ? AdCampaignStatus.DRAFT : status
+  );
 
   return rank === -1 ? STATUS_RANK.length : rank;
 };
@@ -230,6 +251,18 @@ export class AdsService {
       body.organizationId,
       userId,
       this._input(body)
+    );
+
+    return this._view([body.organizationId], id);
+  }
+
+  // The empty campaign the agent drafts; AdsDraftService starts the agent
+  async createDrafting(userId: string, body: AdDraftStartDto) {
+    await this._adminOrg(userId, body.organizationId);
+
+    const { id } = await this._adsRepository.createDrafting(
+      body.organizationId,
+      body.brief
     );
 
     return this._view([body.organizationId], id);
@@ -956,6 +989,9 @@ export class AdsService {
         rows.flatMap((row) => [
           ...row.editedByIds,
           ...row.copies.flatMap(({ authorId }) => (authorId ? [authorId] : [])),
+          ...(
+            (row.draftLines as unknown as AdDraftState | null)?.lines ?? []
+          ).flatMap(({ editedById }) => (editedById ? [editedById] : [])),
         ])
       ),
     ];
@@ -1027,7 +1063,42 @@ export class AdsService {
           row.pendingDailyBudgetCents !== null ||
           row.copies.some(({ pending }) => pending) ||
           row.assets.some(({ pending }) => pending),
+        brief: row.brief,
+        draft: this._draftView(row, names),
       };
     });
+  }
+
+  // A copy line takes its author from the copy row: that is where a person
+  // edits it
+  private _draftView(
+    row: AdCampaignRow,
+    names: Map<string, string>
+  ): AdCampaignView['draft'] {
+    if (!row.createdByAi) {
+      return null;
+    }
+    const state = row.draftLines as unknown as AdDraftState | null;
+    const person = (id: string | null) =>
+      id && names.has(id) ? { id, name: names.get(id)! } : null;
+
+    return {
+      startedAt: state?.startedAt ?? null,
+      sources: state?.sources ?? null,
+      lines: (state?.lines ?? []).map((line) => {
+        const copy = row.copies.find(({ id }) => id === line.copyId);
+        const edited = copy
+          ? {
+              author: copy.author,
+              originalAi: copy.originalAiText,
+              editedById: copy.authorId,
+            }
+          : {};
+        const view = { ...line, ...edited };
+
+        return { ...view, editedBy: person(view.editedById) };
+      }),
+      failure: row.draftFailure as unknown as AdDraftFailure | null,
+    };
   }
 }

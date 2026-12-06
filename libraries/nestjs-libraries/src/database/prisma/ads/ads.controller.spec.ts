@@ -36,6 +36,7 @@ describe('AdsController', () => {
     ['saveLimits', RequestMethod.PUT, '/limits'],
     ['media', RequestMethod.GET, '/media'],
     ['checkLanding', RequestMethod.POST, '/check-landing'],
+    ['draft', RequestMethod.POST, '/draft'],
     ['list', RequestMethod.GET, '/'],
     ['create', RequestMethod.POST, '/'],
     ['get', RequestMethod.GET, '/:id'],
@@ -50,6 +51,9 @@ describe('AdsController', () => {
     ['end', RequestMethod.POST, '/:id/end'],
     ['approveChanges', RequestMethod.POST, '/:id/changes/approve'],
     ['discardChanges', RequestMethod.POST, '/:id/changes/discard'],
+    ['stopDraft', RequestMethod.POST, '/:id/draft/stop'],
+    ['retryDraft', RequestMethod.POST, '/:id/draft/retry'],
+    ['draftAgain', RequestMethod.POST, '/:id/draft/again'],
   ];
 
   it('routes and methods match the table above', () => {
@@ -77,6 +81,7 @@ describe('AdsController', () => {
       '/limits',
       '/media',
       '/check-landing',
+      '/draft',
     ]) {
       const indexes = paths
         .map((path, index) => (path === fixed ? index : -1))
@@ -154,5 +159,40 @@ describe('AdsController', () => {
       pipeFor('checkLanding', 1, 'body')({ url: 'https://shop.example.com/' })
     );
     expect(message).toContain('organizationId should not be empty');
+  });
+
+  describe('brief', () => {
+    it('draft needs the organization and a brief of 1 to 2000 characters', async () => {
+      const pipe = pipeFor('draft', 1, 'body');
+      expect(
+        await messagesOf(pipe({ organizationId: 'org', brief: '   ' }))
+      ).toContain('brief should not be empty');
+      expect(
+        (await messagesOf(pipe({ brief: 'Spring sale' }))).length
+      ).toBeGreaterThan(0);
+      expect(
+        (
+          await messagesOf(
+            pipe({ organizationId: 'org', brief: 'x'.repeat(2001) })
+          )
+        ).length
+      ).toBeGreaterThan(0);
+      expect(
+        (await pipe({ organizationId: 'org', brief: ' Spring sale ' })).brief
+      ).toBe('Spring sale');
+    });
+
+    it('again needs a brief of 1 to 2000 characters', async () => {
+      const pipe = pipeFor('draftAgain', 2, 'body');
+      expect(await messagesOf(pipe({ brief: '' }))).toContain(
+        'brief should not be empty'
+      );
+      expect(
+        (await messagesOf(pipe({ brief: 'x'.repeat(2001) }))).length
+      ).toBeGreaterThan(0);
+      expect((await pipe({ brief: 'x'.repeat(2000) })).brief).toHaveLength(
+        2000
+      );
+    });
   });
 });

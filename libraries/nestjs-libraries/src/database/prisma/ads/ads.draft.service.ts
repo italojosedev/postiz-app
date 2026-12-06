@@ -1,5 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError } from 'openai';
+import { TemporalService } from 'nestjs-temporal-core';
+import {
+  TypedSearchAttributes,
+  WorkflowNotFoundError,
+} from '@temporalio/common';
 import {
   AdAuthor,
   AdCampaignStatus,
@@ -9,6 +14,8 @@ import {
 } from '@prisma/client';
 import {
   AdDraftColumns,
+  AdDraftFailure,
+  AdDraftFailureReason,
   AdDraftLine,
   AdDraftLineKey,
   AdDraftNote,
@@ -16,10 +23,13 @@ import {
   AdsRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import {
+  AdCampaignView,
   AdsService,
   GOOGLE_DESCRIPTION_MAX,
   MIN_DAILY_PER_PLATFORM_CENTS,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
+import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import {
   AdLlmKind,
@@ -28,46 +38,22 @@ import {
 import {
   AD_AGE_MAX,
   AD_AGE_MIN,
+  AdDraftStartDto,
+  AdRedraftDto,
   MAX_DAILY_BUDGET_CENTS,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 import { MAX_AUDIENCE_INTEREST_LENGTH } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.audience.dto';
 
 export type {
+  AdDraftFailure,
+  AdDraftFailureReason,
   AdDraftLine,
   AdDraftLineKey,
   AdDraftNote,
   AdDraftSources,
   AdDraftState,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
-
-// The lines the agent writes, in this order. People see them 1-based
-export const AD_DRAFT_LINES: AdDraftLineKey[] = [
-  'name',
-  'objective',
-  'dailyBudget',
-  'landingUrl',
-  'audience',
-  'platforms',
-  'copyShort',
-  'copyLong',
-  'copyAggressive',
-  'assets',
-];
-
-export type AdDraftFailureReason =
-  | 'NO_AUDIENCE'
-  | 'NO_LANDING'
-  | 'NO_MEDIA'
-  | 'LIMIT_FULL'
-  | 'TIMEOUT'
-  | 'ERROR';
-
-// AdCampaign.draftFailure
-export interface AdDraftFailure {
-  line: number;
-  key: AdDraftLineKey;
-  reason: AdDraftFailureReason;
-}
+export { AD_DRAFT_LINES };
 
 export type AdDraftStep = 'written' | 'skipped' | 'stopped' | 'failed';
 
@@ -144,9 +130,12 @@ const briefUrl = (brief: string) => {
   return null;
 };
 
+const workflowIdOf = (campaignId: string) => `ad_draft_${campaignId}`;
+
 // The agent drafts a campaign one line at a time: each line is saved on its
 // own, so a person sees the draft grow and a Stop keeps what is written. The
-// workflow calls start, writeLine for every line in order, then finish
+// workflow (adDraftWorkflow) calls start, writeLine for every line in order,
+// then finish; draft, stopDraft, retryDraft and draftAgain run it
 @Injectable()
 export class AdsDraftService {
   private readonly _logger = new Logger(AdsDraftService.name);
@@ -155,8 +144,69 @@ export class AdsDraftService {
     private _adsRepository: AdsRepository,
     private _adsService: AdsService,
     private _brandContextService: BrandContextService,
-    private _openaiService: OpenaiService
+    private _openaiService: OpenaiService,
+    private _temporalService: TemporalService
   ) {}
+
+  // A new campaign of the agent, drafted from line 1
+  async draft(userId: string, body: AdDraftStartDto) {
+    const view = await this._adsService.createDrafting(userId, body);
+    await this._run(view, 1);
+
+    return this._adsService.get(userId, view.id);
+  }
+
+  // What is written stays; an agent that already finished changes nothing
+  async stopDraft(userId: string, id: string) {
+    const view = await this._adsService.get(userId, id);
+    if (view.status === AdCampaignStatus.DRAFT) {
+      return view;
+    }
+    if (view.status !== AdCampaignStatus.DRAFTING) {
+      throw new ConflictException(
+        `The campaign is ${view.status}, only a draft being written can be stopped.`
+      );
+    }
+
+    await this._end(id);
+    await this._adsRepository.transition(id, [AdCampaignStatus.DRAFTING], {
+      status: AdCampaignStatus.DRAFT,
+    });
+
+    // the agent may have finished or failed first: it is a draft either way
+    return this._adsService.get(userId, id);
+  }
+
+  // Try again: from the line that failed
+  async retryDraft(userId: string, id: string) {
+    const view = await this._adsService.get(userId, id);
+    const failure = view.draft?.failure;
+    if (view.status !== AdCampaignStatus.DRAFT || !failure) {
+      throw new ConflictException(
+        'Only a draft of the agent that failed can be tried again.'
+      );
+    }
+
+    await this._restart(id, {});
+    await this._run(view, failure.line);
+
+    return this._adsService.get(userId, id);
+  }
+
+  // Draft again with a new brief: from line 1, the lines a person wrote stay
+  async draftAgain(userId: string, id: string, body: AdRedraftDto) {
+    const view = await this._adsService.get(userId, id);
+    if (view.status !== AdCampaignStatus.DRAFT || !view.createdByAi) {
+      throw new ConflictException(
+        'Only a draft of the agent can be drafted again.'
+      );
+    }
+
+    await this._restart(id, { brief: body.brief });
+    await this._run(view, 1);
+
+    return this._adsService.get(userId, id);
+  }
 
   // What the agent reads and the product the brief is about. Lines already
   // there are kept: Draft again rewrites the AI ones, never the human ones. A
@@ -231,8 +281,7 @@ export class AdsDraftService {
       }
 
       const current = state.lines.find((line) => line.key === key);
-      const copy = campaign.copies.find(({ id }) => id === current?.copyId);
-      if (current?.author === 'HUMAN' || copy?.author === AdAuthor.HUMAN) {
+      if (this._isHuman(campaign, state, key)) {
         return 'skipped';
       }
 
@@ -269,7 +318,21 @@ export class AdsDraftService {
         line.rows
       );
 
-      return written ? 'written' : 'stopped';
+      if (written) {
+        return 'written';
+      }
+
+      // nothing was written: stopped, or a person wrote the line meanwhile.
+      // Anything else would leave the campaign drafting forever
+      const now = await this._adsRepository.draftCampaign(campaignId);
+      if (!now || now.status !== AdCampaignStatus.DRAFTING) {
+        return 'stopped';
+      }
+      const nowState = now.draftLines as unknown as AdDraftState | null;
+      if (nowState && this._isHuman(now, nowState, key)) {
+        return 'skipped';
+      }
+      throw new Error('The campaign changed while the line was written.');
     } catch (err) {
       this._logger.error(
         `Ad draft ${campaignId} could not write the line ${key}: ${err}`
@@ -318,6 +381,75 @@ export class AdsDraftService {
         draftFailure: failure as unknown as Prisma.InputJsonValue,
       }
     );
+  }
+
+  // A line a person wrote, or whose copy a person edited, is theirs
+  private _isHuman(
+    campaign: DraftCampaign,
+    state: AdDraftState,
+    key: AdDraftLineKey
+  ) {
+    const current = state.lines.find((line) => line.key === key);
+    const copy = campaign.copies.find(({ id }) => id === current?.copyId);
+
+    return current?.author === 'HUMAN' || copy?.author === AdAuthor.HUMAN;
+  }
+
+  // Back to DRAFTING for a new run, without the failure of the last one
+  private async _restart(id: string, data: { brief?: string }) {
+    const done = await this._adsRepository.transition(
+      id,
+      [AdCampaignStatus.DRAFT],
+      {
+        ...data,
+        status: AdCampaignStatus.DRAFTING,
+        draftFailure: Prisma.DbNull,
+      }
+    );
+    if (!done) {
+      throw new ConflictException('The campaign changed, open it again.');
+    }
+  }
+
+  // A run that is still there ends first, so two runs never write the same
+  // campaign. A workflow that cannot start fails the line it would start
+  // from, so the campaign never stays DRAFTING without an agent
+  private async _run(view: AdCampaignView, from: number) {
+    await this._end(view.id);
+
+    try {
+      const client = this._temporalService.client.getRawClient();
+      if (!client) {
+        throw new Error('Temporal is not available.');
+      }
+
+      await client.workflow.start('adDraftWorkflow', {
+        workflowId: workflowIdOf(view.id),
+        taskQueue: 'main',
+        workflowIdConflictPolicy: 'TERMINATE_EXISTING',
+        args: [{ campaignId: view.id, from }],
+        typedSearchAttributes: new TypedSearchAttributes([
+          { key: organizationId, value: view.organization.id },
+        ]),
+      });
+    } catch (err) {
+      this._logger.error(`Ad draft ${view.id} could not start: ${err}`);
+      await this.fail(view.id, AD_DRAFT_LINES[from - 1], 'ERROR');
+    }
+  }
+
+  // A run that already ended (or never started) is not an error
+  private async _end(campaignId: string) {
+    try {
+      const workflow = await this._temporalService.client.getWorkflowHandle(
+        workflowIdOf(campaignId)
+      );
+      await workflow.terminate();
+    } catch (err) {
+      if (!(err instanceof WorkflowNotFoundError)) {
+        this._logger.warn(`Ad draft ${campaignId} could not be ended: ${err}`);
+      }
+    }
   }
 
   // A known failure is its reason; anything unexpected throws (ERROR)
