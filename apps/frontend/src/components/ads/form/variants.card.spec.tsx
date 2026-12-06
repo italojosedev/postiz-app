@@ -263,6 +263,36 @@ describe('Writing copies with the AI agent', () => {
     });
   });
 
+  it('while the agent writes a copy, the mode cannot change', async () => {
+    actions.writeCopy.mockReturnValue(new Promise(() => undefined));
+    render(
+      <AdsForm
+        campaign={campaign({
+          createdByAi: true,
+          createdBy: null,
+          draft: {
+            startedAt: null,
+            from: 1,
+            sources: null,
+            lines: [],
+            failure: null,
+          },
+        })}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Write it yourself' }));
+    const ai = screen.getByRole('button', {
+      name: 'Draft with the AI agent',
+    }) as HTMLButtonElement;
+    expect(ai.disabled).toBe(false);
+
+    fireEvent.click(
+      within(card('Short')).getByRole('button', { name: 'Rewrite with AI' })
+    );
+
+    await waitFor(() => expect(ai.disabled).toBe(true));
+  });
+
   it('while the agent writes, that copy is read-only and the others stay editable', async () => {
     let finish: (value: any) => void = () => undefined;
     actions.writeCopy.mockReturnValue(

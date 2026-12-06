@@ -771,7 +771,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   const segment = aiAllowed && (
     <DraftModeSegment
       mode={mode}
-      locked={drafting}
+      locked={drafting || !!writing}
       note={
         mobile
           ? undefined

@@ -1642,6 +1642,7 @@
   "ads_draft_stopped_at": "The agent stopped at line {{n}} of {{total}}",
   "ads_draft_continue": "Continue by hand",
   "ads_draft_open_brand": "Open the Brand Hub",
+  "ads_draft_open_media": "Open Media",
   "ads_draft_try_again": "Try again",
   "ads_draft_key_name": "Campaign name",
   "ads_draft_key_objective": "Objective",

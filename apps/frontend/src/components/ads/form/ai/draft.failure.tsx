@@ -10,10 +10,12 @@ import type {
 import { AD_DRAFT_LINES } from '@gitroom/frontend/components/ads/form/ai/draft.line.value';
 
 // Where the missing thing is added: the Brand Hub tab or Media (Ruling B-11)
-const fixLinks: Partial<Record<AdDraftFailureReason, string>> = {
-  NO_AUDIENCE: '/brand?tab=audience',
-  NO_LANDING: '/brand?tab=products',
-  NO_MEDIA: '/media',
+const fixLinks: Partial<
+  Record<AdDraftFailureReason, { href: string; media?: boolean }>
+> = {
+  NO_AUDIENCE: { href: '/brand?tab=audience' },
+  NO_LANDING: { href: '/brand?tab=products' },
+  NO_MEDIA: { href: '/media', media: true },
 };
 
 // Why the agent stopped, for the banner and for the line that failed
@@ -150,10 +152,12 @@ export const DraftFailureBanner: FC<{
         </button>
         {fix && (
           <Link
-            href={fix}
+            href={fix.href}
             className={`${buttonClass} bg-btnSimple text-newTextColor`}
           >
-            {t('ads_draft_open_brand', 'Open the Brand Hub')}
+            {fix.media
+              ? t('ads_draft_open_media', 'Open Media')
+              : t('ads_draft_open_brand', 'Open the Brand Hub')}
           </Link>
         )}
         <button

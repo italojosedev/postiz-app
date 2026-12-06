@@ -14,7 +14,7 @@ export type AdFormMode = 'manual' | 'ai';
 // "Write it yourself | Draft with the AI agent" (Ruling B-10)
 export const DraftModeSegment: FC<{
   mode: AdFormMode;
-  // While the agent writes, editing opens when it finishes
+  // While the agent writes (the draft or a copy), the mode stays as it is
   locked: boolean;
   note?: string;
   onMode: (mode: AdFormMode) => void;
@@ -32,7 +32,7 @@ export const DraftModeSegment: FC<{
             key={value}
             type="button"
             aria-pressed={mode === value}
-            disabled={locked && value === 'manual'}
+            disabled={locked && value !== mode}
             onClick={() => onMode(value)}
             className={`h-[34px] whitespace-nowrap rounded-[6px] px-[12px] text-[14px] font-medium disabled:opacity-50 ${
               mode === value

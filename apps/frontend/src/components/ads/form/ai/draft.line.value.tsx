@@ -70,7 +70,8 @@ export const draftFormValues = (
   assets: campaign.assets,
 });
 
-// A line's value read from the form, in the shape the server stores it
+// A line's value read from the form, in the shape the server stores it: the
+// texts trimmed, as the save trims them
 export const formLineValue = (
   key: AdDraftLineKey,
   copyId: string | undefined,
@@ -78,21 +79,29 @@ export const formLineValue = (
 ): unknown => {
   switch (key) {
     case 'name':
-      return values.name;
+      return values.name.trim();
     case 'objective':
       return values.objective;
     case 'dailyBudget':
       return values.dailyBudgetCents;
     case 'landingUrl':
-      return values.landingUrl;
+      return values.landingUrl.trim();
     case 'audience':
-      return values.audience;
+      return {
+        ...values.audience,
+        interests: values.audience.interests.map((interest) => ({
+          ...interest,
+          label: interest.label.trim(),
+        })),
+      };
     case 'platforms':
       return values.platforms;
     case 'assets':
       return values.assets.map(({ mediaId }) => mediaId);
     default:
-      return values.copies.find(({ id }) => id && id === copyId)?.text ?? null;
+      return (
+        values.copies.find(({ id }) => id && id === copyId)?.text.trim() ?? null
+      );
   }
 };
 

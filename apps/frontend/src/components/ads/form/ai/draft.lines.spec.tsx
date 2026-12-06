@@ -334,7 +334,9 @@ describe('AI mode', () => {
       expect(screen.getByRole('alert').textContent).toContain(
         'The agent stopped at line 5 of 10'
       );
-      const link = screen.queryByRole('link', { name: 'Open the Brand Hub' });
+      const link = screen.queryByRole('link', {
+        name: reason === 'NO_MEDIA' ? 'Open Media' : 'Open the Brand Hub',
+      });
       expect(link?.getAttribute('href') ?? null).toBe(href);
       expect(row('audience').getAttribute('data-state')).toBe('failed');
       expect(row('audience').textContent).toContain('Could not be written');
@@ -356,6 +358,20 @@ describe('AI mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue by hand' }));
     expect(screen.getByLabelText('Campaign name')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('spaces around a value are not an edit, as the server trims them', () => {
+    render(<AdsForm campaign={campaign()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Write it yourself' }));
+    fireEvent.change(screen.getByLabelText('Campaign name'), {
+      target: { value: ' Engine 2.0 student plan ' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Draft with the AI agent' })
+    );
+
+    expect(row('name').textContent).not.toContain('Edited by you');
+    expect(screen.queryByText('1 edited by you')).toBeNull();
   });
 
   it('a line differing from the server shows Edited by you and Restore puts the agent text back', () => {
