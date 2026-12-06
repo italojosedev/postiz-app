@@ -37,6 +37,7 @@ import { SignatureController } from '@gitroom/backend/api/routes/signature.contr
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import { CampaignsController } from '@gitroom/backend/api/routes/campaigns.controller';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
+import { SalesController } from '@gitroom/backend/api/routes/sales.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
 import { SetsController } from '@gitroom/backend/api/routes/sets.controller';
@@ -77,6 +78,7 @@ const authenticatedController = [
   BrandHubController,
   CampaignsController,
   AdsController,
+  SalesController,
   AutopostController,
   SetsController,
   ThirdPartyController,

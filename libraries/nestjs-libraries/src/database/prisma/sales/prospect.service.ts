@@ -3,6 +3,7 @@ import dayjs from 'dayjs';
 import { createHash } from 'crypto';
 import {
   Prisma,
+  ProspectSearch,
   SalesLostReason,
   SalesPlan,
   SalesStage,
@@ -497,31 +498,65 @@ export class ProspectService {
   }
 
   async getSearch(orgId: string, id: string): Promise<ProspectSearchView> {
-    let search = await this._prospectRepository.getSearch(orgId, id);
+    const search = await this._prospectRepository.getSearch(orgId, id);
     if (!search) {
       throw new HttpException('Search not found', 404);
     }
 
-    // its workflow died (worker restart, Temporal down): stop the polling
+    return this._searchView(
+      await this._failIfStale(orgId, search),
+      await this._prospectRepository.countCandidates(id, true)
+    );
+  }
+
+  async searches(orgId: string): Promise<ProspectSearchView[]> {
+    const searches = await Promise.all(
+      (
+        await this._prospectRepository.listSearches(orgId)
+      ).map((search) => this._failIfStale(orgId, search))
+    );
+    const enriched = new Map(
+      (
+        await this._prospectRepository.countEnriched(
+          orgId,
+          searches.map((search) => search.id)
+        )
+      ).map((group) => [group.searchId, group._count])
+    );
+
+    return searches.map((search) =>
+      this._searchView(search, enriched.get(search.id) ?? 0)
+    );
+  }
+
+  // its workflow died (worker restart, Temporal down): stop the polling
+  private async _failIfStale(orgId: string, search: ProspectSearch) {
     if (
-      search.status === 'RUNNING' &&
-      dayjs(search.createdAt).isBefore(
+      search.status !== 'RUNNING' ||
+      !dayjs(search.createdAt).isBefore(
         dayjs().subtract(SEARCH_STALE_MINUTES, 'minute')
       )
     ) {
-      await this.failSearch({
-        searchId: id,
-        reason: 'The search did not finish',
-        customer: true,
-      });
-      search = (await this._prospectRepository.getSearch(orgId, id))!;
+      return search;
     }
 
+    await this.failSearch({
+      searchId: search.id,
+      reason: 'The search did not finish',
+      customer: true,
+    });
+    return (await this._prospectRepository.getSearch(orgId, search.id))!;
+  }
+
+  private _searchView(
+    search: ProspectSearch,
+    enriched: number
+  ): ProspectSearchView {
     return {
       id: search.id,
       status: search.status,
       found: search.found,
-      enriched: await this._prospectRepository.countCandidates(id, true),
+      enriched,
       failure: search.failure,
       query: search.query as ProspectSearchQuery,
       planId: search.planId,

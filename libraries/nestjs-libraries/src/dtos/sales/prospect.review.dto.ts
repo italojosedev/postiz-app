@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsIn,
   IsOptional,
   IsString,
   MaxLength,
@@ -28,4 +29,10 @@ export class ProspectDiscardDto extends ProspectReviewDto {
   @IsString()
   @MaxLength(200)
   reason?: string;
+}
+
+export class ProspectCandidatesQueryDto {
+  @IsOptional()
+  @IsIn(['pending', 'all', 'discarded'])
+  show?: 'pending' | 'all' | 'discarded';
 }

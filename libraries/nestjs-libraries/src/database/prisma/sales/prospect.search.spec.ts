@@ -807,6 +807,48 @@ describe('ProspectService search', () => {
         HttpException
       );
     });
+
+    it("searches lists only the org's searches, newest first, with enriched counts and a stale RUNNING one FAILED", async () => {
+      const stale = await newSearch(ctx.b.id);
+      await ctx.prisma.prospectSearch.update({
+        where: { id: stale },
+        data: { createdAt: dayjs().subtract(31, 'minute').toDate() },
+      });
+      const newest = await newSearch(ctx.b.id);
+      const [scored, , alsoScored] = await ctx.prospect.createCandidates(
+        ctx.b.id,
+        newest,
+        ['p1', 'p2', 'p3'].map((sourceRef) => ({
+          sourceRef,
+          raw: { name: sourceRef },
+        }))
+      );
+      for (const id of [scored, alsoScored]) {
+        await ctx.prospect.updateCandidate(id, {
+          fitParts: { parts: [], disqualified: null },
+        });
+      }
+      const otherOrg = await newSearch(ctx.a.id);
+
+      const views = await service.searches(ctx.b.id);
+
+      expect(views[0]).toMatchObject({
+        id: newest,
+        status: 'RUNNING',
+        enriched: 2,
+      });
+      expect(views.find((view) => view.id === stale)).toMatchObject({
+        status: 'FAILED',
+        failure: 'The search did not finish',
+        enriched: 0,
+      });
+      expect((await ctx.prospect.getSearch(ctx.b.id, stale))?.status).toBe(
+        'FAILED'
+      );
+      expect(views.map((view) => view.id)).not.toContain(otherOrg);
+      const times = views.map((view) => view.createdAt);
+      expect(times).toEqual([...times].sort().reverse());
+    });
   });
 
   describe('Keys', () => {

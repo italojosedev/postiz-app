@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDefined,
   IsIn,
   IsInt,
@@ -58,6 +59,12 @@ const mapOf = (
 
   return BoundedMap;
 };
+
+// A superadmin turns Sales on or off for the current organization
+export class SalesEnabledDto {
+  @IsBoolean()
+  enabled: boolean;
+}
 
 export class SalesGoogleKeyDto {
   @Transform(trim)

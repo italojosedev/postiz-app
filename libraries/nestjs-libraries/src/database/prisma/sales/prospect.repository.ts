@@ -205,6 +205,19 @@ export class ProspectRepository {
     });
   }
 
+  // The enriched count of many searches in one query, for the search list
+  countEnriched(orgId: string, searchIds: string[]) {
+    return this._candidate.model.prospectCandidate.groupBy({
+      by: ['searchId'],
+      where: {
+        organizationId: orgId,
+        searchId: { in: searchIds },
+        fitParts: { not: Prisma.DbNull },
+      },
+      _count: true,
+    });
+  }
+
   candidates(orgId: string, searchId: string, show: CandidateShow) {
     const review =
       show === 'pending'
