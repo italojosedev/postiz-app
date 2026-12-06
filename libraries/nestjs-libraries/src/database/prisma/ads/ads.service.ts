@@ -583,6 +583,25 @@ export class AdsService {
     const orgs = (await this._adsRepository.adminOrgs(userId)).filter(
       ({ id }) => !orgIds || orgIds.includes(id)
     );
+
+    return this._limitViews(orgs);
+  }
+
+  // The limit of one organization without a user: the agent keeps the budget
+  // it drafts inside it
+  async limitView(orgId: string): Promise<AdLimitView> {
+    const org = await this._adsRepository.orgLimit(orgId);
+    if (!org) {
+      throw new NotFoundException('Organization not found.');
+    }
+    const [limit] = await this._limitViews([org]);
+
+    return limit;
+  }
+
+  private async _limitViews(
+    orgs: Awaited<ReturnType<AdsRepository['adminOrgs']>>
+  ): Promise<AdLimitView[]> {
     const committed = await this._adsRepository.committedDailyCents(
       orgs.map(({ id }) => id)
     );

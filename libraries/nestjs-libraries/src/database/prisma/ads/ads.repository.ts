@@ -13,8 +13,9 @@ import {
   Prisma,
   Role,
 } from '@prisma/client';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { extname } from 'path';
+import { PRODUCT_ASSET_SLOTS } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 
 export type AdAudience = {
   ageMin: number | null;
@@ -41,6 +42,73 @@ export type AdDraftInput = {
   }[];
   assets: { id?: string; mediaId: string }[];
 };
+
+// The lines the agent writes
+export type AdDraftLineKey =
+  | 'name'
+  | 'objective'
+  | 'dailyBudget'
+  | 'landingUrl'
+  | 'audience'
+  | 'platforms'
+  | 'copyShort'
+  | 'copyLong'
+  | 'copyAggressive'
+  | 'assets';
+
+// Why a line the agent did not reason about has its value: the screen
+// translates the code
+export type AdDraftNote =
+  | 'BRIEF_URL'
+  | 'PRODUCT_URL'
+  | 'PLATFORMS_ALL'
+  | 'ASSETS_PRODUCT'
+  | 'ASSETS_NEWEST'
+  | 'BUDGET_MINIMUM'
+  | 'BUDGET_LOWERED';
+
+// value: name string, objective AdObjective, dailyBudget cents, landingUrl
+// string, audience AdAudience, platforms AdPlatform[], a copy its text (the
+// row in copyId), assets mediaId[]
+export interface AdDraftLine {
+  key: AdDraftLineKey;
+  author: 'AI' | 'HUMAN';
+  value: unknown;
+  originalAi: unknown;
+  rationale: string;
+  note: AdDraftNote | null;
+  editedById: string | null;
+  copyId?: string;
+}
+
+// What the agent read: the "The agent read" chips
+export interface AdDraftSources {
+  brandVoice: boolean;
+  positioning: boolean;
+  productId: string | null;
+  productName: string | null;
+  mediaCount: number | null;
+}
+
+// AdCampaign.draftLines
+export interface AdDraftState {
+  startedAt: string;
+  sources: AdDraftSources;
+  lines: AdDraftLine[];
+}
+
+// The campaign columns a line of the agent writes
+export type AdDraftColumns = Partial<
+  Pick<
+    AdDraftInput,
+    | 'name'
+    | 'objective'
+    | 'landingUrl'
+    | 'platforms'
+    | 'audience'
+    | 'dailyBudgetCents'
+  >
+>;
 
 const mediaSelect = {
   id: true,
@@ -89,6 +157,21 @@ export type AdCampaignRow = Prisma.AdCampaignGetPayload<{
   include: typeof rowInclude;
 }>;
 
+const orgLimitSelect = {
+  id: true,
+  name: true,
+  adsCurrency: true,
+  adsMonthlyLimitCents: true,
+  adsWarnPercent: true,
+} satisfies Prisma.OrganizationSelect;
+
+// The files the media library shows: not deleted, not still being normalized
+const readyMedia = (orgId: string) => ({
+  organizationId: orgId,
+  deletedAt: null as null,
+  status: { not: 'processing' },
+});
+
 const liveStatuses = [
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
@@ -120,6 +203,8 @@ export class AdsRepository {
     private _user: PrismaRepository<'user'>,
     private _organization: PrismaRepository<'organization'>,
     private _media: PrismaRepository<'media'>,
+    private _brandDna: PrismaRepository<'brandDna'>,
+    private _product: PrismaRepository<'product'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -133,20 +218,18 @@ export class AdsRepository {
           role: { in: [Role.ADMIN, Role.SUPERADMIN] },
           organization: { deletedAt: null },
         },
-        select: {
-          organization: {
-            select: {
-              id: true,
-              name: true,
-              adsCurrency: true,
-              adsMonthlyLimitCents: true,
-              adsWarnPercent: true,
-            },
-          },
-        },
+        select: { organization: { select: orgLimitSelect } },
       });
 
     return memberships.map(({ organization }) => organization);
+  }
+
+  // The limit settings of one organization, whoever asks
+  orgLimit(orgId: string) {
+    return this._organization.model.organization.findFirst({
+      where: { id: orgId, deletedAt: null },
+      select: orgLimitSelect,
+    });
   }
 
   // Campaign, copies and assets in one transaction. A tracking key that is
@@ -749,6 +832,215 @@ export class AdsRepository {
     return this._media.model.media.findMany({
       where: { organizationId: orgId, id: { in: ids }, deletedAt: null },
       select: mediaSelect,
+    });
+  }
+
+  // What the agent reads of a campaign it drafts
+  draftCampaign(id: string) {
+    return this._campaign.model.adCampaign.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        brief: true,
+        draftLines: true,
+        updatedAt: true,
+        organization: { select: { adsCurrency: true } },
+        copies: {
+          where: { deletedAt: null },
+          orderBy: { position: 'asc' },
+          select: { id: true, text: true, author: true },
+        },
+      },
+    });
+  }
+
+  // What the agent reads of the Brand Hub: which texts exist (the brand
+  // context has the texts), the audience and the Active Products
+  async draftSources(orgId: string) {
+    const [brandDna, products] = await Promise.all([
+      this._brandDna.model.brandDna.findUnique({
+        where: { organizationId: orgId },
+        select: {
+          brandVoiceMd: true,
+          positioningMd: true,
+          audienceAgeMin: true,
+          audienceAgeMax: true,
+          audienceInterests: true,
+        },
+      }),
+      this._product.model.product.findMany({
+        where: { organizationId: orgId, active: true, deletedAt: null },
+        select: {
+          id: true,
+          name: true,
+          valuePropositionMd: true,
+          landingUrl: true,
+          files: {
+            where: {
+              organizationId: orgId,
+              slot: { in: PRODUCT_ASSET_SLOTS },
+              publicUrl: { not: null },
+            },
+            select: { publicUrl: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+
+    return {
+      brandVoice: !!brandDna?.brandVoiceMd?.trim(),
+      positioning: !!brandDna?.positioningMd?.trim(),
+      audience: {
+        ageMin: brandDna?.audienceAgeMin ?? null,
+        ageMax: brandDna?.audienceAgeMax ?? null,
+        interests: brandDna?.audienceInterests ?? [],
+      },
+      products,
+    };
+  }
+
+  // The Media rows behind these addresses (the files of a Product)
+  mediaByPaths(orgId: string, paths: string[]) {
+    return this._media.model.media.findMany({
+      where: { ...readyMedia(orgId), path: { in: paths } },
+      select: { id: true, path: true },
+    });
+  }
+
+  newestMedia(orgId: string, take: number) {
+    return this._media.model.media.findMany({
+      where: readyMedia(orgId),
+      orderBy: { createdAt: 'desc' },
+      take,
+      select: { id: true, path: true },
+    });
+  }
+
+  // One line of the agent: the line in draftLines (in place of the one with
+  // the same key), its columns, and the copy or the assets it wrote, in one
+  // transaction. Only while the campaign is DRAFTING and as it was read: false
+  // means it was stopped (or changed) first and nothing was written
+  writeDraftLine(
+    id: string,
+    line: AdDraftLine,
+    columns: AdDraftColumns,
+    rows: { copy?: { name: string; text: string }; mediaIds?: string[] } = {}
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const campaign = await tx.adCampaign.findFirst({
+        where: { id, status: AdCampaignStatus.DRAFTING, deletedAt: null },
+        select: { organizationId: true, updatedAt: true, draftLines: true },
+      });
+      const state = campaign?.draftLines as unknown as AdDraftState | null;
+      if (!campaign || !state) {
+        return false;
+      }
+
+      // the AI copy of this line is rewritten, anything else gets a new row
+      const copy =
+        rows.copy && line.copyId
+          ? await tx.adCopy.findFirst({
+              where: {
+                id: line.copyId,
+                adCampaignId: id,
+                author: AdAuthor.AI,
+                deletedAt: null,
+              },
+              select: { id: true },
+            })
+          : null;
+      const entry = rows.copy
+        ? { ...line, copyId: copy?.id ?? randomUUID() }
+        : line;
+      const lines = state.lines.some(({ key }) => key === line.key)
+        ? state.lines.map((item) => (item.key === line.key ? entry : item))
+        : [...state.lines, entry];
+      const draftLines: AdDraftState = {
+        ...state,
+        sources: rows.mediaIds
+          ? { ...state.sources, mediaCount: rows.mediaIds.length }
+          : state.sources,
+        lines,
+      };
+
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: AdCampaignStatus.DRAFTING,
+          deletedAt: null,
+          updatedAt: campaign.updatedAt,
+        },
+        data: {
+          ...columns,
+          audience: columns.audience as unknown as Prisma.InputJsonValue,
+          draftLines: draftLines as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      if (rows.copy) {
+        const fields = {
+          name: rows.copy.name,
+          text: rows.copy.text,
+          originalAiText: rows.copy.text,
+        };
+        if (copy) {
+          await tx.adCopy.update({
+            where: { id: copy.id },
+            data: fields,
+            select: { id: true },
+          });
+        } else {
+          const last = await tx.adCopy.aggregate({
+            where: { adCampaignId: id, deletedAt: null },
+            _max: { position: true },
+          });
+          await tx.adCopy.create({
+            data: {
+              id: entry.copyId,
+              adCampaignId: id,
+              position: (last._max.position ?? -1) + 1,
+              ...fields,
+              author: AdAuthor.AI,
+            },
+            select: { id: true },
+          });
+        }
+      }
+
+      // the assets line picks all the files: they replace the ones there
+      if (rows.mediaIds) {
+        const assets = rows.mediaIds.map((mediaId) => ({ mediaId }));
+        const media = await this.mediaKinds(
+          tx,
+          campaign.organizationId,
+          assets
+        );
+        await tx.adAsset.updateMany({
+          where: { adCampaignId: id, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+        for (const [position, { mediaId }] of assets.entries()) {
+          await tx.adAsset.create({
+            data: {
+              adCampaignId: id,
+              position,
+              mediaId,
+              kind: media[mediaId],
+              label: assetLabel(media[mediaId], position),
+            },
+            select: { id: true },
+          });
+        }
+      }
+
+      return true;
     });
   }
 
