@@ -9,8 +9,9 @@ import {
   it,
   vi,
 } from 'vitest';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowNotFoundError } from '@temporalio/common';
 import {
   AdAccountStatus,
   AdCampaignStatus,
@@ -41,9 +42,12 @@ import {
   AdsSyncState,
 } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
 
-// No real Temporal: the raw client is a stub
+// No real Temporal: the raw client and the workflow handle are stubs
 const rawClient = { workflow: { signalWithStart: vi.fn() } };
-const temporal = { client: { getRawClient: vi.fn() } };
+const handle = { describe: vi.fn() };
+const temporal = {
+  client: { getRawClient: vi.fn(), getWorkflowHandle: vi.fn() },
+};
 
 // One stub provider per platform; each test says what its sync does
 const providers = {
@@ -165,6 +169,11 @@ describe('AdsSyncService', () => {
     });
     vi.spyOn(ads, 'checkLanding').mockResolvedValue({ ok: true, status: 200 });
     temporal.client.getRawClient.mockReturnValue(rawClient);
+    temporal.client.getWorkflowHandle.mockResolvedValue(handle);
+    // no sync ran for the campaign yet
+    handle.describe.mockRejectedValue(
+      new WorkflowNotFoundError('not found', 'ad_sync_x', undefined)
+    );
     rawClient.workflow.signalWithStart.mockResolvedValue({});
     for (const provider of Object.values(providers)) {
       provider.sync.mockImplementation(async (input: AdsSyncInput) =>
@@ -176,6 +185,8 @@ describe('AdsSyncService', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     temporal.client.getRawClient.mockReset();
+    temporal.client.getWorkflowHandle.mockReset();
+    handle.describe.mockReset();
     rawClient.workflow.signalWithStart.mockReset();
     for (const provider of Object.values(providers)) {
       provider.sync.mockReset();
@@ -213,7 +224,7 @@ describe('AdsSyncService', () => {
       taskQueue: 'main',
       signal: 'adSyncAgain',
       signalArgs: [],
-      args: [{ campaignId: id, platforms: [AdPlatform.META] }],
+      args: [{ campaignId: id }],
     });
     expect(options.typedSearchAttributes).toBeDefined();
     // nothing reaches a platform before the workflow runs
@@ -448,10 +459,13 @@ describe('AdsSyncService', () => {
     expect(signals()[0][1]).toMatchObject({
       workflowId: `ad_sync_${id}`,
       signal: 'adSyncAgain',
-      args: [
-        { campaignId: id, platforms: [AdPlatform.META, AdPlatform.GOOGLE_ADS] },
-      ],
+      args: [{ campaignId: id }],
     });
+    // each pass of the workflow reads the platforms again
+    expect(await sync.platforms(id)).toEqual([
+      AdPlatform.META,
+      AdPlatform.GOOGLE_ADS,
+    ]);
     await sync.syncPlatform(id, AdPlatform.META);
     expect(lastInput(AdPlatform.META).campaign.wanted).toBe('PAUSED');
 
@@ -492,20 +506,84 @@ describe('AdsSyncService', () => {
     expect(signals()).toHaveLength(0);
   });
 
-  it('resume of a deployed campaign is ACTIVE', async () => {
+  it('resume of a deployed campaign is APPROVED until a platform runs it again', async () => {
     await connect(AdPlatform.META);
     const id = await running([AdPlatform.META]);
     await ads.pause(ctx.a.admin, id);
+    // the pause reached the platform
+    await sync.syncPlatform(id, AdPlatform.META);
     rawClient.workflow.signalWithStart.mockClear();
 
     const result = await ads.resume(ctx.a.admin, id);
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.campaign.status).toBe(AdCampaignStatus.ACTIVE);
+    expect(result.campaign.status).toBe(AdCampaignStatus.APPROVED);
     expect(signals()).toHaveLength(1);
+    // the paused platform is not taken for a running one
+    expect((await deployment(id, AdPlatform.META)).syncStatus).toBe(
+      AdSyncStatus.PENDING
+    );
+    await sync.finish(id);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+
     await sync.syncPlatform(id, AdPlatform.META);
     expect(lastInput(AdPlatform.META).campaign.wanted).toBe('ACTIVE');
+    await sync.finish(id);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.ACTIVE);
+  });
+
+  it('resume of a started campaign whose platforms all failed stays APPROVED', async () => {
+    await connect(AdPlatform.META);
+    providers[AdPlatform.META].sync.mockRejectedValue(
+      new AdsSyncError('REJECTED', 'Refused')
+    );
+    const id = await running([AdPlatform.META]);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+    await ads.pause(ctx.a.admin, id);
+
+    const result = await ads.resume(ctx.a.admin, id);
+    await sync.syncPlatform(id, AdPlatform.META);
+    await sync.finish(id);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.campaign.status).toBe(AdCampaignStatus.APPROVED);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+  });
+
+  it('finish ignores a platform SYNCED on an expired account', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await approved([AdPlatform.META]);
+    await ads.start(ctx.a.admin, id);
+    await sync.syncPlatform(id, AdPlatform.META);
+    await ctx.prisma.adAccount.update({
+      where: { id: meta },
+      data: { status: AdAccountStatus.EXPIRED },
+      select: { id: true },
+    });
+
+    await sync.finish(id);
+
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+  });
+
+  it('a campaign without an age runs for 18 to 65', async () => {
+    await connect(AdPlatform.META);
+    const id = await approved([AdPlatform.META]);
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { audience: { ageMin: null, ageMax: null, interests: [] } },
+      select: { id: true },
+    });
+    await ads.start(ctx.a.admin, id);
+
+    await sync.syncPlatform(id, AdPlatform.META);
+
+    expect(lastInput(AdPlatform.META).campaign).toMatchObject({
+      ageMin: 18,
+      ageMax: 65,
+    });
   });
 
   it('resume of a campaign never started is APPROVED', async () => {
@@ -560,6 +638,18 @@ describe('AdsSyncService', () => {
     await sync.syncPlatform(id, AdPlatform.META);
     expect(lastInput(AdPlatform.META).dailyBudgetCents).toBe(5000);
     expect((await deployment(id, AdPlatform.META)).dailyBudgetCents).toBe(5000);
+  });
+
+  it('start deploys only the platforms the campaign chose', async () => {
+    await connect(AdPlatform.META);
+    await connect(AdPlatform.GOOGLE_ADS);
+    const id = await approved([AdPlatform.META]);
+
+    await ads.start(ctx.a.admin, id);
+
+    expect((await deployments(id)).map(({ platform }) => platform)).toEqual([
+      AdPlatform.META,
+    ]);
   });
 
   it('the budget split gives the remainder to Meta', async () => {
@@ -629,7 +719,9 @@ describe('AdsSyncService', () => {
     await running([AdPlatform.META]);
     providers[AdPlatform.META].sync.mockClear();
 
-    await expect(sync.disconnect(ctx.b.admin, meta)).rejects.toThrow();
+    await expect(sync.disconnect(ctx.b.admin, meta)).rejects.toThrow(
+      NotFoundException
+    );
     expect(providers[AdPlatform.META].sync).not.toHaveBeenCalled();
   });
 
@@ -657,6 +749,116 @@ describe('AdsSyncService', () => {
     expect(account.accessToken).toBe('');
     expect(account.refreshToken).toBe('');
     expect(list.map(({ id }) => id)).not.toContain(meta);
+  });
+
+  it('disconnect of an expired account asks to reconnect first', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    const { name } = await campaignRow(id);
+    providers[AdPlatform.META].sync.mockRejectedValue(
+      new AdsAuthExpiredError('expired')
+    );
+
+    await expect(sync.disconnect(ctx.a.admin, meta)).rejects.toThrow(
+      `Meta access expired, so Postiz cannot turn off ${name} there. Reconnect the account first, then disconnect it.`
+    );
+  });
+
+  it('a deployment that created nothing does not block a disconnect', async () => {
+    const meta = await connect(AdPlatform.META);
+    providers[AdPlatform.META].sync.mockRejectedValue(
+      new AdsSyncError('NOT_ENOUGH_TEXT', 'Not enough text')
+    );
+    const id = await running([AdPlatform.META]);
+    expect(await deployment(id, AdPlatform.META)).toMatchObject({
+      syncStatus: AdSyncStatus.FAILED,
+      externalIds: {},
+    });
+    providers[AdPlatform.META].sync.mockClear();
+
+    await sync.disconnect(ctx.a.admin, meta);
+
+    expect(providers[AdPlatform.META].sync).not.toHaveBeenCalled();
+    const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id: meta },
+    });
+    expect(account.deletedAt).not.toBeNull();
+    // it ran nowhere, so it waits paused
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.PAUSED);
+  });
+
+  it('disconnect waits for a sync that is running', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    const { name } = await campaignRow(id);
+    providers[AdPlatform.META].sync.mockClear();
+    handle.describe.mockResolvedValue({ status: { name: 'RUNNING' } });
+
+    await expect(sync.disconnect(ctx.a.admin, meta)).rejects.toThrow(
+      `A sync is running for ${name}, try again in a minute.`
+    );
+    expect(temporal.client.getWorkflowHandle).toHaveBeenCalledWith(
+      `ad_sync_${id}`
+    );
+    expect(providers[AdPlatform.META].sync).not.toHaveBeenCalled();
+    const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id: meta },
+    });
+    expect(account.deletedAt).toBeNull();
+
+    // a sync that is done does not block it
+    handle.describe.mockResolvedValue({ status: { name: 'COMPLETED' } });
+    await sync.disconnect(ctx.a.admin, meta);
+    expect(providers[AdPlatform.META].sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('disconnect pauses nothing when Temporal cannot say whether a sync runs', async () => {
+    const meta = await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    const { name } = await campaignRow(id);
+    providers[AdPlatform.META].sync.mockClear();
+    handle.describe.mockRejectedValue(new Error('unreachable'));
+
+    await expect(sync.disconnect(ctx.a.admin, meta)).rejects.toThrow(
+      `Postiz could not check the sync of ${name}, try again in a minute.`
+    );
+    expect(providers[AdPlatform.META].sync).not.toHaveBeenCalled();
+    const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id: meta },
+    });
+    expect(account.deletedAt).toBeNull();
+  });
+
+  it('a campaign paused by a disconnect starts again on a new account, from nothing', async () => {
+    const old = await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    await sync.disconnect(ctx.a.admin, old);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.PAUSED);
+    expect((await deployment(id, AdPlatform.META)).externalIds).not.toEqual({});
+
+    const result = await ads.resume(ctx.a.admin, id);
+    expect(result.ok).toBe(true);
+    // the old account is gone, so it runs nowhere
+    await sync.syncPlatform(id, AdPlatform.META);
+    await sync.finish(id);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
+
+    const fresh = await connect(AdPlatform.META);
+    expect((await ads.start(ctx.a.admin, id)).ok).toBe(true);
+    expect(await deployment(id, AdPlatform.META)).toMatchObject({
+      adAccountId: fresh,
+      syncStatus: AdSyncStatus.PENDING,
+      nativeType: '',
+      externalIds: {},
+      texts: [],
+      interests: [],
+      syncedAt: null,
+    });
+
+    await sync.syncPlatform(id, AdPlatform.META);
+    expect(lastInput(AdPlatform.META).state.externalIds).toEqual({});
+    await sync.finish(id);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.ACTIVE);
   });
 
   it('ACTIVE counts in the running count and committed budget', async () => {

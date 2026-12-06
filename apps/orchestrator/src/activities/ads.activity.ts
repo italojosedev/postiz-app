@@ -43,6 +43,11 @@ export class AdsActivity {
   }
 
   @ActivityMethod()
+  async adSyncPlatforms(campaignId: string) {
+    return this._adsSyncService.platforms(campaignId);
+  }
+
+  @ActivityMethod()
   async adSyncPlatform(campaignId: string, platform: string) {
     return this._adsSyncService.syncPlatform(
       campaignId,

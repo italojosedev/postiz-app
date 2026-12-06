@@ -47,3 +47,4 @@ Last update: 2026-12-06
 - B: a finish call from an ended agent run is not checked against the run id (one DB write window).
 - B: a failure stored by an ended run is not checked against the run id either.
 - B: the draft progress compares the backend clock with the orchestrator clock (display only).
+- C1: if Temporal is unreachable right after Pause/End, or a pause keeps failing after its retries, the platform can keep running until the next sync (reconciliation/alerts in C2/C4).

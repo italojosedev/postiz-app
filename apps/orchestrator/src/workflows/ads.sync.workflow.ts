@@ -1,5 +1,4 @@
 import { proxyActivities, setHandler } from '@temporalio/workflow';
-import type { AdPlatform } from '@prisma/client';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 import { adSyncAgainSignal } from '@gitroom/orchestrator/signals/ads.sync.signal';
 
@@ -15,8 +14,8 @@ const { adSyncPlatform } = proxyActivities<AdsActivity>({
   },
 });
 
-// A guarded status change, so running it again is harmless
-const { adSyncFinish } = proxyActivities<AdsActivity>({
+// A read and a guarded status change, so running them again is harmless
+const { adSyncPlatforms, adSyncFinish } = proxyActivities<AdsActivity>({
   startToCloseTimeout: '1 minute',
   taskQueue: 'main',
   retry: {
@@ -28,14 +27,8 @@ const { adSyncFinish } = proxyActivities<AdsActivity>({
 
 // One run per campaign (ad_sync_<campaignId>): a change while it runs is a
 // signal, so it syncs again after the pass in flight instead of next to it.
-// Each pass reads the campaign as it is then
-export async function adSyncWorkflow({
-  campaignId,
-  platforms,
-}: {
-  campaignId: string;
-  platforms: AdPlatform[];
-}) {
+// Each pass reads the campaign and its platforms as they are then
+export async function adSyncWorkflow({ campaignId }: { campaignId: string }) {
   let again = true;
   setHandler(adSyncAgainSignal, () => {
     again = true;
@@ -43,6 +36,13 @@ export async function adSyncWorkflow({
 
   while (again) {
     again = false;
+
+    let platforms: string[] = [];
+    try {
+      platforms = await adSyncPlatforms(campaignId);
+    } catch (err) {
+      // nothing to sync in this pass
+    }
 
     for (const platform of platforms) {
       try {

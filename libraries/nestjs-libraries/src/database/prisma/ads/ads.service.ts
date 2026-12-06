@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import {
   AdAudience,
+  AD_SPENDING_STATUSES,
   AdCampaignRow,
   AdDraftFailure,
   AdDraftInput,
@@ -162,12 +163,6 @@ const RUNNING: AdCampaignStatus[] = [
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
   AdCampaignStatus.PAUSED,
-];
-
-// The statuses whose budget is committed and that can be paused
-const LIVE: AdCampaignStatus[] = [
-  AdCampaignStatus.APPROVED,
-  AdCampaignStatus.ACTIVE,
 ];
 
 const EDITABLE: AdCampaignStatus[] = [
@@ -411,7 +406,8 @@ export class AdsService {
     );
   }
 
-  // A campaign that was started is ACTIVE again, its platforms follow
+  // Resumed is APPROVED: a campaign that was started is ACTIVE again only
+  // once its sync reports a platform runs it (C1-11)
   async resume(userId: string, id: string) {
     const decision = await this._decide(
       userId,
@@ -497,7 +493,7 @@ export class AdsService {
     const view = await this._move(
       userId,
       id,
-      LIVE,
+      AD_SPENDING_STATUSES,
       { status: AdCampaignStatus.PAUSED },
       'paused'
     );
@@ -727,7 +723,9 @@ export class AdsService {
     const { fits, maxDailyCents } = this.fits(
       limit,
       dailyCents,
-      LIVE.includes(campaign.status) ? campaign.dailyBudgetCents : 0
+      AD_SPENDING_STATUSES.includes(campaign.status)
+        ? campaign.dailyBudgetCents
+        : 0
     );
     if (!fits) {
       return { ok: false, reason: 'OVER_LIMIT', maxDailyCents };
@@ -1035,10 +1033,6 @@ export class AdsService {
     }
 
     const now = new Date();
-    // C1-11: a resumed campaign that was started is ACTIVE again
-    const started =
-      action === 'resume' &&
-      !!(await this._adsRepository.deploymentPlatforms(id))?.deployments.length;
     const done =
       action === 'approve'
         ? await this._adsRepository.approve(
@@ -1053,16 +1047,7 @@ export class AdsService {
             campaign.version,
             campaign.updatedAt
           )
-        : await this._adsRepository.transition(
-            id,
-            from,
-            {
-              status: started
-                ? AdCampaignStatus.ACTIVE
-                : AdCampaignStatus.APPROVED,
-            },
-            campaign.updatedAt
-          );
+        : await this._adsRepository.resume(id, from, campaign.updatedAt);
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
     }

@@ -250,6 +250,13 @@ const liveStatuses = [
   AdCampaignStatus.PAUSED,
 ];
 
+// The statuses a campaign runs in on its platforms: its budget is committed
+// and it can be paused
+export const AD_SPENDING_STATUSES: AdCampaignStatus[] = [
+  AdCampaignStatus.APPROVED,
+  AdCampaignStatus.ACTIVE,
+];
+
 const newTrackingKey = () => `uc_${randomBytes(3).toString('hex')}`;
 
 // A tracking key that is already taken aborts the write, so it is tried again
@@ -921,7 +928,7 @@ export class AdsRepository {
       by: ['organizationId'],
       where: {
         organizationId: { in: orgIds },
-        status: { in: [AdCampaignStatus.APPROVED, AdCampaignStatus.ACTIVE] },
+        status: { in: AD_SPENDING_STATUSES },
         deletedAt: null,
         ...(excludeId ? { id: { not: excludeId } } : {}),
       },
@@ -1242,7 +1249,9 @@ export class AdsRepository {
   }
 
   // One deployment per platform: a Start again points it at the account and
-  // budget of now and waits for the sync, what the platform has stays
+  // budget of now and waits for the sync. What the platform has stays, unless
+  // the deployment moves to another account: the ids of one account are never
+  // sent with another
   deploy(
     id: string,
     rows: {
@@ -1253,11 +1262,26 @@ export class AdsRepository {
   ) {
     return this._transaction.model.$transaction(async (tx) => {
       for (const row of rows) {
+        const current = await tx.adDeployment.findUnique({
+          where: {
+            adCampaignId_platform: { adCampaignId: id, platform: row.platform },
+          },
+          select: { adAccountId: true },
+        });
         const data = {
           adAccountId: row.adAccountId,
           dailyBudgetCents: row.dailyBudgetCents,
           syncStatus: AdSyncStatus.PENDING,
           syncError: null as string | null,
+          ...(current && current.adAccountId !== row.adAccountId
+            ? {
+                nativeType: '',
+                externalIds: {},
+                texts: [],
+                interests: [],
+                syncedAt: null,
+              }
+            : {}),
         };
         await tx.adDeployment.upsert({
           where: {
@@ -1277,8 +1301,38 @@ export class AdsRepository {
       where: { id },
       select: {
         organizationId: true,
-        deployments: { select: { platform: true } },
+        deployments: {
+          select: { platform: true },
+          orderBy: { platform: 'asc' },
+        },
       },
+    });
+  }
+
+  // Resume, guarded like transition: the campaign is APPROVED again and its
+  // deployments wait for the sync, so it is ACTIVE only once a platform runs
+  // it again. false means somebody changed it first
+  resume(id: string, from: AdCampaignStatus[], expectedUpdatedAt: Date) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: {
+          id,
+          status: { in: from },
+          deletedAt: null,
+          updatedAt: expectedUpdatedAt,
+        },
+        data: { status: AdCampaignStatus.APPROVED },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.adDeployment.updateMany({
+        where: { adCampaignId: id },
+        data: { syncStatus: AdSyncStatus.PENDING, syncError: null },
+      });
+
+      return true;
     });
   }
 
@@ -1310,14 +1364,15 @@ export class AdsRepository {
     });
   }
 
-  // Of these campaigns, the ones that still run on another account
+  // Of these campaigns, the ones that still run on another account: synced
+  // on one that is connected
   async syncedElsewhere(campaignIds: string[], accountId: string) {
     const rows = await this._deployment.model.adDeployment.findMany({
       where: {
         adCampaignId: { in: campaignIds },
         adAccountId: { not: accountId },
         syncStatus: AdSyncStatus.SYNCED,
-        adAccount: { deletedAt: null },
+        adAccount: { deletedAt: null, status: AdAccountStatus.CONNECTED },
       },
       select: { adCampaignId: true },
     });

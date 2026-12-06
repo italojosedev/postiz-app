@@ -1,6 +1,9 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { TemporalService } from 'nestjs-temporal-core';
-import { TypedSearchAttributes } from '@temporalio/common';
+import {
+  TypedSearchAttributes,
+  WorkflowNotFoundError,
+} from '@temporalio/common';
 import {
   AdAccountStatus,
   AdCampaignStatus,
@@ -9,6 +12,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import {
+  AD_SPENDING_STATUSES,
   AdAudience,
   AdSyncCampaign,
   AdsRepository,
@@ -26,23 +30,24 @@ import {
   AdsSyncState,
 } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
-import {
-  AD_AGE_MAX,
-  AD_AGE_MIN,
-} from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+import { AD_AGE_MAX } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 export type AdSyncResult = 'synced' | 'failed' | 'expired' | 'skipped';
 
-// The statuses a campaign runs in on the platforms
-const WANTED_ACTIVE: AdCampaignStatus[] = [
-  AdCampaignStatus.APPROVED,
-  AdCampaignStatus.ACTIVE,
-];
+// An audience without an age runs for adults: ads to minors are restricted
+const SYNC_AGE_MIN = 18;
 
 // Temporal tries these again; any other refusal needs a person
 const RETRIED: AdSyncErrorReason[] = ['RATE_LIMITED', 'ERROR'];
 
 type AdSyncDeployment = AdSyncCampaign['deployments'][number];
+
+const workflowIdOf = (campaignId: string) => `ad_sync_${campaignId}`;
+
+// A deployment runs on its platform only through an account that is still
+// connected
+const reachable = ({ adAccount }: AdSyncDeployment) =>
+  !adAccount.deletedAt && adAccount.status === AdAccountStatus.CONNECTED;
 
 // C1-8: the daily budget split equally across the platforms that run, the
 // remainder cents to the first platform in AdPlatform order
@@ -100,17 +105,12 @@ export class AdsSyncService {
       }
 
       await client.workflow.signalWithStart('adSyncWorkflow', {
-        workflowId: `ad_sync_${campaignId}`,
+        workflowId: workflowIdOf(campaignId),
         taskQueue: 'main',
         signal: 'adSyncAgain',
         signalArgs: [],
         workflowIdConflictPolicy: 'USE_EXISTING',
-        args: [
-          {
-            campaignId,
-            platforms: campaign.deployments.map(({ platform }) => platform),
-          },
-        ],
+        args: [{ campaignId }],
         typedSearchAttributes: new TypedSearchAttributes([
           { key: organizationId, value: campaign.organizationId },
         ]),
@@ -118,6 +118,13 @@ export class AdsSyncService {
     } catch (err) {
       this._logger.error(`Ad sync ${campaignId} could not start: ${err}`);
     }
+  }
+
+  // The platforms a pass of the workflow syncs, read again for each pass
+  async platforms(campaignId: string) {
+    const campaign = await this._adsRepository.deploymentPlatforms(campaignId);
+
+    return (campaign?.deployments ?? []).map(({ platform }) => platform);
   }
 
   // The platform made like the campaign: a refusal that needs a person is
@@ -131,12 +138,7 @@ export class AdsSyncService {
     const deployment = campaign?.deployments.find(
       (row) => row.platform === platform
     );
-    if (
-      !campaign ||
-      !deployment ||
-      deployment.adAccount.deletedAt ||
-      deployment.adAccount.status !== AdAccountStatus.CONNECTED
-    ) {
+    if (!campaign || !deployment || !reachable(deployment)) {
       return 'skipped';
     }
 
@@ -162,13 +164,15 @@ export class AdsSyncService {
     }
   }
 
-  // C1-11: a Started campaign turns ACTIVE once a platform runs it
+  // C1-11: a Started campaign turns ACTIVE once a platform runs it, never
+  // while it runs nowhere
   async finish(campaignId: string) {
     const campaign = await this._adsRepository.syncCampaign(campaignId);
     if (
       campaign?.status === AdCampaignStatus.APPROVED &&
       campaign.deployments.some(
-        ({ syncStatus }) => syncStatus === AdSyncStatus.SYNCED
+        (deployment) =>
+          deployment.syncStatus === AdSyncStatus.SYNCED && reachable(deployment)
       )
     ) {
       await this._adsRepository.transition(
@@ -180,44 +184,53 @@ export class AdsSyncService {
   }
 
   // Before an account goes, every campaign on it is turned off there, now.
-  // A platform that refuses keeps the account; a campaign that ran only there
-  // is PAUSED, and its other platforms follow
+  // Nothing is paused while a sync of one of them runs, so the two never
+  // overlap. A platform that refuses keeps the account; a campaign that ran
+  // only there is PAUSED, and its other platforms follow
   async pauseAccount(accountId: string) {
     const rows = await this._adsRepository.accountDeployments(accountId);
-    const name = (platform: AdPlatform) =>
-      this._adsProviderManager.get(platform).name;
+    for (const { adCampaign } of rows) {
+      await this._assertIdle(adCampaign.id, adCampaign.name);
+    }
 
     for (const { platform, adCampaign } of rows) {
       const campaign = await this._adsRepository.syncCampaign(adCampaign.id);
       const deployment = campaign?.deployments.find(
         (row) => row.platform === platform
       );
-      if (!campaign || !deployment) {
+      // nothing was created there, so there is nothing to turn off
+      if (
+        !campaign ||
+        !deployment ||
+        !Object.keys(deployment.externalIds as object).length
+      ) {
         continue;
       }
 
       try {
         await this._push(campaign, deployment, 'PAUSED');
       } catch (err) {
-        const reason =
-          err instanceof AdsAuthExpiredError
-            ? 'the access expired, connect the account again'
-            : err instanceof AdsSyncError
-            ? err.message
-            : 'the platform did not answer';
         this._logger.warn(
           `Ad account ${accountId} could not pause campaign ${campaign.id}: ${err}`
         );
+        const name = this._adsProviderManager.get(platform).name;
+        if (err instanceof AdsAuthExpiredError) {
+          throw new ConflictException(
+            `${name} access expired, so Postiz cannot turn off ${campaign.name} there. Reconnect the account first, then disconnect it.`
+          );
+        }
+        const reason =
+          err instanceof AdsSyncError
+            ? err.message
+            : 'the platform did not answer';
         throw new ConflictException(
-          `Could not turn off ${campaign.name} on ${name(
-            platform
-          )}: ${reason}. Try again.`
+          `Could not turn off ${campaign.name} on ${name}: ${reason}. Try again.`
         );
       }
     }
 
     const running = rows.filter(({ adCampaign }) =>
-      WANTED_ACTIVE.includes(adCampaign.status)
+      AD_SPENDING_STATUSES.includes(adCampaign.status)
     );
     const elsewhere = await this._adsRepository.syncedElsewhere(
       running.map(({ adCampaign }) => adCampaign.id),
@@ -228,9 +241,11 @@ export class AdsSyncService {
         continue;
       }
       if (
-        await this._adsRepository.transition(adCampaign.id, WANTED_ACTIVE, {
-          status: AdCampaignStatus.PAUSED,
-        })
+        await this._adsRepository.transition(
+          adCampaign.id,
+          AD_SPENDING_STATUSES,
+          { status: AdCampaignStatus.PAUSED }
+        )
       ) {
         await this.request(adCampaign.id);
       }
@@ -247,8 +262,37 @@ export class AdsSyncService {
     return this._adsAccountsService.disconnect(userId, id);
   }
 
+  // A sync in flight could turn on what the inline pause turns off. A
+  // workflow that never ran or is done is fine; one that cannot be asked
+  // about is not
+  private async _assertIdle(campaignId: string, campaignName: string) {
+    let status: string;
+    try {
+      const workflow = await this._temporalService.client.getWorkflowHandle(
+        workflowIdOf(campaignId)
+      );
+      status = (await workflow.describe()).status.name;
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) {
+        return;
+      }
+      this._logger.warn(
+        `Ad sync ${campaignId} could not be checked before a disconnect: ${err}`
+      );
+      throw new ConflictException(
+        `Postiz could not check the sync of ${campaignName}, try again in a minute.`
+      );
+    }
+
+    if (status === 'RUNNING') {
+      throw new ConflictException(
+        `A sync is running for ${campaignName}, try again in a minute.`
+      );
+    }
+  }
+
   private _wanted(campaign: AdSyncCampaign): AdWantedStatus {
-    return !campaign.deletedAt && WANTED_ACTIVE.includes(campaign.status)
+    return !campaign.deletedAt && AD_SPENDING_STATUSES.includes(campaign.status)
       ? 'ACTIVE'
       : 'PAUSED';
   }
@@ -276,7 +320,7 @@ export class AdsSyncService {
         objective: campaign.objective!,
         trackingKey: campaign.trackingKey,
         landingUrl: campaign.landingUrl,
-        ageMin: audience.ageMin ?? AD_AGE_MIN,
+        ageMin: audience.ageMin ?? SYNC_AGE_MIN,
         ageMax: audience.ageMax ?? AD_AGE_MAX,
         interests: audience.interests.map(({ label }) => label),
         wanted,
