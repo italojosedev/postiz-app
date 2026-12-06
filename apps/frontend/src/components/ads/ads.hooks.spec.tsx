@@ -71,6 +71,43 @@ describe('useAdActions', () => {
       ],
     ]);
   });
+
+  it('writeCopy posts the form context and keeps the reason of a failure', async () => {
+    const body = {
+      organizationId: 'o1',
+      name: 'Short',
+      rewrite: 'Old text',
+      context: { name: 'Plan', otherCopies: ['Other'] },
+    };
+    fetch.mockResolvedValueOnce(
+      answer({
+        name: 'Short',
+        text: 'New',
+        author: 'AI',
+        originalAiText: 'New',
+      })
+    );
+    const { result } = renderHook(() => useAdActions());
+    expect(await result.current.writeCopy(body)).toEqual({
+      ok: true,
+      data: { name: 'Short', text: 'New', author: 'AI', originalAiText: 'New' },
+    });
+    expect(fetch).toHaveBeenCalledWith('/ads/copies/write', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 504,
+      json: async () => ({ reason: 'TIMEOUT' }),
+    });
+    expect(await result.current.writeCopy(body)).toEqual({
+      ok: false,
+      status: 504,
+      body: { reason: 'TIMEOUT' },
+    });
+  });
 });
 
 describe('useAdCampaign', () => {

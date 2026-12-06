@@ -222,8 +222,39 @@ export interface AdDraftBody {
   platforms: AdPlatform[];
   audience: AdAudience;
   dailyBudgetCents: number;
-  copies: { id?: string; name: string; text: string }[];
+  // A copy written with AI is sent with author AI and the text the agent wrote
+  // (Ruling B-7); any other copy as { id, name, text }
+  copies: {
+    id?: string;
+    name: string;
+    text: string;
+    author?: AdAuthor;
+    originalAiText?: string;
+  }[];
   assets: { id?: string; mediaId: string }[];
+}
+
+// One copy written with AI for the form, with what the form holds now as
+// context; nothing is saved
+export interface AdCopyWriteBody {
+  organizationId: string;
+  name: string;
+  // The text to rewrite; without it a new copy is written
+  rewrite?: string;
+  context: {
+    name?: string;
+    objective?: AdObjective;
+    landingUrl?: string;
+    interests?: string[];
+    otherCopies: string[];
+  };
+}
+
+export interface AdWrittenCopy {
+  name: string;
+  text: string;
+  author: 'AI';
+  originalAiText: string;
 }
 
 export interface AdRunningBody {
@@ -407,6 +438,8 @@ export const useAdActions = () => {
       call<AdCampaignView>(`/ads/${id}/draft/retry`, 'POST'),
     draftAgain: (id: string, brief: string) =>
       call<AdCampaignView>(`/ads/${id}/draft/again`, 'POST', { brief }),
+    writeCopy: (body: AdCopyWriteBody) =>
+      call<AdWrittenCopy>('/ads/copies/write', 'POST', body),
     checkLanding: (organizationId: string, url: string) =>
       call<{ ok: boolean; status: number | null }>(
         '/ads/check-landing',

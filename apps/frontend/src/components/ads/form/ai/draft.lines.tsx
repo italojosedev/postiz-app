@@ -155,7 +155,18 @@ const Row: FC<{
   onClick?: () => void;
   children: ReactNode;
   aside?: ReactNode;
-}> = ({ lineKey, state, label, highlight, onClick, children, aside }) => {
+  // #20: the label and the pill on top, the value under them
+  compact?: boolean;
+}> = ({
+  lineKey,
+  state,
+  label,
+  highlight,
+  onClick,
+  children,
+  aside,
+  compact,
+}) => {
   const keyDown = (e: KeyboardEvent) => {
     if (onClick && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -170,15 +181,24 @@ const Row: FC<{
       {...(onClick
         ? { role: 'button', tabIndex: 0, onClick, onKeyDown: keyDown }
         : {})}
-      className={`grid min-h-[52px] grid-cols-[140px_minmax(0,1fr)_170px] items-start gap-[16px] border-t border-newTableBorder px-[20px] py-[14px] leading-[1.5] first:border-t-0 ${
-        highlight || ''
-      } ${onClick ? 'cursor-pointer hover:bg-boxHover' : ''} ${
-        muted ? 'text-textItemBlur' : ''
-      }`}
+      className={`border-t border-newTableBorder leading-[1.5] first:border-t-0 ${
+        compact
+          ? 'flex flex-col gap-[6px] px-[14px] py-[12px]'
+          : 'grid min-h-[52px] grid-cols-[140px_minmax(0,1fr)_170px] items-start gap-[16px] px-[20px] py-[14px]'
+      } ${highlight || ''} ${
+        onClick ? 'cursor-pointer hover:bg-boxHover' : ''
+      } ${muted ? 'text-textItemBlur' : ''}`}
     >
-      <span className="text-[13px] font-semibold">{label}</span>
+      {compact ? (
+        <div className="flex items-center gap-[8px]">
+          <span className="flex-1 text-[12px] text-textItemBlur">{label}</span>
+          {aside}
+        </div>
+      ) : (
+        <span className="text-[13px] font-semibold">{label}</span>
+      )}
       <div className="min-w-0">{children}</div>
-      <div className="flex justify-end">{aside}</div>
+      {!compact && <div className="flex justify-end">{aside}</div>}
     </div>
   );
 };
@@ -193,7 +213,18 @@ export const DraftLines: FC<{
   onEdit: (key: AdDraftLineKey) => void;
   onRestore: (key: AdDraftLineKey, original: unknown) => void;
   onStop: () => void;
-}> = ({ campaign, values, userId, busy, onEdit, onRestore, onStop }) => {
+  // The phone layout of #20
+  compact?: boolean;
+}> = ({
+  campaign,
+  values,
+  userId,
+  busy,
+  onEdit,
+  onRestore,
+  onStop,
+  compact,
+}) => {
   const t = useT();
   const org = campaign.organization.name;
   const draft = campaign.draft;
@@ -295,6 +326,19 @@ export const DraftLines: FC<{
                 n: written,
                 total,
               })
+            : compact
+            ? [
+                t('ads_draft_tap', 'Tap a line to change it.'),
+                ...(edited > 0
+                  ? [
+                      t(
+                        'ads_draft_edited_of',
+                        '{{n}} of {{total}} edited by you.',
+                        { n: edited, total }
+                      ),
+                    ]
+                  : []),
+              ].join(' ')
             : started
             ? t(
                 'ads_draft_written_ago',
@@ -307,7 +351,7 @@ export const DraftLines: FC<{
               )}
         </small>
       </div>
-      {!draft?.failure && (
+      {!draft?.failure && !compact && (
         <span className="text-[13px] text-textItemBlur">
           <span>{t('ads_draft_count', '{{n}} lines', { n: written })}</span>
           {edited > 0 && (
@@ -334,6 +378,7 @@ export const DraftLines: FC<{
             <Row
               key={key}
               lineKey={key}
+              compact={compact}
               state={state}
               label={labels[key]}
               highlight="bg-boxHover"
@@ -347,7 +392,13 @@ export const DraftLines: FC<{
         }
         if (state === 'waiting') {
           return (
-            <Row key={key} lineKey={key} state={state} label={labels[key]}>
+            <Row
+              key={key}
+              lineKey={key}
+              compact={compact}
+              state={state}
+              label={labels[key]}
+            >
               <Skeleton lineKey={key} />
             </Row>
           );
@@ -357,6 +408,7 @@ export const DraftLines: FC<{
             <Row
               key={key}
               lineKey={key}
+              compact={compact}
               state={state}
               label={labels[key]}
               highlight="bg-[#f97066]/[0.06]"
@@ -381,7 +433,13 @@ export const DraftLines: FC<{
         }
         if (state === 'empty' || !line) {
           return (
-            <Row key={key} lineKey={key} state="empty" label={labels[key]}>
+            <Row
+              key={key}
+              lineKey={key}
+              compact={compact}
+              state="empty"
+              label={labels[key]}
+            >
               {key === 'assets'
                 ? t('ads_draft_not_picked', 'Not picked')
                 : t('ads_draft_not_written', 'Not written')}
@@ -395,6 +453,7 @@ export const DraftLines: FC<{
           <Row
             key={key}
             lineKey={key}
+            compact={compact}
             state={state}
             label={labels[key]}
             highlight={human ? 'bg-boxHover' : ''}

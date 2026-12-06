@@ -1669,5 +1669,13 @@
   "ads_marked": "How it will be marked",
   "ads_made_by_ai_pill": "Made by AI agent",
   "ads_marked_note": "The campaign keeps the AI mark because the agent created it. Your name is added from the first line you change, and each line shows who wrote it.",
-  "ads_open_draft": "Open draft"
+  "ads_open_draft": "Open draft",
+  "ads_copy_rewrite_ai": "Rewrite with AI",
+  "ads_copy_write_ai": "Write with AI",
+  "ads_copy_write_another": "Write another",
+  "ads_copy_write_timeout": "The agent took too long. Try again.",
+  "ads_mode_note_manual": "You write the strategy and the variants. The agent can still write a single copy for you; it stays marked as AI.",
+  "ads_mobile_draft_note": "{{copies}} copies × {{assets}} assets = {{variants}} variants. Nothing is spent until the campaign is approved.",
+  "ads_draft_tap": "Tap a line to change it.",
+  "ads_draft_edited_of": "{{n}} of {{total}} edited by you."
 }

@@ -9,11 +9,14 @@ import type {
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import { MadeBy } from '@gitroom/frontend/components/ads/made.by';
 import { PlusIcon } from '@gitroom/frontend/components/ui/icons';
+import { Spinner } from '@gitroom/frontend/components/ads/form/ai/draft.lines';
 
 export const MAX_COPIES = 10;
 export const MAX_ASSETS = 10;
 export const COPY_NAME_MAX = 40;
 export const COPY_TEXT_MAX = 2000;
+// The longest text the agent rewrites (MAX_AD_COPY_REWRITE of the backend)
+export const COPY_REWRITE_MAX = 600;
 
 export interface AdFormCopy {
   id?: string;
@@ -21,6 +24,9 @@ export interface AdFormCopy {
   text: string;
   author: AdAuthor;
   authorName: string | null;
+  // Set while the text is the one the agent wrote through "Rewrite with AI" or
+  // "Write another", so the save keeps it AI (Ruling B-7)
+  originalAiText?: string;
   // Only the screen that edits a running campaign sets these
   enabled?: boolean;
   pending?: boolean;
@@ -37,6 +43,12 @@ export interface AdFormAsset {
   kind: AdAssetKind;
   enabled?: boolean;
   pending?: boolean;
+}
+
+// The copy the agent is writing: into the copy at index, or a new one after it
+export interface AdCopyWrite {
+  index: number;
+  another: boolean;
 }
 
 export const Toggle: FC<{
@@ -80,6 +92,11 @@ export const VariantsCard: FC<{
   // The id of a copy's text area by copy id, so a line of an agent draft can
   // open it (Ruling B-9)
   copyFieldIds?: Record<string, string>;
+  // "Rewrite with AI" and "Write another" (#5); the running edit leaves it out
+  ai?: {
+    writing: AdCopyWrite | null;
+    onWrite: (write: AdCopyWrite) => void;
+  };
   onCopies: (copies: AdFormCopy[]) => void;
   onAssets: (assets: AdFormAsset[]) => void;
   onPickAssets: () => void;
@@ -95,6 +112,7 @@ export const VariantsCard: FC<{
   running,
   note,
   copyFieldIds = {},
+  ai,
   onCopies,
   onAssets,
   onPickAssets,
@@ -106,6 +124,28 @@ export const VariantsCard: FC<{
     onAssets(assets.map((a, i) => (i === index ? { ...a, ...value } : a)));
   const removable = (row: { id?: string; pending?: boolean }) =>
     !running || row.pending || !row.id;
+  // While the agent writes, the list keeps its order so the copy lands in place
+  const writing = (!running && ai?.writing) || null;
+  const aiButton = (
+    index: number,
+    another: boolean,
+    label: string,
+    disabled = false
+  ) => {
+    const busy = writing?.index === index && writing.another === another;
+    return (
+      <button
+        type="button"
+        aria-busy={busy}
+        disabled={!!writing || disabled}
+        onClick={() => ai?.onWrite({ index, another })}
+        className="flex items-center gap-[6px] disabled:opacity-50"
+      >
+        {busy && <Spinner />}
+        {label}
+      </button>
+    );
+  };
   const pendingMarker = (
     <span className="rounded-full bg-[#ffac30]/15 px-[8px] py-[2px] text-[11px] text-[#ffac30]">
       {t('ads_pending_marker', 'Waiting for approval')}
@@ -141,15 +181,19 @@ export const VariantsCard: FC<{
           {copies.map((copy, index) => (
             <div
               key={copy.id || index}
-              className={`flex flex-col gap-[8px] rounded-[10px] border border-newTableBorder p-[12px] ${
-                copy.enabled === false ? 'opacity-60' : ''
-              }`}
+              data-copy={index}
+              className={`flex flex-col gap-[8px] rounded-[10px] border p-[12px] ${
+                copy.author === 'AI' && !running
+                  ? 'border-ai/50'
+                  : 'border-newTableBorder'
+              } ${copy.enabled === false ? 'opacity-60' : ''}`}
             >
               <div className="flex items-center gap-[8px]">
                 <input
                   aria-label={t('ads_copy_name', 'Copy name')}
                   className={inputClass}
                   maxLength={COPY_NAME_MAX}
+                  readOnly={writing?.index === index && !writing.another}
                   value={copy.name}
                   placeholder={t('ads_copy_name_ph', 'Name, like Short')}
                   onChange={(e) => change(index, { name: e.target.value })}
@@ -180,7 +224,9 @@ export const VariantsCard: FC<{
                 aria-label={t('ads_copy_text', 'Copy text')}
                 className={`${inputClass} min-h-[72px]`}
                 maxLength={COPY_TEXT_MAX}
-                readOnly={copy.locked}
+                readOnly={
+                  copy.locked || (writing?.index === index && !writing.another)
+                }
                 value={copy.text}
                 onChange={(e) => change(index, { text: e.target.value })}
               />
@@ -210,16 +256,37 @@ export const VariantsCard: FC<{
                     {copy.pending && pendingMarker}
                   </span>
                 )}
-                {removable(copy) && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onCopies(copies.filter((_, i) => i !== index))
-                    }
-                  >
-                    {t('ads_remove', 'Remove')}
-                  </button>
-                )}
+                <span className="flex items-center gap-[12px]">
+                  {ai &&
+                    !running &&
+                    (copy.author === 'AI'
+                      ? copies.length < MAX_COPIES &&
+                        aiButton(
+                          index,
+                          true,
+                          t('ads_copy_write_another', 'Write another')
+                        )
+                      : aiButton(
+                          index,
+                          false,
+                          copy.text.trim()
+                            ? t('ads_copy_rewrite_ai', 'Rewrite with AI')
+                            : t('ads_copy_write_ai', 'Write with AI'),
+                          copy.text.trim().length > COPY_REWRITE_MAX
+                        ))}
+                  {removable(copy) && (
+                    <button
+                      type="button"
+                      disabled={!!writing}
+                      onClick={() =>
+                        onCopies(copies.filter((_, i) => i !== index))
+                      }
+                      className="disabled:opacity-50"
+                    >
+                      {t('ads_remove', 'Remove')}
+                    </button>
+                  )}
+                </span>
               </div>
             </div>
           ))}
@@ -229,6 +296,7 @@ export const VariantsCard: FC<{
           {copies.length < MAX_COPIES && (
             <button
               type="button"
+              disabled={!!writing}
               onClick={() =>
                 onCopies([
                   ...copies,
@@ -241,7 +309,7 @@ export const VariantsCard: FC<{
                   },
                 ])
               }
-              className="flex items-center justify-center gap-[6px] rounded-[10px] border border-dashed border-newTableBorder py-[10px] text-[13px] text-textItemBlur"
+              className="flex items-center justify-center gap-[6px] rounded-[10px] border border-dashed border-newTableBorder py-[10px] text-[13px] text-textItemBlur disabled:opacity-50"
             >
               <PlusIcon size={14} />
               {t('ads_add_copy', 'Add a copy')}

@@ -36,11 +36,13 @@ import {
   trackingLink,
 } from '@gitroom/frontend/components/ads/form/form.aside';
 import {
+  AdCopyWrite,
   AdFormAsset,
   AdFormCopy,
   MAX_ASSETS,
   VariantsCard,
 } from '@gitroom/frontend/components/ads/form/variants.card';
+import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
 import { StrategyCard } from '@gitroom/frontend/components/ads/form/strategy.card';
 import { AudienceModal } from '@gitroom/frontend/components/ads/form/audience.modal';
 import { AdsMediaPicker } from '@gitroom/frontend/components/ads/form/ads.media.picker';
@@ -160,6 +162,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   );
   const [brief, setBrief] = useState(campaign?.brief || '');
   const [focusKey, setFocusKey] = useState<AdDraftLineKey | null>(null);
+  const [writing, setWriting] = useState<AdCopyWrite | null>(null);
 
   const organizationId = orgId || organizations?.[0]?.id || '';
   const organization = organizations?.find(({ id }) => id === organizationId);
@@ -316,13 +319,19 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       platforms,
       audience,
       dailyBudgetCents: cents,
-      copies: filled.map(({ copy: { id, name, text }, index }) => ({
-        id,
-        name:
-          name.trim() ||
-          t('ads_copy_default_name', 'Copy {{n}}', { n: index + 1 }),
-        text,
-      })),
+      copies: filled.map(
+        ({ copy: { id, name, text, author, originalAiText }, index }) => ({
+          id,
+          name:
+            name.trim() ||
+            t('ads_copy_default_name', 'Copy {{n}}', { n: index + 1 }),
+          text,
+          // Still the text the agent wrote (Ruling B-7)
+          ...(author === 'AI' && originalAiText === text
+            ? { author, originalAiText }
+            : {}),
+        })
+      ),
       assets: assets.map(({ id, mediaId }) => ({ id, mediaId })),
     };
     const result = savedId
@@ -448,6 +457,67 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     }
   };
 
+  // "Rewrite with AI" and "Write another" (#5): the agent writes one copy from
+  // what the form holds now; it is kept by "Save draft"
+  const writeCopy = async ({ index, another }: AdCopyWrite) => {
+    const target = copies[index];
+    const rewrite = another ? '' : target.text.trim();
+    setWriting({ index, another });
+    try {
+      const result = await actions.writeCopy({
+        organizationId,
+        name:
+          (!another && target.name.trim()) ||
+          t('ads_copy_default_name', 'Copy {{n}}', {
+            n: another ? copies.length + 1 : index + 1,
+          }),
+        ...(rewrite ? { rewrite } : {}),
+        context: {
+          name: name.trim() || undefined,
+          objective: objective || undefined,
+          landingUrl: landingUrl.trim() || undefined,
+          interests: audience.interests.map(({ label }) => label),
+          otherCopies: copies
+            .filter((copy, i) => (another || i !== index) && copy.text.trim())
+            .map(({ text }) => text),
+        },
+      });
+      if (!result.ok) {
+        toaster.show(
+          'status' in result && result.status === 504
+            ? t('ads_copy_write_timeout', 'The agent took too long. Try again.')
+            : t(
+                'ads_draft_action_failed',
+                'Could not reach the agent. Try again.'
+              ),
+          'warning'
+        );
+        return;
+      }
+      const written: Omit<AdFormCopy, 'name'> = {
+        text: result.data.text,
+        author: 'AI',
+        authorName: null,
+        originalAiText: result.data.originalAiText,
+      };
+      // The other copies may have been edited meanwhile
+      setCopies((current) =>
+        another
+          ? [...current, { name: result.data.name, ...written }]
+          : current.map((copy, i) =>
+              i === index ? { ...copy, ...written } : copy
+            )
+      );
+    } catch {
+      toaster.show(
+        t('ads_draft_action_failed', 'Could not reach the agent. Try again.'),
+        'warning'
+      );
+    } finally {
+      setWriting(null);
+    }
+  };
+
   const editLine = (key: AdDraftLineKey) => {
     setMode('manual');
     setFocusKey(key);
@@ -519,7 +589,10 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
           {name || t('ads_new_campaign', 'New campaign')}
         </h1>
         {campaign?.createdByAi ? (
-          <CampaignMadeBy campaign={campaign} pills />
+          // #20 shows the pills under the brief
+          !(mobile && mode === 'ai') && (
+            <CampaignMadeBy campaign={campaign} pills />
+          )
         ) : (
           <span className="flex items-center gap-[6px] text-[12px] text-textItemBlur">
             {t('ads_made_by', 'Made by')}
@@ -533,7 +606,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   // Nothing to save while the agent writes, or before it has a campaign; #25
   // cannot be sent until the missing lines are written
   const failure = !drafting ? draft?.failure : null;
-  const locked = busy || drafting || (mode === 'ai' && !campaign);
+  const locked = busy || drafting || !!writing || (mode === 'ai' && !campaign);
   const actionButtons = (
     <>
       <button
@@ -634,11 +707,21 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
             copyId ? [[copyId, `ads-field-${key}`]] : []
           )
         )}
+        ai={{ writing, onWrite: writeCopy }}
         onCopies={(list) => {
           setCopyTextErrors([]);
           setCopies(
             list.map((copy) =>
-              copy.author === 'HUMAN' && !copy.authorName
+              // A copy the agent wrote is the person's once they change it
+              copy.originalAiText !== undefined &&
+              copy.text !== copy.originalAiText
+                ? {
+                    ...copy,
+                    author: 'HUMAN',
+                    authorName: userName,
+                    originalAiText: undefined,
+                  }
+                : copy.author === 'HUMAN' && !copy.authorName
                 ? { ...copy, authorName: userName }
                 : copy
             )
@@ -682,25 +765,19 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     />
   );
 
-  if (mobile) {
-    return (
-      <MobileAdsForm
-        header={header}
-        banner={banner}
-        strategy={strategy}
-        variants={variantsCard}
-        aside={aside}
-        actions={actionButtons}
-      />
-    );
-  }
-
   const segment = aiAllowed && (
     <DraftModeSegment
       mode={mode}
       locked={drafting}
       note={
-        mode !== 'ai' || failure
+        mobile
+          ? undefined
+          : mode !== 'ai'
+          ? t(
+              'ads_mode_note_manual',
+              'You write the strategy and the variants. The agent can still write a single copy for you; it stays marked as AI.'
+            )
+          : failure
           ? undefined
           : drafting
           ? t(
@@ -763,6 +840,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       onEdit={editLine}
       onRestore={restoreLine}
       onStop={() => runDraft(() => actions.stopDraft(campaign.id))}
+      compact={mobile}
     />
   );
 
@@ -816,6 +894,78 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     />
   );
 
+  const failureBanner = campaign && failure && (
+    <DraftFailureBanner
+      failure={failure}
+      org={campaign.organization.name}
+      written={draft?.lines.length || 0}
+      busy={busy}
+      onContinue={() => setMode('manual')}
+      onRetry={() => saveThenDraft(() => actions.retryDraft(campaign.id))}
+    />
+  );
+  const failureFooter = (
+    <p className="text-[12px] text-textItemBlur">
+      {t('ads_draft_failed_footer', 'Nothing was sent or spent.')}
+    </p>
+  );
+
+  // #20: the same cards stacked, the aside reduced to the spending limit
+  if (mobile) {
+    const pills = campaign?.createdByAi && (
+      <CampaignMadeBy campaign={campaign} pills />
+    );
+    return (
+      <MobileAdsForm
+        header={header}
+        segment={segment}
+        banner={banner}
+        actions={actionButtons}
+      >
+        {mode === 'manual' ? (
+          <>
+            {strategy}
+            {variantsCard}
+            {aside}
+          </>
+        ) : failureBanner ? (
+          <>
+            {failureBanner}
+            {pills}
+            {draftLines}
+            {failureFooter}
+          </>
+        ) : (
+          <>
+            {briefCard}
+            {pills}
+            {draftLines}
+            {campaign &&
+              (drafting ? (
+                aside
+              ) : (
+                <>
+                  {limits?.[0] && (
+                    <SpendLimit
+                      limit={limits[0]}
+                      addDailyCents={dailyBudgetCents}
+                    />
+                  )}
+                  <p className="text-[12px] leading-[1.5] text-textItemBlur">
+                    {t(
+                      'ads_mobile_draft_note',
+                      '{{copies}} copies × {{assets}} assets = {{variants}} variants. Nothing is spent until the campaign is approved.',
+                      { copies: copies.length, assets: assets.length, variants }
+                    )}
+                  </p>
+                </>
+              ))}
+          </>
+        )}
+      </MobileAdsForm>
+    );
+  }
+
   const top = (
     <div className="flex items-start justify-between gap-[16px]">
       {header}
@@ -824,24 +974,15 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   );
 
   // #25: the agent stopped; the lines written so far, and what can be done
-  if (mode === 'ai' && campaign && failure) {
+  if (mode === 'ai' && failureBanner) {
     return (
       <div className="flex flex-1 flex-col gap-[16px] p-[20px] text-newTextColor">
         {top}
         {segment}
-        <DraftFailureBanner
-          failure={failure}
-          org={campaign.organization.name}
-          written={draft?.lines.length || 0}
-          busy={busy}
-          onContinue={() => setMode('manual')}
-          onRetry={() => saveThenDraft(() => actions.retryDraft(campaign.id))}
-        />
+        {failureBanner}
         {banner}
         {draftLines}
-        <p className="text-[12px] text-textItemBlur">
-          {t('ads_draft_failed_footer', 'Nothing was sent or spent.')}
-        </p>
+        {failureFooter}
       </div>
     );
   }
