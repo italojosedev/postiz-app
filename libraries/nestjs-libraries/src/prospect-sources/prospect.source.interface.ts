@@ -66,6 +66,9 @@ export abstract class ProspectSourceAbstract {
   callsNeeded?(limit: number): UsageLine[];
   // The billable calls `details` makes for `count` refs, per SKU
   detailsCalls?(count: number): UsageLine[];
+  // The names a person may use for the categories this source returns, by
+  // the source's own id: beauty_salon -> ['Beauty salon', 'Salão de beleza']
+  categoryNames?(): Record<string, string[]>;
   lookupCnpj?(cnpj: string): Promise<CnpjLookupResult | null>;
 }
 

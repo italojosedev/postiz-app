@@ -49,14 +49,17 @@ export async function salesProspectSearchWorkflow({
     const { candidateIds } = await searchProspects({ searchId });
 
     // A candidate that could not be enriched keeps what the search found and
-    // no Fit; the other candidates and the search go on
+    // no Fit; the other candidates and the search go on. A stop (the source
+    // refused the key, the monthly limit) ends the whole search with its reason
     for (let i = 0; i < candidateIds.length; i += ENRICH_AT_ONCE) {
       await Promise.all(
-        candidateIds
-          .slice(i, i + ENRICH_AT_ONCE)
-          .map((candidateId) =>
-            enrichProspect({ candidateId }).catch(() => undefined)
-          )
+        candidateIds.slice(i, i + ENRICH_AT_ONCE).map((candidateId) =>
+          enrichProspect({ candidateId }).catch((err) => {
+            if (reason(err).customer) {
+              throw err;
+            }
+          })
+        )
       );
     }
 

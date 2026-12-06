@@ -33,8 +33,8 @@ export const SALES_PRESETS: SalesPreset[] = [
       'Agencies, freelancers, devs. Opens with a free audit or a preview site, then a fixed-scope pack.',
     tags: ['Audit first', 'Retainer'],
     icp: {
-      categories: ['Small business without a website', 'Local business'],
-      exclude: ['Closed permanently', 'Already a customer'],
+      categories: ['Store', 'Restaurant', 'Salon', 'Clinic', 'Car repair'],
+      exclude: ['Shopping mall'],
     },
     // report: 100 qualified contacts -> 15 to 25 replies, 5 to 10 meetings,
     // 1 to 3 contracts (20 -> 7.6 -> 5.3 -> 2.1)
@@ -63,8 +63,8 @@ export const SALES_PRESETS: SalesPreset[] = [
       'Courses, templates, memberships. Inbound and checkout recovery: expired Pix, declined card, boleto.',
     tags: ['Recovery', 'Order bump'],
     icp: {
-      categories: ['Course creator', 'Template seller'],
-      exclude: ['Already a customer'],
+      categories: ['School', 'Consultant'],
+      exclude: [],
     },
     // report: fewer than 30% of those who reach checkout buy (won 30); a first
     // launch converts 2 to 5% (40 x 40 x 50 x 30 = 2.4%)
@@ -90,9 +90,9 @@ export const SALES_PRESETS: SalesPreset[] = [
       'Clinics, salons, gyms, workshops. Local radius, Google rating, two-way reminders and "we miss you".',
     tags: ['Local radius', 'Win-back 60–90 d'],
     icp: {
-      categories: ['Clinic', 'Salon', 'Gym', 'Workshop'],
+      categories: ['Clinic', 'Salon', 'Gym', 'Car repair'],
       radiusKm: 10,
-      exclude: ['Closed permanently', 'Franchise network'],
+      exclude: ['Hospital'],
     },
     // report: no verified rate; the first contact is an answer in under 5
     // minutes on WhatsApp. Hypothesis for a local first-visit offer.
@@ -119,8 +119,8 @@ export const SALES_PRESETS: SalesPreset[] = [
       'Retail, D2C, wholesale. Abandoned cart at 1 h, 24 h and 48 h; RFM reactivation; cashback with expiry.',
     tags: ['RFM', 'Cart recovery'],
     icp: {
-      categories: ['Retail store', 'D2C brand'],
-      exclude: ['Already a customer'],
+      categories: ['Store', 'Market', 'Bakery'],
+      exclude: ['Supermarket', 'Shopping mall'],
     },
     // report (Nuvemshop Radar D2C): 2.35% of chat conversations became an
     // order (40 x 50 x 30 x 40 = 2.4%)
@@ -143,8 +143,8 @@ export const SALES_PRESETS: SalesPreset[] = [
       'Selling posts and art to local businesses: a sample feed made in Postiz opens the conversation.',
     tags: ['Sample feed', 'Per brand'],
     icp: {
-      categories: ['Local business with a dormant profile'],
-      exclude: ['Closed permanently', 'Already a customer'],
+      categories: ['Restaurant', 'Cafe', 'Bakery', 'Salon', 'Store'],
+      exclude: ['Shopping mall'],
     },
     // report: same funnel as digital services, with the mock-up as the first
     // "yes"; a hypothesis
@@ -171,8 +171,8 @@ export const SALES_PRESETS: SalesPreset[] = [
       'Trial without card, usage signals for a human touch, dunning D-3 to D+7, win-back of cancelled plans.',
     tags: ['PLG', 'Dunning'],
     icp: {
-      categories: ['Social media agency'],
-      exclude: ['Already a customer'],
+      categories: ['Consultant'],
+      exclude: [],
     },
     // report: a trial without card converts 18.2% (50 x 60 x 80 x 76 = 18.2%)
     rates: { reply: 50, meeting: 60, proposal: 80, won: 76 },

@@ -153,6 +153,20 @@ export class ProspectRepository {
     });
   }
 
+  // Ends a search that is still RUNNING: whoever ends it first wins, and a
+  // missing search is no error
+  async closeSearch(
+    id: string,
+    data: Prisma.ProspectSearchUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._search.model.prospectSearch.updateMany({
+      where: { id, status: 'RUNNING' },
+      data,
+    });
+
+    return count === 1;
+  }
+
   async createCandidates(
     orgId: string,
     searchId: string,

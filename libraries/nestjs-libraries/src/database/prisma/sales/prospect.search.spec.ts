@@ -31,7 +31,11 @@ import {
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
 import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
-import { RawCandidate } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
+import {
+  ProspectSourceError,
+  RawCandidate,
+} from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
+import { ApplicationFailure } from '@temporalio/common';
 
 // ::1 plays a public host, so a real redirect hop to 127.0.0.1 can be served
 // locally and the guard has to refuse that hop, not the first request
@@ -459,6 +463,74 @@ describe('ProspectService search', () => {
       expect(pointsOf(fit.parts, 'site_down')).toBe(0);
       expect(fetchSpy).not.toHaveBeenCalled();
     });
+
+    it("Google refusing the details (billing off) fails the search with Google's reason, counts what was spent and is not retried", async () => {
+      const searchId = await newSearch(ctx.a.id);
+      const [first, second] = await ctx.prospect.createCandidates(
+        ctx.a.id,
+        searchId,
+        ['p-billing-1', 'p-billing-2'].map((sourceRef) => ({
+          sourceRef,
+          raw: raw({ sourceRef }) as any,
+        }))
+      );
+      const message =
+        'This API method requires billing to be enabled. Please enable billing on project #1';
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          json({ id: 'p-billing-1', nationalPhoneNumber: '(11) 3333-4444' })
+        )
+        .mockResolvedValueOnce(
+          json(
+            { error: { code: 403, message, status: 'PERMISSION_DENIED' } },
+            403
+          )
+        );
+      const detailsBefore = await usedOf(ctx.a.id, 'PLACE_DETAILS_ENTERPRISE');
+
+      // the first place answers, the second one hits the billing stop
+      await service.enrichCandidate({ candidateId: first });
+      const failure = await service
+        .enrichCandidate({ candidateId: second })
+        .catch((err) => err);
+
+      expect(failure).toBeInstanceOf(ApplicationFailure);
+      expect(failure).toMatchObject({
+        message,
+        type: 'prospect_search_stop',
+        nonRetryable: true,
+      });
+      expect(await ctx.prospect.getSearch(ctx.a.id, searchId)).toMatchObject({
+        status: 'FAILED',
+        failure: message,
+      });
+      expect(await usedOf(ctx.a.id, 'PLACE_DETAILS_ENTERPRISE')).toBe(
+        detailsBefore + 1
+      );
+      // the workflow's finish step can no longer turn it into DONE
+      await service.finishSearch({ searchId });
+      expect((await ctx.prospect.getSearch(ctx.a.id, searchId))?.status).toBe(
+        'FAILED'
+      );
+    });
+
+    it('Google details answering 429 throws a ProspectSourceError with its message and the calls made', async () => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(json({ id: 'ok-1' }))
+        .mockResolvedValueOnce(
+          json({ error: { code: 429, message: 'Quota exceeded' } }, 429)
+        );
+
+      const failure = await google
+        .details('AIza', ['ok-1', 'quota-2'])
+        .catch((err) => err);
+
+      expect(failure).toBeInstanceOf(ProspectSourceError);
+      expect(failure.message).toBe('Quota exceeded');
+      expect(failure.usage).toEqual([
+        { sku: 'PLACE_DETAILS_ENTERPRISE', count: 1 },
+      ]);
+    });
   });
 
   describe('Fit', () => {
@@ -569,7 +641,71 @@ describe('ProspectService search', () => {
     });
   });
 
+  describe('Fit categories', () => {
+    const icp = (categories: string[], exclude: string[] = []) =>
+      ({ icp: { categories, exclude } } as unknown as SalesPlan);
+    const category = (types: string[], plan: SalesPlan) =>
+      service.fitFor(
+        { ...raw({ categories: types }), signals: signals() },
+        plan,
+        { customer: false, suppressed: false }
+      );
+
+    it('a Google type beauty_salon matches the plan categories "Salon" and "Salão de beleza"', () => {
+      for (const label of ['Salon', 'salão de beleza', 'Beauty salon']) {
+        expect(
+          pointsOf(
+            category(['beauty_salon'], icp([label])).parts,
+            'icp_category'
+          )
+        ).toBe(FIT_POINTS.icp_category);
+      }
+      expect(
+        pointsOf(
+          category(['dental_clinic', 'health'], icp(['Clinic'])).parts,
+          'icp_category'
+        )
+      ).toBe(FIT_POINTS.icp_category);
+    });
+
+    it('a category matches whole words only', () => {
+      expect(
+        pointsOf(category(['barber_shop'], icp(['Bar'])).parts, 'icp_category')
+      ).toBe(0);
+      expect(
+        pointsOf(category(['bakery'], icp(['Gym'])).parts, 'icp_category')
+      ).toBe(0);
+    });
+
+    it('an exclude value disqualifies a matching Google type', () => {
+      expect(
+        category(['hospital', 'health'], icp(['Clinic'], ['Hospital']))
+      ).toMatchObject({ score: 0, disqualified: 'out_of_icp' });
+      expect(
+        category(['dental_clinic'], icp(['Clinic'], ['Hospital'])).disqualified
+      ).toBeNull();
+    });
+  });
+
   describe('Website check', () => {
+    it('checkWebsite of a website without a scheme fetches it over https', async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => html('<html>Acme</html>'));
+
+      expect(await service.checkWebsite('acme.com.br')).toEqual({
+        ok: true,
+        https: true,
+        status: 200,
+        cnpj: null,
+      });
+      expect(fetchSpy.mock.calls[0][0]).toBe('https://acme.com.br/');
+      expect((await service.checkWebsite('www.acme.com.br/contato')).ok).toBe(
+        true
+      );
+      expect(fetchSpy.mock.calls[1][0]).toBe('https://www.acme.com.br/contato');
+    });
+
     it('checkWebsite refuses a redirect to 127.0.0.1', async () => {
       const hits: string[] = [];
       const server = http.createServer((req, res) => {
@@ -776,6 +912,45 @@ describe('ProspectService search', () => {
         'The monthly limit set in Sources is reached'
       );
       expect(log).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Finishing a search', () => {
+    it('finishSearch never turns a FAILED search into DONE, and failSearch never turns a DONE one into FAILED', async () => {
+      const failed = await newSearch(ctx.a.id);
+      await service.failSearch({
+        searchId: failed,
+        reason: 'The search did not finish',
+        customer: true,
+      });
+      await service.finishSearch({ searchId: failed });
+      expect(await ctx.prospect.getSearch(ctx.a.id, failed)).toMatchObject({
+        status: 'FAILED',
+        failure: 'The search did not finish',
+      });
+
+      const done = await newSearch(ctx.a.id);
+      await service.finishSearch({ searchId: done });
+      await service.failSearch({
+        searchId: done,
+        reason: 'late',
+        customer: true,
+      });
+      expect(await ctx.prospect.getSearch(ctx.a.id, done)).toMatchObject({
+        status: 'DONE',
+        failure: null,
+      });
+    });
+
+    it('finishSearch and failSearch of a missing search do not throw', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      await expect(
+        service.finishSearch({ searchId: 'no-such-search' })
+      ).resolves.toBeUndefined();
+      await expect(
+        service.failSearch({ searchId: 'no-such-search', reason: 'x' })
+      ).resolves.toBeUndefined();
     });
   });
 

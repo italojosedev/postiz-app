@@ -245,14 +245,17 @@ const fillMissing = <T extends object>(base: T, more: object | null = {}) => {
   return out as T;
 };
 
+// acme.com.br, as people type a website -> https://acme.com.br
+const withScheme = (url: string, scheme: 'http' | 'https') =>
+  /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `${scheme}://${url}`;
+
 // https://www.Acme.com.br/contato and acme.com.br -> acme.com.br
 const hostOf = (url: string) => {
   try {
-    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(url)
-      ? url
-      : `http://${url}`;
     return (
-      new URL(withScheme).hostname.toLowerCase().replace(/^www\./, '') || null
+      new URL(withScheme(url, 'http')).hostname
+        .toLowerCase()
+        .replace(/^www\./, '') || null
     );
   } catch (err) {
     return null;
@@ -272,6 +275,14 @@ const plain = (text?: string | null) =>
     .replace(/\p{Diacritic}/gu, '')
     .trim()
     .toLowerCase();
+
+// "Beauty_Salon" and "beauty salon" compare equal
+const words = (text?: string | null) =>
+  plain(text).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+
+// "salon" is in "beauty salon"; "bar" is not in "barber shop"
+const hasWords = (text: string, part: string) =>
+  !!part && ` ${text} `.includes(` ${part} `);
 
 const distanceKm = (
   a: { lat: number; lng: number },
@@ -687,9 +698,9 @@ export class ProspectService {
 
     const source = await this._connected(orgId, search.provider);
     if (!source) {
-      throw ApplicationFailure.nonRetryable(
-        'The source of this search is not connected',
-        STOP
+      return this._stopSearch(
+        search.id,
+        'The source of this search is not connected'
       );
     }
 
@@ -699,16 +710,30 @@ export class ProspectService {
           (await this.assertWithinHard(orgId, search.provider, sku, count)) <
           count
         ) {
-          throw ApplicationFailure.nonRetryable(
-            `The monthly limit of ${labelOf(sku)} is reached`,
-            STOP
+          return this._stopSearch(
+            search.id,
+            `The monthly limit of ${labelOf(sku)} is reached`
           );
         }
       }
 
-      const details = await source.instance.details(source.apiKey, [
-        candidate.sourceRef,
-      ]);
+      let details: Awaited<
+        ReturnType<NonNullable<ProspectSourceAbstract['details']>>
+      >;
+      try {
+        details = await source.instance.details(source.apiKey, [
+          candidate.sourceRef,
+        ]);
+      } catch (err) {
+        if (!(err instanceof ProspectSourceError)) {
+          throw err;
+        }
+
+        // the source refused the key (billing, quota): every other candidate
+        // would fail the same way, so the search ends with its reason
+        await this._addUsage(orgId, search.provider, err.usage);
+        return this._stopSearch(search.id, err.message);
+      }
       await this._addUsage(orgId, search.provider, details.usage);
       if (!details.candidates.length) {
         throw new Error(`${source.title} sent no details`);
@@ -782,9 +807,9 @@ export class ProspectService {
     };
   }
 
-  // Workflow step
+  // Workflow step. A search already failed (a stop, the stale rule) stays so
   async finishSearch({ searchId }: { searchId: string }) {
-    await this._prospectRepository.updateSearch(searchId, {
+    await this._prospectRepository.closeSearch(searchId, {
       status: 'DONE',
       found: await this._prospectRepository.countCandidates(searchId),
       finishedAt: new Date(),
@@ -807,7 +832,8 @@ export class ProspectService {
       console.error(`Prospect search ${searchId} failed:`, reason);
     }
 
-    await this._prospectRepository.updateSearch(searchId, {
+    // only a RUNNING search: a finished one keeps its result
+    await this._prospectRepository.closeSearch(searchId, {
       status: 'FAILED',
       failure: customer
         ? truncateForTemporal(reason, FAILURE_MAX)
@@ -818,15 +844,17 @@ export class ProspectService {
 
   // A GET of a URL that came from a source: SSRF-safe, 5 s, 512 KB at most
   async checkWebsite(url: string): Promise<WebsiteCheck> {
+    // a website typed without a scheme is tried over https
+    const full = withScheme(url.trim(), 'https');
     const failed: WebsiteCheck = {
       ok: false,
-      https: url.startsWith('https'),
+      https: full.startsWith('https'),
       status: null,
       cnpj: null,
     };
 
     try {
-      const target = new URL(url);
+      const target = new URL(full);
       if (target.protocol !== 'http:' && target.protocol !== 'https:') {
         return failed;
       }
@@ -1220,9 +1248,16 @@ export class ProspectService {
   ): FitResult {
     const { signals } = company;
     const icp = (plan?.icp || {}) as PlanIcp;
-    const categories = (company.categories || []).map(plain);
+    // a source's category id with the names people give it
+    const names = this._categoryNames();
+    const categories = (company.categories || [])
+      .flatMap((id) => [id, ...(names[id.toLowerCase()] || [])])
+      .map(words);
     const inList = (list?: string[]) =>
-      !!plan && (list || []).some((c) => categories.includes(plain(c)));
+      !!plan &&
+      (list || []).some((c) =>
+        categories.some((name) => hasWords(name, words(c)))
+      );
     const centre =
       icp.lat != null && icp.lng != null && icp.radiusKm ? icp : null;
     const inRadius = !plan
@@ -1476,6 +1511,21 @@ export class ProspectService {
     }
 
     return Buffer.concat(chunks).subarray(0, max).toString('utf8');
+  }
+
+  // The category names every source knows, by category id
+  private _categoryNames() {
+    return Object.assign(
+      {},
+      ...this._prospectSourceManager
+        .list()
+        .map(
+          ({ identifier }) =>
+            this._prospectSourceManager
+              .get(identifier)
+              ?.instance.categoryNames?.() ?? {}
+        )
+    ) as Record<string, string[]>;
   }
 
   // The free monthly cap of every SKU of the providers that have one
