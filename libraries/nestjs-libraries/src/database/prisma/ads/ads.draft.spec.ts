@@ -100,7 +100,7 @@ describe('AdsDraftService', () => {
   // What the workflow does: start, the lines in order, then finish
   const draftAll = async (id: string) => {
     const steps: string[] = [];
-    if ((await draft.start(id)) === 'stopped') {
+    if ((await draft.start(id)) !== 'started') {
       return steps;
     }
     for (const key of AD_DRAFT_LINES) {
@@ -658,6 +658,55 @@ describe('AdsDraftService', () => {
 
     await expect(draft.writeLine(broken, 'name')).resolves.toBe('failed');
     expect((await row(broken)).draftFailure).toEqual({
+      line: 1,
+      key: 'name',
+      reason: 'ERROR',
+    });
+  });
+
+  const pickFails = async (error: Error) => {
+    const product = await ctx.prisma.product.create({
+      data: {
+        organizationId: ctx.a.id,
+        name: 'Picked shoes',
+        valuePropositionMd: 'Something to pick.',
+        landingUrl: 'https://shop.example.com/picked',
+      },
+      select: { id: true },
+    });
+    const id = await drafting(ctx.a.id, 'Sell the picked shoes');
+    openai.draftAdLine.mockRejectedValue(error);
+
+    const started = await draft.start(id);
+
+    await ctx.prisma.product.update({
+      where: { id: product.id },
+      data: { deletedAt: new Date() },
+    });
+
+    return { id, started };
+  };
+
+  it('start fails line 1 with TIMEOUT when the product pick times out', async () => {
+    const { id, started } = await pickFails(new APIConnectionTimeoutError());
+
+    expect(started).toBe('failed');
+    const campaign = await row(id);
+    expect(campaign.status).toBe(AdCampaignStatus.DRAFT);
+    expect(campaign.draftFailure).toEqual({
+      line: 1,
+      key: 'name',
+      reason: 'TIMEOUT',
+    });
+  });
+
+  it('start fails line 1 with ERROR when the product pick errors', async () => {
+    const { id, started } = await pickFails(new Error('boom'));
+
+    expect(started).toBe('failed');
+    const campaign = await row(id);
+    expect(campaign.status).toBe(AdCampaignStatus.DRAFT);
+    expect(campaign.draftFailure).toEqual({
       line: 1,
       key: 'name',
       reason: 'ERROR',

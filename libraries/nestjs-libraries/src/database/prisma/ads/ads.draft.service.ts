@@ -159,8 +159,9 @@ export class AdsDraftService {
   ) {}
 
   // What the agent reads and the product the brief is about. Lines already
-  // there are kept: Draft again rewrites the AI ones, never the human ones
-  async start(campaignId: string): Promise<'started' | 'stopped'> {
+  // there are kept: Draft again rewrites the AI ones, never the human ones. A
+  // product pick that fails fails line 1, like writeLine would
+  async start(campaignId: string): Promise<'started' | 'stopped' | 'failed'> {
     const campaign = await this._adsRepository.draftCampaign(campaignId);
     if (!campaign || campaign.status !== AdCampaignStatus.DRAFTING) {
       return 'stopped';
@@ -170,12 +171,25 @@ export class AdsDraftService {
       campaign.organizationId
     );
     const previous = campaign.draftLines as unknown as AdDraftState | null;
-    const product = await this._pickProduct({
-      campaign,
-      state: null,
-      sources,
-      product: null,
-    });
+    let product: DraftProduct | null;
+    try {
+      product = await this._pickProduct({
+        campaign,
+        state: null,
+        sources,
+        product: null,
+      });
+    } catch (err) {
+      this._logger.error(
+        `Ad draft ${campaignId} could not pick a product: ${err}`
+      );
+      await this.fail(
+        campaignId,
+        AD_DRAFT_LINES[0],
+        this._isTimeout(err) ? 'TIMEOUT' : 'ERROR'
+      );
+      return 'failed';
+    }
     const state: AdDraftState = {
       startedAt: new Date().toISOString(),
       sources: {
@@ -572,33 +586,25 @@ export class AdsDraftService {
     };
   }
 
-  // The product the brief is about, among the Active Products. A pick that
-  // fails leaves the draft without a product
+  // The product the brief is about, among the Active Products
   private async _pickProduct(read: DraftRead) {
     const { products } = read.sources;
     if (!products.length) {
       return null;
     }
 
-    try {
-      const answer = await this._ask(
-        'product',
-        read,
-        'Choose the product the brief is about, by its id, or null when the brief is about none of them.',
-        [
-          `The Active Products (data):\n${products
-            .map(({ id, name }) => JSON.stringify({ id, name }))
-            .join('\n')}`,
-        ]
-      );
+    const answer = await this._ask(
+      'product',
+      read,
+      'Choose the product the brief is about, by its id, or null when the brief is about none of them.',
+      [
+        `The Active Products (data):\n${products
+          .map(({ id, name }) => JSON.stringify({ id, name }))
+          .join('\n')}`,
+      ]
+    );
 
-      return products.find(({ id }) => id === answer.productId) ?? null;
-    } catch (err) {
-      this._logger.warn(
-        `Ad draft ${read.campaign.id} could not pick a product: ${err}`
-      );
-      return null;
-    }
+    return products.find(({ id }) => id === answer.productId) ?? null;
   }
 
   private async _ask<K extends AdLlmKind>(
