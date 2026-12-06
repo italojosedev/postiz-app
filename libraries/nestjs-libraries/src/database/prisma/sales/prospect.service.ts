@@ -1,13 +1,38 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import dayjs from 'dayjs';
-import { SalesLostReason, SalesStage } from '@prisma/client';
+import { createHash } from 'crypto';
+import {
+  Prisma,
+  SalesLostReason,
+  SalesPlan,
+  SalesStage,
+  SalesSuppressionKind,
+} from '@prisma/client';
+import { ApplicationFailure, TypedSearchAttributes } from '@temporalio/common';
+import { TemporalService } from 'nestjs-temporal-core';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
-import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
+import {
+  ProspectRepository,
+  ProspectSearchQuery,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
+import {
+  CnpjLookupResult,
+  ProspectSourceAbstract,
+  ProspectSourceError,
+  RawCandidate,
+} from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
 import { PLACES_SKUS } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
-import { SEARCH_LIMIT_MAX } from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
+import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
+import {
+  ProspectSearchDto,
+  SEARCH_LIMIT_MAX,
+} from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
 import type { SalesSettingsDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.settings.dto';
+import { getSsrfSafeFetch } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
+import { truncateForTemporal } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 
 // One definition of the free caps, kept next to the provider that bills them
 export { PLACES_SKUS };
@@ -51,6 +76,14 @@ export const WIN_BACK_DAYS: Record<SalesLostReason, number | null> = {
 
 const NEAR_RATIO = 0.8;
 const KEY_ROLE = 'search';
+const CNPJ_ROLE = 'cnpj';
+// thrown as non retryable: a retry would bill the source again for nothing
+const STOP = 'prospect_search_stop';
+const FAILURE_MAX = 2_000;
+const LOW_RATING = 4;
+const FEW_REVIEWS = 10;
+const NEW_COMPANY_MONTHS = 12;
+const EARTH_KM = 6371;
 
 export type UsageMeterView = {
   sku: string;
@@ -83,6 +116,103 @@ export type ProspectEstimate = {
   noKey: boolean;
 };
 
+export type FitKey = keyof typeof FIT_POINTS;
+export type FitDisqualified =
+  | 'closed'
+  | 'out_of_icp'
+  | 'customer'
+  | 'suppressed';
+
+export type FitResult = {
+  score: number;
+  parts: { key: FitKey; points: number }[];
+  disqualified: FitDisqualified | null;
+};
+
+export type CompanySignals = {
+  noWebsite: boolean;
+  siteDown: boolean;
+  notHttps: boolean;
+  rating: number | null;
+  reviewsCount: number | null;
+  openedMonthsAgo: number | null;
+  hasPhone: boolean;
+  hasEmail: boolean;
+};
+
+export type WebsiteCheck = {
+  ok: boolean;
+  https: boolean;
+  status: number | null;
+  cnpj: string | null;
+};
+
+export type ProspectSearchView = {
+  id: string;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  found: number;
+  enriched: number;
+  failure: string | null;
+  query: ProspectSearchQuery;
+  planId: string | null;
+  createdAt: string;
+};
+
+export type StartSearchResult =
+  | { id: string }
+  | {
+      ok: false;
+      reason: 'NO_KEY' | 'PASSES_FREE' | 'HARD_LIMIT';
+      estimate: ProspectEstimate;
+    };
+
+type PlanIcp = {
+  categories?: string[];
+  city?: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  exclude?: string[];
+};
+
+// A candidate while it is enriched: what the sources said about it so far
+type EnrichedCandidate = RawCandidate & CnpjLookupResult;
+
+const isBlank = (value: unknown) =>
+  value == null || value === '' || (Array.isArray(value) && !value.length);
+
+// `base` with the values it lacks taken from `more`
+const fillMissing = <T extends object>(base: T, more: object | null = {}) => {
+  const out = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(more || {})) {
+    if (isBlank(out[key]) && !isBlank(value)) {
+      out[key] = value;
+    }
+  }
+  return out as T;
+};
+
+// "São Paulo " and "sao paulo" compare equal
+const plain = (text?: string | null) =>
+  (text || '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLowerCase();
+
+const distanceKm = (
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+) => {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const h =
+    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) *
+      Math.cos(rad(b.lat)) *
+      Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * EARTH_KM * Math.asin(Math.sqrt(h));
+};
+
 // TEXT_SEARCH_PRO -> Text Search Pro
 const labelOf = (sku: string) =>
   sku
@@ -96,7 +226,8 @@ export class ProspectService {
   constructor(
     private _prospectRepository: ProspectRepository,
     private _salesRepository: SalesRepository,
-    private _prospectSourceManager: ProspectSourceManager
+    private _prospectSourceManager: ProspectSourceManager,
+    private _temporalService: TemporalService
   ) {}
 
   private _month() {
@@ -223,6 +354,584 @@ export class ProspectService {
       .reduce((sum, u) => sum + u.count, 0);
 
     return Math.max(0, Math.min(count, hardLimit - used));
+  }
+
+  async startSearch(
+    orgId: string,
+    userId: string,
+    body: ProspectSearchDto
+  ): Promise<StartSearchResult> {
+    const estimate = await this.estimate(orgId, body.limit);
+    const reason = estimate.noKey
+      ? 'NO_KEY'
+      : estimate.passesFree && body.confirm !== 'continue_on_key'
+      ? 'PASSES_FREE'
+      : estimate.passesHard
+      ? 'HARD_LIMIT'
+      : null;
+    if (reason) {
+      return { ok: false, reason, estimate };
+    }
+
+    if (
+      body.planId &&
+      !(await this._salesRepository.getPlan(orgId, body.planId))
+    ) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    const client = this._temporalService.client.getRawClient();
+    if (!client) {
+      throw new HttpException('Search is not available', 503);
+    }
+
+    const { id } = await this._prospectRepository.createSearch(orgId, userId, {
+      planId: body.planId,
+      provider: this._searchSource().identifier,
+      query: {
+        text: body.text,
+        city: body.city,
+        lat: body.lat,
+        lng: body.lng,
+        radiusKm: body.radiusKm,
+        limit: body.limit,
+      },
+    });
+
+    try {
+      await client.workflow.start('salesProspectSearchWorkflow', {
+        workflowId: `sales_search_${id}`,
+        taskQueue: 'main',
+        args: [{ searchId: id }],
+        typedSearchAttributes: new TypedSearchAttributes([
+          {
+            key: organizationId,
+            value: orgId,
+          },
+        ]),
+      });
+    } catch (err) {
+      // no workflow means nothing will ever finish the search
+      await this.failSearch({
+        searchId: id,
+        reason: 'Could not start the search',
+      });
+      throw new HttpException('Search is not available', 503);
+    }
+
+    return { id };
+  }
+
+  async getSearch(orgId: string, id: string): Promise<ProspectSearchView> {
+    let search = await this._prospectRepository.getSearch(orgId, id);
+    if (!search) {
+      throw new HttpException('Search not found', 404);
+    }
+
+    // its workflow died (worker restart, Temporal down): stop the polling
+    if (
+      search.status === 'RUNNING' &&
+      dayjs(search.createdAt).isBefore(
+        dayjs().subtract(SEARCH_STALE_MINUTES, 'minute')
+      )
+    ) {
+      await this.failSearch({
+        searchId: id,
+        reason: 'The search did not finish',
+      });
+      search = (await this._prospectRepository.getSearch(orgId, id))!;
+    }
+
+    return {
+      id: search.id,
+      status: search.status,
+      found: search.found,
+      enriched: await this._prospectRepository.countCandidates(id, true),
+      failure: search.failure,
+      query: search.query as ProspectSearchQuery,
+      planId: search.planId,
+      createdAt: search.createdAt.toISOString(),
+    };
+  }
+
+  // Workflow step: one call to the source, then one candidate per new place
+  async runSearch({ searchId }: { searchId: string }) {
+    const search = await this._prospectRepository.getSearchById(searchId);
+    if (!search) {
+      return { candidateIds: [] as string[] };
+    }
+
+    const orgId = search.organizationId;
+    const query = search.query as ProspectSearchQuery;
+    const source = await this._connected(orgId, search.provider);
+    if (!source?.instance.search) {
+      return this._stopSearch(
+        searchId,
+        'The source of this search is not connected'
+      );
+    }
+
+    const limit = await this._limitWithinHard(
+      orgId,
+      search.provider,
+      source.instance,
+      query.limit
+    );
+    if (!limit) {
+      return this._stopSearch(
+        searchId,
+        'The monthly limit set in Sources is reached'
+      );
+    }
+
+    let found: RawCandidate[];
+    try {
+      const result = await source.instance.search(source.apiKey, {
+        ...query,
+        limit,
+      });
+      await this._addUsage(orgId, search.provider, result.usage);
+      found = result.candidates;
+    } catch (err) {
+      if (!(err instanceof ProspectSourceError)) {
+        throw err;
+      }
+
+      // the pages the source answered are billed even though it failed
+      await this._addUsage(orgId, search.provider, err.usage);
+      return this._stopSearch(searchId, err.message);
+    }
+
+    const places = [
+      ...new Map(found.map((place) => [place.sourceRef, place])).values(),
+    ];
+    const [discarded, existing] = await Promise.all([
+      this._prospectRepository.discardedRefs(
+        orgId,
+        places.map((place) => place.sourceRef)
+      ),
+      this._prospectRepository.candidates(orgId, searchId, 'all'),
+    ]);
+    // a retried step keeps the candidates the first attempt created
+    const skip = new Set([
+      ...discarded,
+      ...existing.map((candidate) => candidate.sourceRef),
+    ]);
+    const created = await this._prospectRepository.createCandidates(
+      orgId,
+      searchId,
+      places
+        .filter((place) => !skip.has(place.sourceRef))
+        .map((place) => ({
+          sourceRef: place.sourceRef,
+          raw: place as unknown as Prisma.InputJsonValue,
+        }))
+    );
+
+    const candidateIds = [...existing.map((c) => c.id), ...created];
+    await this._prospectRepository.updateSearch(searchId, {
+      found: candidateIds.length,
+    });
+
+    return { candidateIds };
+  }
+
+  // Workflow step: details, website, CNPJ, dedupe and Fit of one candidate
+  async enrichCandidate({ candidateId }: { candidateId: string }) {
+    const candidate = await this._prospectRepository.getCandidate(candidateId);
+    const search =
+      candidate &&
+      (await this._prospectRepository.getSearchById(candidate.searchId));
+    if (!candidate || !search) {
+      return;
+    }
+
+    const orgId = candidate.organizationId;
+    let company = candidate.raw as unknown as EnrichedCandidate;
+
+    const source = await this._connected(orgId, search.provider);
+    if (!source) {
+      throw ApplicationFailure.nonRetryable(
+        'The source of this search is not connected',
+        STOP
+      );
+    }
+
+    if (source.instance.details) {
+      for (const { sku, count } of source.instance.detailsCalls?.(1) ?? []) {
+        if (
+          (await this.assertWithinHard(orgId, search.provider, sku, count)) <
+          count
+        ) {
+          throw ApplicationFailure.nonRetryable(
+            `The monthly limit of ${labelOf(sku)} is reached`,
+            STOP
+          );
+        }
+      }
+
+      const details = await source.instance.details(source.apiKey, [
+        candidate.sourceRef,
+      ]);
+      await this._addUsage(orgId, search.provider, details.usage);
+      if (!details.candidates.length) {
+        throw new Error(`${source.title} sent no details`);
+      }
+      company = fillMissing(company, details.candidates[0]);
+    }
+
+    const site = company.website
+      ? await this.checkWebsite(company.website)
+      : null;
+    const cnpj =
+      site?.cnpj ||
+      (company.cnpj ? CnpjLookupProvider.normalize(company.cnpj) : null);
+    if (cnpj) {
+      company = fillMissing({ ...company, cnpj }, await this._lookupCnpj(cnpj));
+    }
+
+    const phoneKey = this.normalizeKey('PHONE', company.phone);
+    const emailKey = this.normalizeKey('EMAIL', company.email);
+    const domainKey = this.normalizeKey('DOMAIN', company.website);
+    const match = await this._salesRepository.findCompany(orgId, {
+      placeId: candidate.sourceRef,
+      cnpj: cnpj || undefined,
+      phoneKey: phoneKey ?? undefined,
+      domainKey: domainKey ?? undefined,
+    });
+    const deals = match
+      ? (await this._salesRepository.getCompany(orgId, match.id))?.deals ?? []
+      : [];
+    const live = deals.find((deal) =>
+      deal.pipeline === 'NEW_BUSINESS'
+        ? deal.stage !== 'WON' && deal.stage !== 'LOST'
+        : deal.winBackStage !== 'CLOSED' && deal.winBackStage !== 'REOPENED'
+    );
+
+    const signals = this._signals(company, site);
+    const plan = search.planId
+      ? await this._salesRepository.getPlan(orgId, search.planId)
+      : null;
+    const fit = this.fitFor({ ...company, signals }, plan, {
+      customer: deals.some((deal) => deal.stage === 'WON'),
+      suppressed: await this._suppressed(orgId, {
+        PHONE: phoneKey,
+        EMAIL: emailKey,
+        DOMAIN: domainKey,
+      }),
+    });
+
+    await this._prospectRepository.updateCandidate(candidateId, {
+      raw: { ...company, signals } as unknown as Prisma.InputJsonValue,
+      fitScore: fit.score,
+      fitParts: { parts: fit.parts, disqualified: fit.disqualified },
+      companyId: match?.id ?? null,
+      duplicateOfDealId: live?.id ?? null,
+    });
+  }
+
+  // Workflow step
+  async finishSearch({ searchId }: { searchId: string }) {
+    await this._prospectRepository.updateSearch(searchId, {
+      status: 'DONE',
+      found: await this._prospectRepository.countCandidates(searchId),
+      finishedAt: new Date(),
+    });
+  }
+
+  // Workflow step, also used when the workflow could not start or died
+  async failSearch({ searchId, reason }: { searchId: string; reason: string }) {
+    await this._prospectRepository.updateSearch(searchId, {
+      status: 'FAILED',
+      failure: truncateForTemporal(reason, FAILURE_MAX),
+      finishedAt: new Date(),
+    });
+  }
+
+  // A GET of a URL that came from a source: SSRF-safe, 5 s, 512 KB at most
+  async checkWebsite(url: string): Promise<WebsiteCheck> {
+    const failed: WebsiteCheck = {
+      ok: false,
+      https: url.startsWith('https'),
+      status: null,
+      cnpj: null,
+    };
+
+    try {
+      const target = new URL(url);
+      if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+        return failed;
+      }
+
+      const res = await getSsrfSafeFetch()(target.toString(), {
+        signal: AbortSignal.timeout(WEBSITE_TIMEOUT_MS),
+      });
+      const isHtml = (res.headers.get('content-type') || '').includes(
+        'text/html'
+      );
+      const body = await this._readUpTo(res, isHtml ? WEBSITE_MAX_BYTES : 0);
+
+      return {
+        ok: res.ok,
+        https: (res.url || target.toString()).startsWith('https:'),
+        status: res.status,
+        cnpj: isHtml ? CnpjLookupProvider.extract(body) : null,
+      };
+    } catch (err) {
+      return failed;
+    }
+  }
+
+  // Fit against the plan's ICP; without a plan the ICP rows score 0
+  fitFor(
+    company: RawCandidate & { signals: CompanySignals },
+    plan: SalesPlan | null,
+    ctx: { customer: boolean; suppressed: boolean }
+  ): FitResult {
+    const { signals } = company;
+    const icp = (plan?.icp || {}) as PlanIcp;
+    const categories = (company.categories || []).map(plain);
+    const inList = (list?: string[]) =>
+      !!plan && (list || []).some((c) => categories.includes(plain(c)));
+    const centre =
+      icp.lat != null && icp.lng != null && icp.radiusKm ? icp : null;
+    const inRadius = !plan
+      ? false
+      : centre
+      ? company.lat != null &&
+        company.lng != null &&
+        distanceKm(
+          { lat: company.lat, lng: company.lng },
+          { lat: centre.lat!, lng: centre.lng! }
+        ) <= centre.radiusKm!
+      : !!plain(icp.city) && plain(icp.city) === plain(company.city);
+
+    const hits: Record<FitKey, boolean> = {
+      no_website: signals.noWebsite,
+      site_down: signals.siteDown || signals.notHttps,
+      low_rating:
+        (signals.rating != null && signals.rating < LOW_RATING) ||
+        (signals.reviewsCount ?? 0) < FEW_REVIEWS,
+      icp_category: inList(icp.categories),
+      in_radius: inRadius,
+      new_company:
+        signals.openedMonthsAgo != null &&
+        signals.openedMonthsAgo < NEW_COMPANY_MONTHS,
+      has_phone: signals.hasPhone,
+      has_email: signals.hasEmail,
+    };
+    const parts = (Object.keys(FIT_POINTS) as FitKey[]).map((key) => ({
+      key,
+      points: hits[key] ? FIT_POINTS[key] : 0,
+    }));
+    const disqualified: FitDisqualified | null =
+      company.businessStatus === 'CLOSED_PERMANENTLY'
+        ? 'closed'
+        : inList(icp.exclude)
+        ? 'out_of_icp'
+        : ctx.customer
+        ? 'customer'
+        : ctx.suppressed
+        ? 'suppressed'
+        : null;
+
+    return {
+      score: disqualified
+        ? 0
+        : Math.min(
+            100,
+            parts.reduce((sum, part) => sum + part.points, 0)
+          ),
+      parts,
+      disqualified,
+    };
+  }
+
+  // The form two values must share to be the same e-mail, phone or domain
+  normalizeKey(
+    kind: SalesSuppressionKind,
+    value?: string | null
+  ): string | null {
+    const text = (value || '').trim();
+    if (!text) {
+      return null;
+    }
+
+    if (kind === 'EMAIL') {
+      const email = text.toLowerCase();
+      return /^[^\s@]+@[^\s@]+$/.test(email) ? email : null;
+    }
+
+    if (kind === 'PHONE') {
+      const digits = text.replace(/\D/g, '');
+      if (digits.length < 10) {
+        return null;
+      }
+      return digits.length <= 11 ? `55${digits}` : digits;
+    }
+
+    try {
+      const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
+        ? text
+        : `http://${text}`;
+      return (
+        new URL(withScheme).hostname.toLowerCase().replace(/^www\./, '') || null
+      );
+    } catch (err) {
+      return null;
+    }
+  }
+
+  hashKey(kind: SalesSuppressionKind, key: string) {
+    return createHash('sha256').update(`${kind}:${key}`).digest('hex');
+  }
+
+  // What a person sees of a hashed value: j***@acme.com.br, +55 11 ****-4321
+  hintFor(kind: SalesSuppressionKind, key: string) {
+    if (kind === 'EMAIL') {
+      const [user, domain] = key.split('@');
+      return `${user.slice(0, 1)}***@${domain}`;
+    }
+
+    if (kind === 'PHONE') {
+      return `+${key.slice(0, 2)} ${key.slice(2, 4)} ****-${key.slice(-4)}`;
+    }
+
+    return key;
+  }
+
+  // The provider of a search, with the organization's key when it needs one
+  private async _connected(orgId: string, provider: string) {
+    const source = this._prospectSourceManager.get(provider);
+    if (!source) {
+      return null;
+    }
+
+    const account = await this._prospectRepository.getAccount(orgId, provider);
+    if (source.needsKey && !account) {
+      return null;
+    }
+
+    return {
+      ...source,
+      apiKey: account ? AuthService.fixedDecryption(account.credentials) : '',
+    };
+  }
+
+  private _addUsage(
+    orgId: string,
+    provider: string,
+    lines: { sku: string; count: number }[]
+  ) {
+    return this._prospectRepository.addUsage(
+      orgId,
+      provider,
+      this._month(),
+      lines
+    );
+  }
+
+  // The largest search, up to `limit`, whose calls all fit the hard limits
+  private async _limitWithinHard(
+    orgId: string,
+    provider: string,
+    instance: ProspectSourceAbstract,
+    limit: number
+  ) {
+    const room: Record<string, number> = {};
+    for (const { sku } of instance.callsNeeded?.(limit) ?? []) {
+      room[sku] = await this.assertWithinHard(
+        orgId,
+        provider,
+        sku,
+        Number.MAX_SAFE_INTEGER
+      );
+    }
+
+    const fits = (size: number) =>
+      (instance.callsNeeded?.(size) ?? []).every(
+        ({ sku, count }) => count <= room[sku]
+      );
+    let allowed = limit;
+    while (allowed > 0 && !fits(allowed)) {
+      allowed--;
+    }
+
+    return allowed;
+  }
+
+  // Ends the search with a reason a retry cannot change
+  private async _stopSearch(searchId: string, reason: string): Promise<never> {
+    await this.failSearch({ searchId, reason });
+    throw ApplicationFailure.nonRetryable(
+      truncateForTemporal(reason, FAILURE_MAX),
+      STOP
+    );
+  }
+
+  // A lookup service that is down never fails the enrichment
+  private async _lookupCnpj(cnpj: string) {
+    const lookup = this._prospectSourceManager.byRole(CNPJ_ROLE)?.instance;
+    return (await lookup?.lookupCnpj?.(cnpj).catch(() => null)) ?? null;
+  }
+
+  private async _suppressed(
+    orgId: string,
+    keys: Record<SalesSuppressionKind, string | null>
+  ) {
+    for (const kind of Object.keys(keys) as SalesSuppressionKind[]) {
+      const key = keys[kind];
+      if (
+        key &&
+        (
+          await this._salesRepository.suppressed(orgId, kind, [
+            this.hashKey(kind, key),
+          ])
+        ).length
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private _signals(
+    company: EnrichedCandidate,
+    site: WebsiteCheck | null
+  ): CompanySignals {
+    const opened = company.openedAt ? dayjs(company.openedAt) : null;
+    return {
+      noWebsite: !company.website,
+      siteDown: !!site && !site.ok,
+      notHttps: !!site && !site.https,
+      rating: company.rating ?? null,
+      reviewsCount: company.reviewsCount ?? null,
+      openedMonthsAgo: opened?.isValid() ? dayjs().diff(opened, 'month') : null,
+      hasPhone: !!company.phone,
+      hasEmail: !!company.email,
+    };
+  }
+
+  // The first `max` bytes of the body; the rest is never downloaded
+  private async _readUpTo(res: Response, max: number) {
+    const reader = res.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (reader && size < max) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        chunks.push(value);
+        size += value.byteLength;
+      }
+    } finally {
+      await reader?.cancel().catch(() => undefined);
+    }
+
+    return Buffer.concat(chunks).subarray(0, max).toString('utf8');
   }
 
   // The free monthly cap of every SKU of the providers that have one

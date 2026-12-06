@@ -33,6 +33,15 @@ export interface ProspectQuery {
 
 export type ProspectSourceRole = 'search' | 'cnpj';
 
+// A source call that failed after billable calls were already made: `usage`
+// is what was spent, so the caller can still record it, and `message` is the
+// source's own reason
+export class ProspectSourceError extends Error {
+  constructor(message: string, public usage: UsageLine[]) {
+    super(message);
+  }
+}
+
 export type CnpjLookupResult = Partial<RawCandidate> & {
   legalName?: string;
   cnae?: string;
@@ -44,6 +53,7 @@ export abstract class ProspectSourceAbstract {
   abstract checkConnection(
     apiKey: string
   ): Promise<{ ok: true } | { ok: false; reason: string }>;
+  // Throws a ProspectSourceError when a call fails
   search?(
     apiKey: string,
     query: ProspectQuery
@@ -54,6 +64,8 @@ export abstract class ProspectSourceAbstract {
   ): Promise<{ candidates: RawCandidate[]; usage: UsageLine[] }>;
   // The billable calls a search for `limit` businesses makes, per SKU
   callsNeeded?(limit: number): UsageLine[];
+  // The billable calls `details` makes for `count` refs, per SKU
+  detailsCalls?(count: number): UsageLine[];
   lookupCnpj?(cnpj: string): Promise<CnpjLookupResult | null>;
 }
 

@@ -118,6 +118,13 @@ export class ProspectRepository {
     });
   }
 
+  // For the search workflow, which only carries the id
+  getSearchById(id: string) {
+    return this._search.model.prospectSearch.findUnique({
+      where: { id },
+    });
+  }
+
   listSearches(orgId: string, take = 20) {
     return this._search.model.prospectSearch.findMany({
       where: { organizationId: orgId },
@@ -165,6 +172,16 @@ export class ProspectRepository {
       where: { id },
       data,
       select: { id: true },
+    });
+  }
+
+  // `enriched` counts only the candidates the search already scored
+  countCandidates(searchId: string, enriched = false) {
+    return this._candidate.model.prospectCandidate.count({
+      where: {
+        searchId,
+        ...(enriched ? { fitParts: { not: Prisma.DbNull } } : {}),
+      },
     });
   }
 

@@ -2,6 +2,7 @@ import {
   ProspectQuery,
   ProspectSource,
   ProspectSourceAbstract,
+  ProspectSourceError,
   RawCandidate,
   UsageLine,
 } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
@@ -21,6 +22,7 @@ const SEARCH_MASK =
 const DETAILS_MASK =
   'id,nationalPhoneNumber,internationalPhoneNumber,websiteUri,rating,userRatingCount';
 const MAX_PAGES = 3;
+const TIMEOUT_MS = 10_000;
 
 const headers = (apiKey: string, mask: string) => ({
   'Content-Type': 'application/json',
@@ -42,6 +44,7 @@ export class GooglePlacesProvider extends ProspectSourceAbstract {
         method: 'POST',
         headers: headers(apiKey, 'places.id'),
         body: JSON.stringify({ textQuery: 'padaria', pageSize: 1 }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.ok) {
         return { ok: true as const };
@@ -61,69 +64,80 @@ export class GooglePlacesProvider extends ProspectSourceAbstract {
   callsNeeded(limit: number) {
     return [
       { sku: 'TEXT_SEARCH_PRO', count: Math.ceil(limit / 20) },
-      { sku: 'PLACE_DETAILS_ENTERPRISE', count: limit },
+      ...this.detailsCalls(limit),
     ];
+  }
+
+  detailsCalls(count: number) {
+    return [{ sku: 'PLACE_DETAILS_ENTERPRISE', count }];
   }
 
   async search(apiKey: string, query: ProspectQuery) {
     const candidates: RawCandidate[] = [];
-    const usage: UsageLine[] = [];
     let requests = 0;
     let pageToken: string | undefined;
+    // Every page Google answered is billed, even when a later one fails
+    const usage = (): UsageLine[] =>
+      requests ? [{ sku: 'TEXT_SEARCH_PRO', count: requests }] : [];
 
-    while (requests < MAX_PAGES && candidates.length < query.limit) {
-      const res = await fetch(`${PLACES_URL}/places:searchText`, {
-        method: 'POST',
-        headers: headers(apiKey, SEARCH_MASK),
-        body: JSON.stringify({
-          textQuery: query.city ? `${query.text} ${query.city}` : query.text,
-          pageSize: Math.min(20, query.limit - candidates.length),
-          ...(pageToken ? { pageToken } : {}),
-          ...(query.lat != null && query.lng != null && query.radiusKm
-            ? {
-                locationBias: {
-                  circle: {
-                    center: { latitude: query.lat, longitude: query.lng },
-                    radius: query.radiusKm * 1000,
+    try {
+      while (requests < MAX_PAGES && candidates.length < query.limit) {
+        const res = await fetch(`${PLACES_URL}/places:searchText`, {
+          method: 'POST',
+          headers: headers(apiKey, SEARCH_MASK),
+          body: JSON.stringify({
+            textQuery: query.city ? `${query.text} ${query.city}` : query.text,
+            pageSize: Math.min(20, query.limit - candidates.length),
+            ...(pageToken ? { pageToken } : {}),
+            ...(query.lat != null && query.lng != null && query.radiusKm
+              ? {
+                  locationBias: {
+                    circle: {
+                      center: { latitude: query.lat, longitude: query.lng },
+                      radius: query.radiusKm * 1000,
+                    },
                   },
-                },
-              }
-            : {}),
-        }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(
-          body?.error?.message || `Google answered ${res.status}`
-        );
-      }
-
-      requests++;
-      const body = await res.json();
-      for (const place of body.places || []) {
-        candidates.push({
-          sourceRef: place.id,
-          name: place.displayName?.text || '',
-          address: place.formattedAddress || '',
-          city: query.city || '',
-          lat: place.location?.latitude ?? null,
-          lng: place.location?.longitude ?? null,
-          categories: place.types || [],
-          businessStatus: place.businessStatus,
-          extra: {},
+                }
+              : {}),
+          }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-      }
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(
+            body?.error?.message || `Google answered ${res.status}`
+          );
+        }
 
-      pageToken = body.nextPageToken;
-      if (!pageToken) {
-        break;
+        requests++;
+        const body = await res.json();
+        for (const place of body.places || []) {
+          candidates.push({
+            sourceRef: place.id,
+            name: place.displayName?.text || '',
+            address: place.formattedAddress || '',
+            city: query.city || '',
+            lat: place.location?.latitude ?? null,
+            lng: place.location?.longitude ?? null,
+            categories: place.types || [],
+            businessStatus: place.businessStatus,
+            extra: {},
+          });
+        }
+
+        pageToken = body.nextPageToken;
+        if (!pageToken) {
+          break;
+        }
       }
+    } catch (err: any) {
+      throw new ProspectSourceError(
+        err?.message || 'Google search failed',
+        usage()
+      );
     }
 
-    if (requests) {
-      usage.push({ sku: 'TEXT_SEARCH_PRO', count: requests });
-    }
-    return { candidates: candidates.slice(0, query.limit), usage };
+    return { candidates: candidates.slice(0, query.limit), usage: usage() };
   }
 
   async details(apiKey: string, refs: string[]) {
@@ -135,10 +149,11 @@ export class GooglePlacesProvider extends ProspectSourceAbstract {
         `${PLACES_URL}/places/${encodeURIComponent(ref)}`,
         {
           headers: headers(apiKey, DETAILS_MASK),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
         }
-      );
+      ).catch(() => null);
       // Stop at the first failure so a bad key or quota never over-counts
-      if (!res.ok) {
+      if (!res?.ok) {
         break;
       }
 

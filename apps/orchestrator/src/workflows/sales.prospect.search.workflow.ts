@@ -1,0 +1,62 @@
+import {
+  ActivityFailure,
+  CancellationScope,
+  proxyActivities,
+} from '@temporalio/workflow';
+import { SalesTasksActivity } from '@gitroom/orchestrator/activities/sales.activity';
+
+// A reason that can't change (the source refused, the monthly limit is
+// reached) is thrown as non retryable and skips the retries
+const {
+  searchProspects,
+  enrichProspect,
+  finishProspectSearch,
+  failProspectSearch,
+} = proxyActivities<SalesTasksActivity>({
+  startToCloseTimeout: '2 minute',
+  taskQueue: 'main',
+  retry: {
+    maximumAttempts: 3,
+    backoffCoefficient: 2,
+    initialInterval: '10 seconds',
+  },
+});
+
+const ENRICH_AT_ONCE = 5;
+
+// The workflow only sees the activity failure wrapper; the reason is its
+// cause. failProspectSearch truncates it with truncateForTemporal, which the
+// workflow can't import (its module pulls sharp and fs into the sandbox)
+const reason = (err: any) => {
+  const cause = err instanceof ActivityFailure ? err.cause : err;
+  return cause?.message || 'The search failed';
+};
+
+export async function salesProspectSearchWorkflow({
+  searchId,
+}: {
+  searchId: string;
+}) {
+  try {
+    const { candidateIds } = await searchProspects({ searchId });
+
+    // A candidate that could not be enriched keeps what the search found and
+    // no Fit; the other candidates and the search go on
+    for (let i = 0; i < candidateIds.length; i += ENRICH_AT_ONCE) {
+      await Promise.all(
+        candidateIds
+          .slice(i, i + ENRICH_AT_ONCE)
+          .map((candidateId) =>
+            enrichProspect({ candidateId }).catch(() => undefined)
+          )
+      );
+    }
+
+    await finishProspectSearch({ searchId });
+  } catch (err: any) {
+    // a cancelled search is still closed, so the page stops polling
+    await CancellationScope.nonCancellable(() =>
+      failProspectSearch({ searchId, reason: reason(err) })
+    );
+  }
+}

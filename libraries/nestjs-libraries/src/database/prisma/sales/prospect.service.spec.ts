@@ -24,6 +24,7 @@ import {
 import { SalesSettingsDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.settings.dto';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
+import { TemporalService } from 'nestjs-temporal-core';
 
 const provider = new GooglePlacesProvider();
 const registered = {
@@ -49,7 +50,12 @@ describe('ProspectService', () => {
   beforeAll(async () => {
     process.env.JWT_SECRET = process.env.JWT_SECRET || 'prospect-service-spec';
     ctx = await createSalesOrgs();
-    service = new ProspectService(ctx.prospect, ctx.sales, manager);
+    service = new ProspectService(
+      ctx.prospect,
+      ctx.sales,
+      manager,
+      {} as TemporalService
+    );
   });
 
   afterEach(() => {
