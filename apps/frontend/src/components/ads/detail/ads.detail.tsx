@@ -17,7 +17,10 @@ import {
   useAdLimits,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  formatAdMoney,
+  startingDeployments,
+} from '@gitroom/frontend/components/ads/ads.format';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
 import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
 import {
@@ -26,12 +29,16 @@ import {
   useObjectiveLabels,
   VersionChip,
 } from '@gitroom/frontend/components/ads/list/ads.table';
-import { checkFieldMessage } from '@gitroom/frontend/components/ads/form/form.aside';
+import {
+  checkFieldMessage,
+  platformName,
+} from '@gitroom/frontend/components/ads/form/form.aside';
 import {
   VariantsByCopy,
   VariantsMatrix,
 } from '@gitroom/frontend/components/ads/detail/variants.matrix';
 import { MobileAdsDetail } from '@gitroom/frontend/components/ads/detail/mobile.ads.detail';
+import { PlatformsTab } from '@gitroom/frontend/components/ads/detail/platforms.tab';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 
 const buttons = {
@@ -63,8 +70,12 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
 
   const [busy, setBusy] = useState(false);
   const [failedChecks, setFailedChecks] = useState<AdCheck[]>([]);
+  const [noAccount, setNoAccount] = useState(false);
+  const [tab, setTab] = useState<'VARIANTS' | 'PLATFORMS'>('VARIANTS');
 
   const { id, status, currency } = campaign;
+  // Start again only once no platform is still starting
+  const starting = startingDeployments(campaign);
   const money = (cents: number, whole = false) =>
     formatAdMoney(cents, currency, { whole });
 
@@ -78,6 +89,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   ) => {
     setBusy(true);
     setFailedChecks([]);
+    setNoAccount(false);
     try {
       const result = await call();
       if (!result.ok) {
@@ -94,6 +106,10 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         return;
       }
       const { data } = result;
+      if ('reason' in data && data.reason === 'NO_ACCOUNT') {
+        setNoAccount(true);
+        return;
+      }
       if ('reason' in data) {
         toaster.show(
           t(
@@ -166,6 +182,9 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     router.push(`/ads/${id}/edit`)
   );
   const endButton = button(t('ads_end', 'End'), end);
+  const pauseButton = button(t('ads_pause', 'Pause'), () =>
+    execute(() => actions.pause(id), t('ads_paused_done', 'Campaign paused'))
+  );
 
   const byStatus: Partial<Record<AdCampaignView['status'], ReactNode[]>> = {
     // The agent is writing it: the form shows the lines and can stop it
@@ -194,16 +213,29 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         'primary'
       ),
     ],
+    // Started, it stays APPROVED until a platform runs it
     APPROVED: [
-      button(t('ads_pause', 'Pause'), () =>
-        execute(
-          () => actions.pause(id),
-          t('ads_paused_done', 'Campaign paused')
-        )
-      ),
+      pauseButton,
       edit,
       endButton,
+      ...(starting.length
+        ? []
+        : [
+            button(
+              t('ads_start', 'Start'),
+              () =>
+                execute(
+                  () => actions.start(id),
+                  t(
+                    'ads_started_done',
+                    'Starting the campaign on its platforms'
+                  )
+                ),
+              'primary'
+            ),
+          ]),
     ],
+    ACTIVE: [pauseButton, edit, endButton],
     PAUSED: [
       button(
         t('ads_resume', 'Resume'),
@@ -219,7 +251,8 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     ],
   };
   const pendingButtons =
-    campaign.hasPendingChanges && (status === 'APPROVED' || status === 'PAUSED')
+    campaign.hasPendingChanges &&
+    (status === 'APPROVED' || status === 'ACTIVE' || status === 'PAUSED')
       ? [
           button(t('ads_discard_changes', 'Discard changes'), () =>
             execute(
@@ -265,30 +298,47 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       </div>
       {status === 'APPROVED' && (
         <span className="text-[12px] text-textItemBlur">
-          {t(
-            'ads_approved_reason',
-            'Nothing runs until an ad account is connected and someone presses Start.'
-          )}
+          {starting.length
+            ? t('ads_starting_on', 'Starting on {{platforms}}…', {
+                platforms: starting
+                  .map(({ platform }) => platformName(platform))
+                  .join(', '),
+              })
+            : t(
+                'ads_approved_reason',
+                'Nothing runs until an ad account is connected and someone presses Start.'
+              )}
         </span>
       )}
     </div>
   );
 
-  const banner = !!failedChecks.length && (
+  const banner = (!!failedChecks.length || noAccount) && (
     <div
       role="alert"
       className="rounded-[12px] border border-[#f97066] bg-[#f97066]/10 px-[16px] py-[12px] text-[14px]"
     >
-      <b className="block">
-        {t('ads_checks_failed', 'This campaign cannot go out yet.')}
-      </b>
-      <ul className="list-disc ps-[18px] text-textItemBlur">
-        {failedChecks.map((check) => (
-          <li key={check.key}>
-            {checkFieldMessage(t, check, campaign.assets.length > 0)}
-          </li>
-        ))}
-      </ul>
+      {noAccount ? (
+        <span className="flex flex-wrap items-center gap-[8px]">
+          <b>{t('ads_no_account', 'Connect an ad account first')}</b>
+          <Link href="/ads/connections" className="underline">
+            {t('ads_open_connections', 'Open Connections')}
+          </Link>
+        </span>
+      ) : (
+        <>
+          <b className="block">
+            {t('ads_checks_failed', 'This campaign cannot go out yet.')}
+          </b>
+          <ul className="list-disc ps-[18px] text-textItemBlur">
+            {failedChecks.map((check) => (
+              <li key={check.key}>
+                {checkFieldMessage(t, check, campaign.assets.length > 0)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 
@@ -332,23 +382,41 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     <SpendLimit limit={limits[0]} addDailyCents={campaign.dailyBudgetCents} />
   );
 
+  const tabButton = (key: typeof tab, label: string) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={tab === key}
+      onClick={() => setTab(key)}
+      className={`rounded-[6px] px-[14px] py-[6px] text-[14px] font-medium ${
+        tab === key ? 'bg-btnSimple' : 'text-textItemBlur'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
   const tabs = (
-    <div className="flex items-center gap-[12px]">
+    <div className="flex flex-wrap items-center gap-[12px]">
       <span className="inline-flex rounded-[8px] border border-newTableBorder p-[3px]">
-        <span className="rounded-[6px] bg-btnSimple px-[14px] py-[6px] text-[14px] font-medium">
-          {t('ads_variants', 'Variants')}
-        </span>
+        {tabButton('VARIANTS', t('ads_variants', 'Variants'))}
+        {tabButton('PLATFORMS', t('ads_platforms_tab', 'Platforms'))}
       </span>
       <span className="text-[13px] text-textItemBlur">
-        {t(
-          'ads_variants_counter',
-          '{{copies}} copies × {{assets}} assets = {{variants}} variants',
-          {
-            copies: campaign.copies.length,
-            assets: campaign.assets.length,
-            variants: campaign.copies.length * campaign.assets.length,
-          }
-        )}
+        {tab === 'VARIANTS'
+          ? t(
+              'ads_variants_counter',
+              '{{copies}} copies × {{assets}} assets = {{variants}} variants',
+              {
+                copies: campaign.copies.length,
+                assets: campaign.assets.length,
+                variants: campaign.copies.length * campaign.assets.length,
+              }
+            )
+          : t(
+              'ads_platforms_note',
+              'How this one campaign was translated for each ad platform. Read-only: change the campaign, not the translation.'
+            )}
       </span>
     </div>
   );
@@ -363,7 +431,11 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         variants={
           <div className="flex flex-col gap-[12px]">
             {tabs}
-            <VariantsByCopy campaign={campaign} />
+            {tab === 'VARIANTS' ? (
+              <VariantsByCopy campaign={campaign} />
+            ) : (
+              <PlatformsTab campaign={campaign} mobile />
+            )}
           </div>
         }
         actions={actionButtons}
@@ -380,8 +452,19 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       {banner}
       {summary}
       {tabs}
-      <div className="grid items-start gap-[16px] xl:grid-cols-[minmax(0,1fr)_340px]">
-        <VariantsMatrix campaign={campaign} />
+      {/* The platforms take the whole width when no limit sits beside them */}
+      <div
+        className={`grid items-start gap-[16px] ${
+          tab === 'VARIANTS' || limit
+            ? 'xl:grid-cols-[minmax(0,1fr)_340px]'
+            : ''
+        }`}
+      >
+        {tab === 'VARIANTS' ? (
+          <VariantsMatrix campaign={campaign} />
+        ) : (
+          <PlatformsTab campaign={campaign} />
+        )}
         {limit}
       </div>
     </div>

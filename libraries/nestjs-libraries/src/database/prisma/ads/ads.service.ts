@@ -6,12 +6,14 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import {
+  AdAccountStatus,
   AdAssetKind,
   AdAuthor,
   AdCampaignStatus,
   AdCurrency,
   AdObjective,
   AdPlatform,
+  AdSyncStatus,
   Prisma,
 } from '@prisma/client';
 import {
@@ -44,6 +46,10 @@ import {
   AdsSyncService,
   budgetShares,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import {
+  AdDeployedInterest,
+  AdDeployedText,
+} from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
 
 // One minimum for every currency: 5.00 a day per platform
 export const MIN_DAILY_PER_PLATFORM_CENTS = 500;
@@ -54,6 +60,20 @@ export const LANDING_TIMEOUT_MS = 5000;
 export type AdDraftLineView = AdDraftLine & {
   editedBy: { id: string; name: string } | null;
 };
+
+// How the campaign was translated for one platform, as its last sync left it
+export interface AdDeploymentView {
+  platform: AdPlatform;
+  account: { id: string; name: string; status: AdAccountStatus };
+  dailyBudgetCents: number;
+  nativeType: string;
+  texts: AdDeployedText[];
+  interests: AdDeployedInterest[];
+  syncStatus: AdSyncStatus;
+  // an AdSyncErrorReason
+  syncError: string | null;
+  syncedAt: Date | null;
+}
 
 export interface AdCampaignView {
   id: string;
@@ -112,6 +132,11 @@ export interface AdCampaignView {
     lines: AdDraftLineView[];
     failure: AdDraftFailure | null;
   } | null;
+  // On accounts still there (connected or expired): the deployment of a
+  // disconnected account leaves the view
+  deployments: AdDeploymentView[];
+  // The platforms the organization has a CONNECTED account on
+  connectedPlatforms: AdPlatform[];
 }
 
 export interface AdCheck {
@@ -1411,6 +1436,26 @@ export class AdsService {
           row.assets.some(({ pending }) => pending),
         brief: row.brief,
         draft: this._draftView(row, names),
+        deployments: row.deployments
+          .filter(({ adAccount }) => !adAccount.deletedAt)
+          .map((deployment) => ({
+            platform: deployment.platform,
+            account: {
+              id: deployment.adAccount.id,
+              name: deployment.adAccount.name,
+              status: deployment.adAccount.status,
+            },
+            dailyBudgetCents: deployment.dailyBudgetCents,
+            nativeType: deployment.nativeType,
+            texts: deployment.texts as unknown as AdDeployedText[],
+            interests: deployment.interests as unknown as AdDeployedInterest[],
+            syncStatus: deployment.syncStatus,
+            syncError: deployment.syncError,
+            syncedAt: deployment.syncedAt,
+          })),
+        connectedPlatforms: row.organization.adAccounts.map(
+          ({ platform }) => platform
+        ),
       };
     });
   }

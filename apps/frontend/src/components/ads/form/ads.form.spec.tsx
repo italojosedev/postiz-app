@@ -118,6 +118,8 @@ const campaign = (over: any = {}): any => ({
   copies: [copy('a'), copy('b'), copy('c', 'x', 'AI')],
   assets: [asset('i1'), asset('i2')],
   variants: [],
+  deployments: [],
+  connectedPlatforms: [],
   ...over,
 });
 
@@ -452,5 +454,15 @@ describe('AdsEditRoute', () => {
     state.campaign = { data: campaign(), error: undefined };
     render(<AdsEditRoute />);
     expect(screen.getByText('Save draft')).toBeTruthy();
+  });
+
+  it('an ACTIVE campaign opens the running edit', () => {
+    state.campaign = {
+      data: campaign({ status: 'ACTIVE', editedBy: [] }),
+      error: undefined,
+    };
+    render(<AdsEditRoute />);
+    expect(screen.getByLabelText('Daily budget, all platforms')).toBeTruthy();
+    expect(screen.queryByText('Save draft')).toBeNull();
   });
 });

@@ -23,9 +23,11 @@ import {
 } from '@gitroom/frontend/components/ads/list/ads.table';
 import { MobileAdsList } from '@gitroom/frontend/components/ads/list/mobile.ads.list';
 
-// Active variants are the variants of the APPROVED campaigns
-const countApprovedVariants = (campaigns?: AdCampaignView[]) =>
-  (campaigns || []).reduce((sum, c) => sum + c.variants.length, 0);
+// Active variants are the variants of the APPROVED and ACTIVE campaigns
+const countApprovedVariants = (...lists: (AdCampaignView[] | undefined)[]) =>
+  lists
+    .flatMap((campaigns) => campaigns || [])
+    .reduce((sum, c) => sum + c.variants.length, 0);
 
 const Tile: FC<{
   label: string;
@@ -68,6 +70,11 @@ const DesktopAdsList: FC = () => {
   const { data: counts } = useAdCounts(orgIds, madeBy);
   const { data: approved } = useAdCampaigns({
     status: 'APPROVED',
+    orgIds,
+    madeBy,
+  });
+  const { data: active } = useAdCampaigns({
+    status: 'ACTIVE',
     orgIds,
     madeBy,
   });
@@ -143,7 +150,7 @@ const DesktopAdsList: FC = () => {
               <Tile
                 testId="tile-variants"
                 label={t('ads_tile_variants', 'Active variants')}
-                value={nothing ? 0 : countApprovedVariants(approved)}
+                value={nothing ? 0 : countApprovedVariants(approved, active)}
               />
             </div>
             <span className="text-[12px] text-textItemBlur">

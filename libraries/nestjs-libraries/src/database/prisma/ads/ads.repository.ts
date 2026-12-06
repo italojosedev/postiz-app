@@ -160,9 +160,22 @@ export const assetKindOf = (path: string) =>
     ? AdAssetKind.VIDEO
     : AdAssetKind.IMAGE;
 
-// A campaign with its organization, people, live copies and assets, and variants
+// A campaign with its organization (and the platforms it has a connected
+// account on), people, live copies and assets, variants and deployments, each
+// with the state of its account (never the tokens)
 const rowInclude = {
-  organization: { select: { id: true, name: true, adsCurrency: true } },
+  organization: {
+    select: {
+      id: true,
+      name: true,
+      adsCurrency: true,
+      adAccounts: {
+        where: { status: AdAccountStatus.CONNECTED, deletedAt: null as null },
+        select: { platform: true },
+        orderBy: { platform: 'asc' as const },
+      },
+    },
+  },
   createdBy: { select: { id: true, name: true } },
   approvedBy: { select: { id: true, name: true } },
   copies: {
@@ -175,6 +188,22 @@ const rowInclude = {
     include: { media: { select: mediaSelect } },
   },
   variants: { orderBy: { code: 'asc' as const } },
+  deployments: {
+    select: {
+      platform: true,
+      dailyBudgetCents: true,
+      nativeType: true,
+      texts: true,
+      interests: true,
+      syncStatus: true,
+      syncError: true,
+      syncedAt: true,
+      adAccount: {
+        select: { id: true, name: true, status: true, deletedAt: true },
+      },
+    },
+    orderBy: { platform: 'asc' as const },
+  },
 } satisfies Prisma.AdCampaignInclude;
 
 // Everything a running edit writes: right away, in one transaction

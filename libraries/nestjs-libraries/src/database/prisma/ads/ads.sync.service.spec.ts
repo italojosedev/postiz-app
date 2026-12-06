@@ -896,4 +896,100 @@ describe('AdsSyncService', () => {
 
     expect(list.map(({ id }) => id)).toEqual([approvedId, active, paused]);
   });
+
+  it('the view shows each deployment of an account still there, and the connected platforms', async () => {
+    const meta = await connect(AdPlatform.META);
+    const google = await connect(AdPlatform.GOOGLE_ADS);
+    const id = await approved();
+    await ads.start(ctx.a.admin, id);
+    providers[AdPlatform.GOOGLE_ADS].sync.mockImplementation(async () => ({
+      nativeType: 'SEARCH',
+      externalIds: {},
+      texts: [
+        {
+          kind: 'HEADLINE',
+          text: 'Run faster',
+          max: 30,
+          sent: true,
+          reason: null,
+        },
+      ],
+      interests: [],
+    }));
+    await sync.syncPlatform(id, AdPlatform.GOOGLE_ADS);
+
+    const view = await ads.get(ctx.a.admin, id);
+
+    expect(view.connectedPlatforms).toEqual([
+      AdPlatform.META,
+      AdPlatform.GOOGLE_ADS,
+    ]);
+    const account = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id: google },
+    });
+    expect(view.deployments).toEqual([
+      {
+        platform: AdPlatform.META,
+        account: {
+          id: meta,
+          name: expect.any(String),
+          status: AdAccountStatus.CONNECTED,
+        },
+        dailyBudgetCents: 2001,
+        nativeType: '',
+        texts: [],
+        interests: [],
+        syncStatus: AdSyncStatus.PENDING,
+        syncError: null,
+        syncedAt: null,
+      },
+      {
+        platform: AdPlatform.GOOGLE_ADS,
+        account: {
+          id: google,
+          name: account.name,
+          status: AdAccountStatus.CONNECTED,
+        },
+        dailyBudgetCents: 2000,
+        nativeType: 'SEARCH',
+        texts: [
+          {
+            kind: 'HEADLINE',
+            text: 'Run faster',
+            max: 30,
+            sent: true,
+            reason: null,
+          },
+        ],
+        interests: [],
+        syncStatus: AdSyncStatus.SYNCED,
+        syncError: null,
+        syncedAt: expect.any(Date),
+      },
+    ]);
+    // never a token
+    expect(JSON.stringify(view)).not.toContain(account.accessToken);
+
+    // a disconnected account leaves the view, an expired one stays
+    await ctx.prisma.adAccount.update({
+      where: { id: meta },
+      data: { deletedAt: new Date() },
+      select: { id: true },
+    });
+    await ctx.prisma.adAccount.update({
+      where: { id: google },
+      data: { status: AdAccountStatus.EXPIRED },
+      select: { id: true },
+    });
+
+    const after = await ads.get(ctx.a.admin, id);
+
+    expect(after.connectedPlatforms).toEqual([]);
+    expect(
+      after.deployments.map(({ platform, account }) => [
+        platform,
+        account.status,
+      ])
+    ).toEqual([[AdPlatform.GOOGLE_ADS, AdAccountStatus.EXPIRED]]);
+  });
 });

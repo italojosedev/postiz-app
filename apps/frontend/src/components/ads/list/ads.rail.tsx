@@ -15,6 +15,7 @@ export const adTabs: AdFilterStatus[] = [
   'DRAFT',
   'AWAITING_APPROVAL',
   'APPROVED',
+  'ACTIVE',
   'PAUSED',
   'ENDED',
 ];
@@ -26,6 +27,7 @@ export const useAdTabLabels = (): Record<string, string> => {
     DRAFT: t('ads_status_draft', 'Draft'),
     AWAITING_APPROVAL: t('ads_status_awaiting', 'Awaiting approval'),
     APPROVED: t('ads_tab_approved', 'Approved'),
+    ACTIVE: t('ads_status_active', 'Active'),
     PAUSED: t('ads_status_paused', 'Paused'),
     ENDED: t('ads_status_ended', 'Ended'),
   };

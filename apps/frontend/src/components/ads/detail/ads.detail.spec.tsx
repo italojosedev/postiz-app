@@ -22,6 +22,7 @@ const confirm = vi.hoisted(() => vi.fn());
 const mutate = vi.hoisted(() => vi.fn());
 const actions = vi.hoisted(() => ({
   approve: vi.fn(),
+  start: vi.fn(),
   backToDraft: vi.fn(),
   pause: vi.fn(),
   resume: vi.fn(),
@@ -116,6 +117,8 @@ const campaign = (over: any = {}): any => ({
   assets: [asset('i1'), asset('i2')],
   variants: [] as any[],
   hasPendingChanges: false,
+  deployments: [] as any[],
+  connectedPlatforms: ['META'],
   ...over,
 });
 
@@ -290,7 +293,131 @@ describe('AdsDetail', () => {
 
   it('an ended campaign has no actions', () => {
     render(<AdsDetail campaign={campaign({ status: 'ENDED' })} />);
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    // only the tabs
+    expect(
+      screen.queryAllByRole('button').map((button) => button.textContent)
+    ).toEqual(['Variants', 'Platforms']);
+  });
+
+  it('Start shows on APPROVED and calls start', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: { ok: true, campaign: approved() },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    expect(
+      screen.getByText(
+        'Nothing runs until an ad account is connected and someone presses Start.'
+      )
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(actions.start).toHaveBeenCalledWith('c1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Starting the campaign on its platforms',
+        'success'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('Start is not offered before approval', () => {
+    render(<AdsDetail campaign={campaign()} />);
+    expect(screen.queryByText('Start')).toBeNull();
+  });
+
+  it('a NO_ACCOUNT answer links to Connections', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'NO_ACCOUNT' },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Start'));
+    expect(await screen.findByText('Connect an ad account first')).toBeTruthy();
+    expect(
+      screen.getByText('Open Connections').closest('a')?.getAttribute('href')
+    ).toBe('/ads/connections');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('Start with failed checks lists them like approve', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: approved(),
+        checks: [{ key: 'name', ok: false, blocking: true }],
+      },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Start'));
+    expect(await screen.findByText('Give the campaign a name.')).toBeTruthy();
+  });
+
+  it('while a platform starts the header says so and Start is hidden', () => {
+    const deployment = (platform: string, syncStatus: string) => ({
+      platform,
+      account: { id: `a-${platform}`, name: 'Ads', status: 'CONNECTED' },
+      dailyBudgetCents: 2000,
+      nativeType: '',
+      texts: [] as any[],
+      interests: [] as any[],
+      syncStatus,
+      syncError: null as any,
+      syncedAt: null as any,
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          platforms: ['META', 'GOOGLE_ADS'],
+          deployments: [
+            deployment('META', 'PENDING'),
+            deployment('GOOGLE_ADS', 'PENDING'),
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Starting on Meta, Google Ads…')).toBeTruthy();
+    expect(screen.queryByText('Start')).toBeNull();
+    expect(screen.getByText('Pause')).toBeTruthy();
+  });
+
+  it('an ACTIVE campaign offers Pause, Edit and End', () => {
+    render(<AdsDetail campaign={{ ...approved(), status: 'ACTIVE' }} />);
+    expect(screen.getByText('Pause')).toBeTruthy();
+    expect(screen.getByText('Edit')).toBeTruthy();
+    expect(screen.getByText('End')).toBeTruthy();
+    expect(screen.queryByText('Start')).toBeNull();
+    expect(
+      screen.queryByText(
+        'Nothing runs until an ad account is connected and someone presses Start.'
+      )
+    ).toBeNull();
+  });
+
+  it('active with pending changes offers Approve changes', () => {
+    render(
+      <AdsDetail
+        campaign={{ ...approved(), status: 'ACTIVE', hasPendingChanges: true }}
+      />
+    );
+    expect(screen.getByText('Approve changes')).toBeTruthy();
+  });
+
+  it('the Platforms tab replaces the variants', () => {
+    render(<AdsDetail campaign={approved()} />);
+    expect(screen.getAllByTestId('variant-cell').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('Platforms'));
+    expect(screen.queryAllByTestId('variant-cell')).toHaveLength(0);
+    expect(screen.getByTestId('platforms-tab')).toBeTruthy();
+  });
+
+  it('the Platforms tab is on mobile too', () => {
+    state.mobile = true;
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Platforms'));
+    expect(screen.getByTestId('platforms-tab')).toBeTruthy();
   });
 
   it('pending changes add Approve changes and Discard changes', () => {

@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import useSWR from 'swr';
 import { useMediaQuery } from '@mantine/hooks';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { startingDeployments } from '@gitroom/frontend/components/ads/ads.format';
 
 export type AdCampaignStatus =
   | 'DRAFTING'
@@ -101,6 +102,41 @@ export interface AdDraftView {
   } | null;
 }
 
+export type AdSyncStatus = 'PENDING' | 'SYNCED' | 'FAILED';
+
+// Mirrors AdSyncErrorReason of the backend ads.provider.interface
+export type AdSyncErrorReason =
+  | 'ACCOUNT_EXPIRED'
+  | 'NOT_ENOUGH_TEXT'
+  | 'NO_ASSET'
+  | 'REJECTED'
+  | 'RATE_LIMITED'
+  | 'ERROR';
+
+// A text a platform writes itself; one that is not sent says why
+export interface AdDeployedText {
+  kind: 'HEADLINE' | 'DESCRIPTION' | 'KEYWORD';
+  text: string;
+  max: number;
+  sent: boolean;
+  reason: 'TOO_LONG' | 'NOT_ALLOWED' | null;
+}
+
+// Mirrors AdDeploymentView of the backend AdsService: how the campaign was
+// translated for one platform. nativeType is the platform's own name for
+// what runs ('' until its first sync)
+export interface AdDeploymentView {
+  platform: AdPlatform;
+  account: { id: string; name: string; status: 'CONNECTED' | 'EXPIRED' };
+  dailyBudgetCents: number;
+  nativeType: string;
+  texts: AdDeployedText[];
+  interests: { label: string; ids: string[] }[];
+  syncStatus: AdSyncStatus;
+  syncError: AdSyncErrorReason | null;
+  syncedAt: string | null;
+}
+
 // Mirrors AdCampaignView of the backend AdsService
 export interface AdCampaignView {
   id: string;
@@ -150,6 +186,10 @@ export interface AdCampaignView {
   hasPendingChanges: boolean;
   brief: string | null;
   draft: AdDraftView | null;
+  // Only on accounts still there (connected or expired)
+  deployments: AdDeploymentView[];
+  // The platforms the organization has a connected account on
+  connectedPlatforms: AdPlatform[];
 }
 
 export interface AdCheck {
@@ -184,7 +224,8 @@ export interface AdLimitView {
 export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
-  | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null };
+  | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null }
+  | { ok: false; reason: 'NO_ACCOUNT' };
 
 // Short keys the screen translates, see AdRunningResult of the backend
 export interface AdRunningResult {
@@ -416,14 +457,20 @@ export const useAdCounts = (
   return useSWR<AdCounts>(noOrgs(orgIds) ? null : `ads-${url}`, load);
 };
 
-// While the agent writes, the lines are read again every 2 seconds
+// While the agent writes, the lines are read again every 2 seconds; while a
+// platform starts, every 3 seconds
 export const useAdCampaign = (id: string | null) => {
   const fetch = useFetch();
   const load = useCallback(async () => {
     return (await fetch(`/ads/${id}`)).json();
   }, [id]);
   return useSWR<AdCampaignView>(id ? `ads-/ads/${id}` : null, load, {
-    refreshInterval: (data) => (data?.status === 'DRAFTING' ? 2000 : 0),
+    refreshInterval: (data) =>
+      data?.status === 'DRAFTING'
+        ? 2000
+        : data && startingDeployments(data).length
+        ? 3000
+        : 0,
   });
 };
 
@@ -518,6 +565,7 @@ export const useAdActions = () => {
       call<AdCampaignView>(`/ads/${id}`, 'PUT', body),
     send: (id: string) => call<AdDecision>(`/ads/${id}/send`, 'POST'),
     approve: (id: string) => call<AdDecision>(`/ads/${id}/approve`, 'POST'),
+    start: (id: string) => call<AdDecision>(`/ads/${id}/start`, 'POST'),
     backToDraft: (id: string) =>
       call<AdCampaignView>(`/ads/${id}/back-to-draft`, 'POST'),
     pause: (id: string) => call<AdCampaignView>(`/ads/${id}/pause`, 'POST'),

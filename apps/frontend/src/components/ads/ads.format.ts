@@ -1,5 +1,6 @@
 import type {
   AdAssetKind,
+  AdCampaignView,
   AdCurrency,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
@@ -87,6 +88,16 @@ export const serverMessage = (body: unknown) => {
     ? message
     : '';
 };
+
+// The platforms still starting. One on an expired account is not synced, so
+// it would wait forever
+export const startingDeployments = ({
+  deployments,
+}: Pick<AdCampaignView, 'deployments'>) =>
+  (deployments || []).filter(
+    ({ syncStatus, account }) =>
+      syncStatus === 'PENDING' && account.status === 'CONNECTED'
+  );
 
 // Same rule as maskExternalId of the backend AdsAccountsService, for the ids
 // of the accounts to choose from, which come whole

@@ -90,9 +90,12 @@ export const RunningEdit: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const cents = parseAdMoney(budget, currency);
   const minimum =
     MIN_DAILY_PER_PLATFORM_CENTS * Math.max(campaign.platforms.length, 1);
-  // A PAUSED campaign is not in the committed amount, an APPROVED one is
+  // A PAUSED campaign is not in the committed amount, an APPROVED or ACTIVE
+  // one is
   const excludeDailyCents =
-    status === 'APPROVED' ? campaign.dailyBudgetCents : 0;
+    status === 'APPROVED' || status === 'ACTIVE'
+      ? campaign.dailyBudgetCents
+      : 0;
   const limit = limits?.[0];
   const room = limit && limitRoom(limit, excludeDailyCents);
   // Only a budget changed in this edit is checked: a raise that was already

@@ -145,6 +145,16 @@ describe('RunningEdit', () => {
     expect(saveButton('Save and send for approval').disabled).toBe(true);
   });
 
+  it('an ACTIVE campaign is in the committed amount like an APPROVED one', () => {
+    render(<RunningEdit campaign={campaign({ status: 'ACTIVE' })} />);
+    fireEvent.change(budget(), { target: { value: '150.00' } });
+    expect(
+      screen.getAllByText(
+        'Was $50.00. Over the spending limit: the most that fits this month is $100.00 a day.'
+      ).length
+    ).toBeGreaterThan(0);
+  });
+
   it('a raise that fits keeps the save button enabled', () => {
     render(<RunningEdit campaign={campaign()} />);
     fireEvent.change(budget(), { target: { value: '65.00' } });

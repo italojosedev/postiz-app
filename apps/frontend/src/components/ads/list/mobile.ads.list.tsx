@@ -118,10 +118,15 @@ export const MobileAdsList: FC = () => {
     orgIds,
     madeBy: null,
   });
+  const { data: active } = useAdCampaigns({
+    status: 'ACTIVE',
+    orgIds,
+    madeBy: null,
+  });
   const { data } = useAdCampaigns({ status: tab, orgIds, madeBy: null });
   const rows = data || [];
   const none = t('ads_none', '—');
-  const variants = (approved || []).reduce(
+  const variants = [...(approved || []), ...(active || [])].reduce(
     (sum, c) => sum + c.variants.length,
     0
   );

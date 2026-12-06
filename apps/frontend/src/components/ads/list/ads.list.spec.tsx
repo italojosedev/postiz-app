@@ -90,8 +90,8 @@ beforeEach(() => {
   state.counts = counts();
   useAdCampaigns.mockImplementation((filter: any) => ({
     data:
-      filter.status === 'APPROVED'
-        ? state.rows.filter((c) => c.status === 'APPROVED')
+      filter.status === 'APPROVED' || filter.status === 'ACTIVE'
+        ? state.rows.filter((c) => c.status === filter.status)
         : state.rows,
   }));
   state.total = counts();
@@ -174,6 +174,42 @@ describe('AdsList desktop', () => {
     expect(screen.getByText('$50')).toBeTruthy();
   });
 
+  it('the Active tab counts and lists the ACTIVE campaigns', () => {
+    state.counts = counts({ ACTIVE: 4 });
+    state.total = state.counts;
+    render(<AdsList />);
+    const tab = screen.getByRole('button', { name: /^Active/ });
+    expect(tab.textContent).toBe('Active4');
+    fireEvent.click(tab);
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'ACTIVE',
+      orgIds: null,
+      madeBy: null,
+    });
+  });
+
+  it('the Active variants tile counts active campaigns as approved ones', () => {
+    state.rows = [
+      ...state.rows,
+      campaign({
+        id: 'c4',
+        name: 'Running now',
+        status: 'ACTIVE',
+        variants: [
+          { id: 'v4', code: 'A', copyId: 'x', assetId: 'y' },
+          { id: 'v5', code: 'B', copyId: 'x', assetId: 'z' },
+          { id: 'v6', code: 'C', copyId: 'w', assetId: 'y' },
+        ],
+      }),
+    ];
+    render(<AdsList />);
+    expect(screen.getByTestId('tile-variants').textContent).toContain('5');
+    // the status reads Active in the table
+    expect(
+      screen.getByText('Running now').closest('button')?.textContent
+    ).toContain('Active');
+  });
+
   it('no campaigns at all shows the empty state', () => {
     state.rows = [];
     state.total = counts({
@@ -241,6 +277,19 @@ describe('AdsList mobile', () => {
     expect(push).toHaveBeenCalledWith('/ads/new');
     fireEvent.click(screen.getByText('Spring teaser'));
     expect(push).toHaveBeenCalledWith('/ads/c2');
+  });
+
+  it('the mobile tabs have Active and its count', () => {
+    state.mobile = true;
+    state.counts = counts({ ACTIVE: 4 });
+    state.total = state.counts;
+    render(<AdsList />);
+    fireEvent.click(screen.getByText('Active 4'));
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'ACTIVE',
+      orgIds: null,
+      madeBy: null,
+    });
   });
 
   it('a DRAFTING card opens the form while the agent writes', () => {

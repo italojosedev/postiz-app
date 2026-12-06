@@ -49,6 +49,17 @@ describe('useAdActions', () => {
     });
   });
 
+  it('start posts to the start route', async () => {
+    fetch.mockResolvedValue(answer({ ok: false, reason: 'NO_ACCOUNT' }));
+    const { result } = renderHook(() => useAdActions());
+
+    expect(await result.current.start('c1')).toEqual({
+      ok: true,
+      data: { ok: false, reason: 'NO_ACCOUNT' },
+    });
+    expect(fetch).toHaveBeenCalledWith('/ads/c1/start', { method: 'POST' });
+  });
+
   it('the draft actions call their routes', async () => {
     fetch.mockResolvedValue(answer({ id: 'c1' }));
     const { result } = renderHook(() => useAdActions());
@@ -145,6 +156,53 @@ describe('useAdCampaign', () => {
     // DRAFT: no more polling
     await act(() => vi.advanceTimersByTimeAsync(10000));
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('polls while a deployment is PENDING on a connected account', async () => {
+    vi.useFakeTimers();
+    const deployment = (syncStatus: string, status = 'CONNECTED') => ({
+      platform: 'META',
+      account: { id: 'a1', name: 'Gamelo Ads', status },
+      syncStatus,
+    });
+    fetch
+      .mockResolvedValueOnce(
+        answer({
+          id: 'c1',
+          status: 'APPROVED',
+          deployments: [deployment('PENDING')],
+        })
+      )
+      .mockResolvedValue(
+        answer({
+          id: 'c1',
+          status: 'ACTIVE',
+          deployments: [deployment('SYNCED'), deployment('PENDING', 'EXPIRED')],
+        })
+      );
+
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        {children}
+      </SWRConfig>
+    );
+    const { result } = renderHook(() => useAdCampaign('c1').data, {
+      wrapper,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(result.current?.status).toBe('APPROVED');
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(2900));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.current?.status).toBe('ACTIVE');
+
+    // only a pending deployment on an expired account: no more polling
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
 

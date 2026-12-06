@@ -29,6 +29,7 @@ export const draftChecks = (draft: {
   landing: { ok: boolean; status: number | null };
   copies: { text: string }[];
   assets: unknown[];
+  connectedPlatforms: AdPlatform[];
 }): AdCheck[] => {
   const minimum =
     MIN_DAILY_PER_PLATFORM_CENTS * Math.max(draft.platforms.length, 1);
@@ -77,7 +78,7 @@ export const draftChecks = (draft: {
   for (const platform of draft.platforms) {
     checks.push({
       key: 'platform_connected',
-      ok: false,
+      ok: draft.connectedPlatforms.includes(platform),
       blocking: false,
       params: { platform },
     });
@@ -198,9 +199,13 @@ const checkLine = (t: Translate, check: AdCheck, variants: number) => {
             { n: params?.count, max: params?.max }
           );
     case 'platform_connected':
-      return t('ads_line_not_connected', '{{platform}} is not connected yet.', {
-        platform: platformName(String(params?.platform)),
-      });
+      return check.ok
+        ? t('ads_line_connected', '{{platform}} is connected.', {
+            platform: platformName(String(params?.platform)),
+          })
+        : t('ads_line_not_connected', '{{platform}} is not connected yet.', {
+            platform: platformName(String(params?.platform)),
+          });
   }
 };
 
@@ -259,18 +264,20 @@ export interface AdAsideDraft {
   editors: { id: string; name: string; lines: number }[];
 }
 
+// The variant code is shown as a placeholder until there is one to show
 export const trackingLink = (
   landingUrl: string,
   trackingKey: string | null,
   platform: AdPlatform | undefined,
-  campaignId: string | null
+  campaignId: string | null,
+  code = '{variant id}'
 ) => {
   const source = platform === 'GOOGLE_ADS' ? 'google' : 'meta';
   const base = landingUrl || 'https://your-page.example';
   const join = base.includes('?') ? '&' : '?';
   return `${base}${join}utm_source=${source}&utm_campaign=${
     trackingKey || campaignId || '{campaign id}'
-  }&utm_content={variant id}`;
+  }&utm_content=${code}`;
 };
 
 export const FormAside: FC<{
