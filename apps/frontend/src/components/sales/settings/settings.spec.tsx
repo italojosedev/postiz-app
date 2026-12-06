@@ -1,0 +1,290 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+
+const t: any = (_key: string, value: string, vars: any = {}) =>
+  value.replace(/{{(\w+)}}/g, (_m, name) => String(vars[name]));
+
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => t,
+}));
+
+const state = vi.hoisted(() => ({
+  role: 'ADMIN',
+  sources: {} as any,
+  settings: {} as any,
+  suppression: [] as any[],
+  error: undefined as any,
+}));
+const saveGoogleKey = vi.hoisted(() => vi.fn());
+const removeGoogleKey = vi.hoisted(() => vi.fn());
+const saveSettings = vi.hoisted(() => vi.fn());
+const addSuppression = vi.hoisted(() => vi.fn());
+const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: any) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show: vi.fn() }),
+}));
+vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
+  deleteDialog: vi.fn().mockResolvedValue(true),
+}));
+vi.mock('@gitroom/frontend/components/layout/user.context', () => ({
+  useUser: () => ({ role: state.role, salesEnabled: true }),
+}));
+vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
+  useIsMobile: () => false,
+}));
+vi.mock('@gitroom/frontend/components/sales/sales.layout', () => ({
+  SalesLayout: ({ children }: any) => <div>{children}</div>,
+}));
+vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
+  ...(await original<
+    typeof import('@gitroom/frontend/components/sales/sales.hooks')
+  >()),
+  useSalesSources: () => ({
+    data: state.error ? undefined : state.sources,
+    error: state.error,
+    mutate,
+  }),
+  useSalesSettings: () => ({
+    data: state.error ? undefined : state.settings,
+    error: state.error,
+    mutate,
+  }),
+  useSalesSuppression: () => ({
+    data: state.error ? undefined : state.suppression,
+    error: state.error,
+    mutate,
+  }),
+  useSalesActions: () => ({
+    saveGoogleKey,
+    removeGoogleKey,
+    saveSettings,
+    addSuppression,
+  }),
+}));
+
+import { SourcesSettings } from '@gitroom/frontend/components/sales/settings/sources.settings';
+import { OptOutList } from '@gitroom/frontend/components/sales/settings/opt.out.list';
+
+const sources = (over: any = {}) => ({
+  google: { connected: false, status: null, updatedAt: null },
+  usage: [
+    {
+      sku: 'TEXT_SEARCH_PRO',
+      label: 'Pro · address, category, map pin',
+      used: 640,
+      freeCap: 5000,
+      hardLimit: 5000,
+      state: 'ok',
+    },
+    {
+      sku: 'PLACE_DETAILS_ENTERPRISE',
+      label: 'Enterprise · phone, website, rating',
+      used: 874,
+      freeCap: 1000,
+      hardLimit: 1000,
+      state: 'near',
+    },
+  ],
+  ...over,
+});
+
+const settings = () => ({
+  currency: 'BRL',
+  readyFit: 70,
+  readyEngagement: 60,
+  staleDays: {
+    NEW: 7,
+    IN_SEQUENCE: 21,
+    REPLIED: 3,
+    MEETING: 7,
+    QUALIFIED: 7,
+    PROPOSAL: 10,
+    NEGOTIATION: 14,
+  },
+  winBackDays: {
+    PRICE: 60,
+    TIMING: 90,
+    NO_ANSWER: 120,
+    COMPETITOR: 180,
+    NOT_ICP: null as number | null,
+    OTHER: null as number | null,
+  },
+  skuLimits: { TEXT_SEARCH_PRO: 5000, PLACE_DETAILS_ENTERPRISE: 1000 },
+});
+
+describe('sources and settings', () => {
+  beforeEach(() => {
+    state.role = 'ADMIN';
+    state.sources = sources();
+    state.settings = settings();
+    state.suppression = [];
+    state.error = undefined;
+    saveGoogleKey.mockResolvedValue({ ok: true, data: { ok: true } });
+    removeGoogleKey.mockResolvedValue({ ok: true, data: undefined });
+    saveSettings.mockResolvedValue({ ok: true, data: settings() });
+    addSuppression.mockResolvedValue({ ok: true, data: undefined });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('Connect with a bad key shows the reason', async () => {
+    saveGoogleKey.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'Places API (New) is not enabled' },
+    });
+    render(<SourcesSettings />);
+    fireEvent.change(screen.getByLabelText('Google API key'), {
+      target: { value: 'bad-key' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(
+      await screen.findByText('Places API (New) is not enabled')
+    ).toBeTruthy();
+    expect(saveGoogleKey).toHaveBeenCalledWith('bad-key');
+  });
+
+  it('the key is never rendered after connecting', async () => {
+    const view = render(<SourcesSettings />);
+    fireEvent.change(screen.getByLabelText('Google API key'), {
+      target: { value: 'AIzaSECRET' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(view.container.innerHTML).not.toContain('AIzaSECRET');
+    expect(screen.queryByDisplayValue('AIzaSECRET')).toBeNull();
+
+    cleanup();
+    state.sources = sources({
+      google: {
+        connected: true,
+        status: 'CONNECTED',
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    render(<SourcesSettings />);
+    expect(screen.queryByLabelText('Google API key')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
+
+  it('the meter label says counted by Postiz', () => {
+    render(<SourcesSettings />);
+    expect(screen.getAllByText(/counted by Postiz/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('usage-meter')).toHaveLength(2);
+  });
+
+  it('an empty win-back field saves null', async () => {
+    render(<SourcesSettings />);
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalled());
+    const body = saveSettings.mock.calls[0][0];
+    expect(body.winBackDays.PRICE).toBeNull();
+    expect(body.winBackDays.TIMING).toBe(90);
+    expect(body.staleDays.NEGOTIATION).toBe(14);
+    expect(body.skuLimits.TEXT_SEARCH_PRO).toBe(5000);
+  });
+
+  it('a USER sees settings read-only', () => {
+    state.role = 'USER';
+    render(<SourcesSettings />);
+    expect(
+      screen.getByText('Only an admin can change sources and settings.')
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    (screen.getAllByRole('spinbutton') as HTMLInputElement[]).forEach((input) =>
+      expect(input.disabled).toBe(true)
+    );
+  });
+
+  it('shows the load error instead of hanging', () => {
+    state.error = new Error('boom');
+    render(<SourcesSettings />);
+    expect(screen.getByText('The settings could not be loaded.')).toBeTruthy();
+  });
+});
+
+describe('opt-out list', () => {
+  beforeEach(() => {
+    state.role = 'ADMIN';
+    state.error = undefined;
+    state.suppression = [
+      {
+        id: 's1',
+        kind: 'EMAIL',
+        valueHint: 'j***@acme.com.br',
+        reason: 'Asked on a call',
+        by: { name: 'Lena Park' },
+        at: '2026-12-04T10:00:00.000Z',
+      },
+    ];
+    addSuppression.mockResolvedValue({ ok: true, data: undefined });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('the opt-out list has no delete action', () => {
+    render(<OptOutList />);
+    expect(screen.getByText('j***@acme.com.br')).toBeTruthy();
+    expect(screen.getByText(/Lena Park/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /delete|remove/i })).toBeNull();
+  });
+
+  it('shows the empty state and keeps non-admins out', () => {
+    state.suppression = [];
+    render(<OptOutList />);
+    expect(screen.getByText('No one has opted out yet.')).toBeTruthy();
+    cleanup();
+    state.role = 'USER';
+    render(<OptOutList />);
+    expect(
+      screen.getByText('Only an admin can see the opt-out list.')
+    ).toBeTruthy();
+  });
+
+  it('adding an opt-out with an invalid phone shows the error', async () => {
+    addSuppression.mockResolvedValue({
+      ok: false,
+      status: 400,
+      body: { message: 'This value is not valid.' },
+    });
+    render(<OptOutList />);
+    fireEvent.change(screen.getByLabelText('Kind'), {
+      target: { value: 'PHONE' },
+    });
+    fireEvent.change(screen.getByLabelText('Value'), {
+      target: { value: '123' },
+    });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'Asked by letter' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the list' }));
+    expect(await screen.findByText('This value is not valid.')).toBeTruthy();
+    expect(addSuppression).toHaveBeenCalledWith({
+      kind: 'PHONE',
+      value: '123',
+      reason: 'Asked by letter',
+    });
+  });
+});

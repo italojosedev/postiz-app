@@ -1,4 +1,4 @@
-import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
+import { OptOutList } from '@gitroom/frontend/components/sales/settings/opt.out.list';
 import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 
@@ -8,9 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  return (
-    <SalesLayout active="settings">
-      <h3 className="text-[18px]">Opt-out list</h3>
-    </SalesLayout>
-  );
+  return <OptOutList />;
 }

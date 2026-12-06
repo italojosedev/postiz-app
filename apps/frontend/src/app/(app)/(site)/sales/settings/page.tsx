@@ -1,4 +1,4 @@
-import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
+import { SourcesSettings } from '@gitroom/frontend/components/sales/settings/sources.settings';
 import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 
@@ -8,9 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  return (
-    <SalesLayout active="settings">
-      <h3 className="text-[18px]">Settings</h3>
-    </SalesLayout>
-  );
+  return <SourcesSettings />;
 }
