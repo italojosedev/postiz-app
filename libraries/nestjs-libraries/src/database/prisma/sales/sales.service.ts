@@ -24,6 +24,7 @@ import {
   SalesNoteDto,
   SalesStageDto,
 } from '@gitroom/nestjs-libraries/dtos/sales/sales.deal.dto';
+import { SalesPlanDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.plan.dto';
 import {
   SalesImportDto,
   SalesSuppressionDto,
@@ -46,6 +47,7 @@ const CLOSED_STAGES: (SalesStage | SalesWinBackStage)[] = [
   'CLOSED',
   'REOPENED',
 ];
+const DELETED_PLAN = 'Deleted plan';
 const DELETED_ON_REQUEST = 'Deleted on request';
 const WIN_BACK_BATCH = 500;
 
@@ -100,6 +102,28 @@ export type DealView = {
   lostNote: string | null;
   winBackOf: { id: string } | null;
   reopenedFrom: { id: string } | null;
+};
+
+export type PlanView = {
+  id: string;
+  name: string;
+  preset: string | null;
+  goalCents: number | null;
+  ticketCents: number | null;
+  currency: string;
+  period: 'MONTH' | 'QUARTER';
+  cycleDays: number | null;
+  rates: { reply: number; meeting: number; proposal: number; won: number };
+  icp: SalesPlanDto['icp'];
+  markdown: string;
+  updatedAt: string;
+  actual: {
+    contacts: number;
+    replies: number;
+    meetings: number;
+    proposals: number;
+    won: number;
+  };
 };
 
 export type ActivityView = {
@@ -372,15 +396,65 @@ export class SalesService {
     return { id };
   }
 
+  // ---- Plans ----
+
+  async plans(orgId: string, now = new Date()): Promise<PlanView[]> {
+    const rows = await this._salesRepository.listPlans(orgId);
+
+    return Promise.all(rows.map((row) => this._planView(orgId, row, now)));
+  }
+
+  async plan(orgId: string, id: string, now = new Date()) {
+    const row = await this._salesRepository.getPlan(orgId, id);
+    if (!row) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    return this._planView(orgId, row, now);
+  }
+
+  async createPlan(
+    orgId: string,
+    userId: string,
+    dto: SalesPlanDto
+  ): Promise<PlanView> {
+    const row = await this._salesRepository.createPlan(orgId, {
+      ...this._planData(dto),
+      createdById: userId,
+    });
+
+    return this._planView(orgId, row, new Date());
+  }
+
+  async updatePlan(
+    orgId: string,
+    id: string,
+    dto: SalesPlanDto
+  ): Promise<PlanView> {
+    if (
+      !(await this._salesRepository.updatePlan(orgId, id, this._planData(dto)))
+    ) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    return this.plan(orgId, id);
+  }
+
+  // Deals keep their planId, they read "Deleted plan"
+  async deletePlan(orgId: string, id: string) {
+    if (!(await this._salesRepository.softDeletePlan(orgId, id))) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    return { deleted: true };
+  }
+
   // ---- Win-back ----
 
   // The LOST deal is only read: the win-back is a separate deal that points at it
   async sweepWinBack(now = new Date()): Promise<{ created: number }> {
     // The sweep crosses organizations, each one is read once per run
-    const settings = new Map<
-      string,
-      ReturnType<ProspectService['settings']>
-    >();
+    const settings = new Map<string, ReturnType<ProspectService['settings']>>();
     let created = 0;
     let after: { stageChangedAt: Date; id: string } | undefined;
 
@@ -1221,6 +1295,70 @@ export class SalesService {
     ).id;
   }
 
+  private _planData(dto: SalesPlanDto) {
+    return {
+      name: dto.name,
+      preset: dto.preset ?? null,
+      goalCents: dto.goalCents ?? null,
+      ticketCents: dto.ticketCents ?? null,
+      currency: dto.currency,
+      period: dto.period,
+      cycleDays: dto.cycleDays ?? null,
+      rates: { ...dto.rates },
+      icp: { ...dto.icp },
+      markdown: dto.markdown,
+    };
+  }
+
+  // Deals of the plan created since the start (UTC) of the month or quarter
+  private async _planView(
+    orgId: string,
+    row: NonNullable<Awaited<ReturnType<SalesRepository['getPlan']>>>,
+    now: Date
+  ): Promise<PlanView> {
+    const month = now.getUTCMonth();
+    const since = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        row.period === 'QUARTER' ? month - (month % 3) : month,
+        1
+      )
+    );
+    const groups = await this._salesRepository.planCounts(orgId, row.id, since);
+    const reached = (stage: SalesStage) =>
+      groups
+        .filter(
+          (group) =>
+            STAGE_ORDER.indexOf(group.furthestStage) >=
+            STAGE_ORDER.indexOf(stage)
+        )
+        .reduce((sum, group) => sum + group._count, 0);
+
+    return {
+      id: row.id,
+      name: row.name,
+      preset: row.preset,
+      goalCents: row.goalCents,
+      ticketCents: row.ticketCents,
+      currency: row.currency,
+      period: row.period as PlanView['period'],
+      cycleDays: row.cycleDays,
+      rates: row.rates as PlanView['rates'],
+      icp: row.icp as unknown as PlanView['icp'],
+      markdown: row.markdown,
+      updatedAt: row.updatedAt.toISOString(),
+      actual: {
+        contacts: groups.reduce((sum, group) => sum + group._count, 0),
+        replies: reached('REPLIED'),
+        meetings: reached('MEETING'),
+        proposals: reached('PROPOSAL'),
+        won: groups
+          .filter((group) => group.stage === 'WON')
+          .reduce((sum, group) => sum + group._count, 0),
+      },
+    };
+  }
+
   private _signals(company: { signals: Prisma.JsonValue }): CompanySignals {
     return { ...NO_SIGNALS, ...((company.signals as object) || {}) };
   }
@@ -1318,7 +1456,10 @@ export class SalesService {
               phone: row.contact.phone,
             }
           : null,
-      plan: row.plan && { id: row.plan.id, name: row.plan.name },
+      plan: row.plan && {
+        id: row.plan.id,
+        name: row.plan.deletedAt ? DELETED_PLAN : row.plan.name,
+      },
       fitScore: row.fitScore,
       fitParts: {
         parts: stored?.parts ?? [],

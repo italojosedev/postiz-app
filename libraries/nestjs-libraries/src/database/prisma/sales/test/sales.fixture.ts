@@ -27,6 +27,8 @@ export interface SeedDealOverrides {
   pipeline?: SalesPipeline;
   planId?: string;
   lostReason?: SalesLostReason;
+  furthestStage?: SalesStage;
+  createdAt?: Date;
   stageChangedAt?: Date;
   ownerId?: string;
 }
@@ -193,6 +195,8 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
             ? overrides.stage ?? SalesStage.NEW
             : null,
         winBackStage: pipeline === SalesPipeline.WIN_BACK ? 'ELIGIBLE' : null,
+        furthestStage: overrides.furthestStage,
+        createdAt: overrides.createdAt,
         lostReason: overrides.lostReason,
         stageChangedAt: overrides.stageChangedAt,
         ownerId: overrides.ownerId ?? userIds[0] ?? 'fixture',

@@ -183,7 +183,7 @@ export class SalesRepository {
       include: {
         company: true,
         contact: true,
-        plan: { select: { id: true, name: true } },
+        plan: { select: { id: true, name: true, deletedAt: true } },
         activities: { orderBy: { at: 'desc' }, take: ACTIVITIES_SHOWN },
       },
     });
@@ -213,7 +213,7 @@ export class SalesRepository {
             deletedAt: true,
           },
         },
-        plan: { select: { id: true, name: true } },
+        plan: { select: { id: true, name: true, deletedAt: true } },
       },
       orderBy: { stageChangedAt: 'desc' },
     });
@@ -397,6 +397,7 @@ export class SalesRepository {
       where: {
         organizationId: orgId,
         planId,
+        pipeline: 'NEW_BUSINESS',
         deletedAt: null,
         createdAt: { gte: since },
       },
