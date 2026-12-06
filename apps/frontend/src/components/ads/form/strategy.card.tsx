@@ -125,11 +125,11 @@ export const StrategyCard: FC<{
         </Field>
         <Field
           label={t('ads_campaign_name', 'Campaign name')}
-          htmlFor="ads-name"
+          htmlFor="ads-field-name"
           error={errors.name}
         >
           <input
-            id="ads-name"
+            id="ads-field-name"
             maxLength={120}
             className={`${inputClass} ${border(errors.name)}`}
             placeholder={t(
@@ -142,7 +142,12 @@ export const StrategyCard: FC<{
         </Field>
         <div className="flex flex-col gap-[6px] md:col-span-2">
           <span className="text-[14px]">{t('ads_objective', 'Objective')}</span>
-          <div role="radiogroup" className="grid gap-[12px] md:grid-cols-3">
+          <div
+            id="ads-field-objective"
+            tabIndex={-1}
+            role="radiogroup"
+            className="grid gap-[12px] outline-none md:grid-cols-3"
+          >
             {objectives.map(({ value, title, note }) => (
               <label
                 key={value}
@@ -173,11 +178,11 @@ export const StrategyCard: FC<{
         </div>
         <Field
           label={t('ads_budget', 'Daily budget, all platforms')}
-          htmlFor="ads-budget"
+          htmlFor="ads-field-dailyBudget"
           error={errors.budget}
         >
           <input
-            id="ads-budget"
+            id="ads-field-dailyBudget"
             inputMode="decimal"
             className={`${inputClass} ${border(errors.budget)}`}
             value={props.budget}
@@ -186,11 +191,11 @@ export const StrategyCard: FC<{
         </Field>
         <Field
           label={t('ads_landing', 'Landing page')}
-          htmlFor="ads-landing"
+          htmlFor="ads-field-landingUrl"
           error={errors.landing}
         >
           <input
-            id="ads-landing"
+            id="ads-field-landingUrl"
             maxLength={2000}
             className={`${inputClass} ${border(errors.landing)}`}
             placeholder="https://"
@@ -198,7 +203,11 @@ export const StrategyCard: FC<{
             onChange={(e) => props.onLanding(e.target.value)}
           />
         </Field>
-        <div className="flex flex-col gap-[6px]">
+        <div
+          id="ads-field-platforms"
+          tabIndex={-1}
+          className="flex flex-col gap-[6px] outline-none"
+        >
           <span className="text-[14px]">{t('ads_platforms', 'Platforms')}</span>
           {(['META', 'GOOGLE_ADS'] as AdPlatform[]).map((platform) => (
             <label
@@ -250,6 +259,7 @@ export const StrategyCard: FC<{
               )}
             </div>
             <button
+              id="ads-field-audience"
               type="button"
               onClick={props.onEditAudience}
               className="self-start text-[13px] underline"

@@ -1,13 +1,29 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { SWRConfig } from 'swr';
 
 const fetch = vi.hoisted(() => vi.fn());
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => fetch,
 }));
 
-import { useAdActions } from '@gitroom/frontend/components/ads/ads.hooks';
+import {
+  useAdActions,
+  useAdCampaign,
+} from '@gitroom/frontend/components/ads/ads.hooks';
+
+const answer = (data: any) => ({
+  ok: true,
+  status: 200,
+  json: async () => data,
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  fetch.mockReset();
+});
 
 describe('useAdActions', () => {
   it('a rejected fetch resolves { ok: false, status: 0 }', async () => {
@@ -28,5 +44,103 @@ describe('useAdActions', () => {
       status: 409,
       body: { message: 'changed' },
     });
+  });
+
+  it('the draft actions call their routes', async () => {
+    fetch.mockResolvedValue(answer({ id: 'c1' }));
+    const { result } = renderHook(() => useAdActions());
+
+    await result.current.draft({ organizationId: 'o1', brief: 'Promote it' });
+    await result.current.stopDraft('c1');
+    await result.current.retryDraft('c1');
+    await result.current.draftAgain('c1', 'Again');
+
+    expect(fetch.mock.calls).toEqual([
+      [
+        '/ads/draft',
+        {
+          method: 'POST',
+          body: JSON.stringify({ organizationId: 'o1', brief: 'Promote it' }),
+        },
+      ],
+      ['/ads/c1/draft/stop', { method: 'POST' }],
+      ['/ads/c1/draft/retry', { method: 'POST' }],
+      [
+        '/ads/c1/draft/again',
+        { method: 'POST', body: JSON.stringify({ brief: 'Again' }) },
+      ],
+    ]);
+  });
+
+  it('writeCopy posts the form context and keeps the reason of a failure', async () => {
+    const body = {
+      organizationId: 'o1',
+      name: 'Short',
+      rewrite: 'Old text',
+      context: { name: 'Plan', otherCopies: ['Other'] },
+    };
+    fetch.mockResolvedValueOnce(
+      answer({
+        name: 'Short',
+        text: 'New',
+        author: 'AI',
+        originalAiText: 'New',
+      })
+    );
+    const { result } = renderHook(() => useAdActions());
+    expect(await result.current.writeCopy(body)).toEqual({
+      ok: true,
+      data: { name: 'Short', text: 'New', author: 'AI', originalAiText: 'New' },
+    });
+    expect(fetch).toHaveBeenCalledWith('/ads/copies/write', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 504,
+      json: async () => ({ reason: 'TIMEOUT' }),
+    });
+    expect(await result.current.writeCopy(body)).toEqual({
+      ok: false,
+      status: 504,
+      body: { reason: 'TIMEOUT' },
+    });
+  });
+});
+
+describe('useAdCampaign', () => {
+  it('polls while DRAFTING and stops after', async () => {
+    vi.useFakeTimers();
+    fetch
+      .mockResolvedValueOnce(answer({ id: 'c1', status: 'DRAFTING' }))
+      .mockResolvedValueOnce(answer({ id: 'c1', status: 'DRAFTING' }))
+      .mockResolvedValue(answer({ id: 'c1', status: 'DRAFT' }));
+
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        {children}
+      </SWRConfig>
+    );
+    // SWR re-renders only for the fields read while rendering
+    const { result } = renderHook(() => useAdCampaign('c1').data, {
+      wrapper,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(result.current?.status).toBe('DRAFTING');
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(result.current?.status).toBe('DRAFT');
+
+    // DRAFT: no more polling
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 });

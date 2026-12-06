@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import {
   AdAssetKind,
   AdAuthor,
@@ -16,13 +17,21 @@ import {
 import {
   AdAudience,
   AdCampaignRow,
+  AdDraftFailure,
   AdDraftInput,
+  AdDraftLine,
+  AdDraftLineKey,
+  AdDraftProvenance,
+  AdDraftSources,
+  AdDraftState,
   AdsRepository,
   AdRunningInput,
   assetKindOf,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
 import {
   AdDraftDto,
+  AdDraftStartDto,
   AdLandingDto,
   AdLimitsDto,
   AdListQueryDto,
@@ -35,6 +44,11 @@ import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/s
 export const MIN_DAILY_PER_PLATFORM_CENTS = 500;
 export const GOOGLE_DESCRIPTION_MAX = 90;
 export const LANDING_TIMEOUT_MS = 5000;
+
+// A line of the agent with the name of the person who edited it
+export type AdDraftLineView = AdDraftLine & {
+  editedBy: { id: string; name: string } | null;
+};
 
 export interface AdCampaignView {
   id: string;
@@ -82,6 +96,17 @@ export interface AdCampaignView {
   }[];
   variants: { id: string; code: string; copyId: string; assetId: string }[];
   hasPendingChanges: boolean;
+  brief: string | null;
+  // Every campaign of the agent has one. startedAt and from are the run that
+  // wrote last (or writes now); sources is null until the agent read the
+  // Brand Hub
+  draft: {
+    startedAt: string | null;
+    from: number;
+    sources: AdDraftSources | null;
+    lines: AdDraftLineView[];
+    failure: AdDraftFailure | null;
+  } | null;
 }
 
 export interface AdCheck {
@@ -138,7 +163,7 @@ const EDITABLE: AdCampaignStatus[] = [
   AdCampaignStatus.AWAITING_APPROVAL,
 ];
 
-// The list order of the Ads screen
+// The list order of the Ads screen. A draft the agent writes ranks with DRAFT
 const STATUS_RANK: AdCampaignStatus[] = [
   AdCampaignStatus.AWAITING_APPROVAL,
   AdCampaignStatus.APPROVED,
@@ -147,8 +172,56 @@ const STATUS_RANK: AdCampaignStatus[] = [
   AdCampaignStatus.ENDED,
 ];
 
+// The value a save gives to a line of the agent, from the form. A copy line
+// takes the text of its copy row
+const LINE_VALUES: Partial<
+  Record<AdDraftLineKey, (input: AdDraftInput) => unknown>
+> = {
+  name: (input) => input.name,
+  objective: (input) => input.objective,
+  dailyBudget: (input) => input.dailyBudgetCents,
+  landingUrl: (input) => input.landingUrl,
+  audience: (input) => input.audience,
+  platforms: (input) => input.platforms,
+  assets: (input) => input.assets.map(({ mediaId }) => mediaId),
+};
+
+// A line value as it is compared: jsonb does not keep the order of the keys,
+// and the platforms are a set
+const comparable = (key: AdDraftLineKey, value: unknown) => {
+  if (key === 'audience' && value) {
+    const { ageMin, ageMax, interests } = value as AdAudience;
+    return JSON.stringify([
+      ageMin ?? null,
+      ageMax ?? null,
+      interests.map(({ label }) => label),
+    ]);
+  }
+  if (key === 'platforms' && Array.isArray(value)) {
+    return JSON.stringify([...value].sort());
+  }
+
+  return JSON.stringify(value ?? null);
+};
+
+// A value a person wrote in a line the agent never wrote: the empty column
+// is not one
+const filled = (key: AdDraftLineKey, value: unknown) => {
+  if (key === 'audience') {
+    const { ageMin, ageMax, interests } = value as AdAudience;
+    return ageMin !== null || ageMax !== null || interests.length > 0;
+  }
+  if (key === 'dailyBudget') {
+    return Number(value) > 0;
+  }
+
+  return Array.isArray(value) ? value.length > 0 : !!value;
+};
+
 const rankOf = (status: AdCampaignStatus) => {
-  const rank = STATUS_RANK.indexOf(status);
+  const rank = STATUS_RANK.indexOf(
+    status === AdCampaignStatus.DRAFTING ? AdCampaignStatus.DRAFT : status
+  );
 
   return rank === -1 ? STATUS_RANK.length : rank;
 };
@@ -235,6 +308,18 @@ export class AdsService {
     return this._view([body.organizationId], id);
   }
 
+  // The empty campaign the agent drafts; AdsDraftService starts the agent
+  async createDrafting(userId: string, body: AdDraftStartDto) {
+    await this._adminOrg(userId, body.organizationId);
+
+    const { id } = await this._adsRepository.createDrafting(
+      body.organizationId,
+      body.brief
+    );
+
+    return this._view([body.organizationId], id);
+  }
+
   async update(userId: string, id: string, body: AdDraftDto) {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
@@ -248,16 +333,24 @@ export class AdsService {
 
     // Editing a campaign that waits for approval returns it to a draft. The
     // status guard and the rewrite are one transaction, so a campaign that was
-    // approved meanwhile is left alone
+    // approved meanwhile is left alone. Who wrote each line is decided against
+    // the campaign as it was read, so the write is guarded on it too
+    const { input, provenance } = this._provenance(
+      campaign,
+      this._input(body),
+      userId
+    );
     const done = await this._adsRepository.replaceDraft(
       id,
       userId,
-      this._input(body),
+      input,
       {
         from: EDITABLE,
         status: AdCampaignStatus.DRAFT,
         organizationId: body.organizationId,
-      }
+        expectedUpdatedAt: campaign.updatedAt,
+      },
+      provenance
     );
     if (!done) {
       throw new ConflictException('The campaign changed, open it again.');
@@ -583,6 +676,25 @@ export class AdsService {
     const orgs = (await this._adsRepository.adminOrgs(userId)).filter(
       ({ id }) => !orgIds || orgIds.includes(id)
     );
+
+    return this._limitViews(orgs);
+  }
+
+  // The limit of one organization without a user: the agent keeps the budget
+  // it drafts inside it
+  async limitView(orgId: string): Promise<AdLimitView> {
+    const org = await this._adsRepository.orgLimit(orgId);
+    if (!org) {
+      throw new NotFoundException('Organization not found.');
+    }
+    const [limit] = await this._limitViews([org]);
+
+    return limit;
+  }
+
+  private async _limitViews(
+    orgs: Awaited<ReturnType<AdsRepository['adminOrgs']>>
+  ): Promise<AdLimitView[]> {
     const committed = await this._adsRepository.committedDailyCents(
       orgs.map(({ id }) => id)
     );
@@ -879,14 +991,208 @@ export class AdsService {
         interests: body.audience.interests.map(({ label }) => ({ label })),
       },
       dailyBudgetCents: body.dailyBudgetCents,
-      // the API has no author: what a person writes is human
+      // what a person writes is human; a copy written with AI stays AI only
+      // while its text is the one the AI wrote (Ruling B-7)
       copies: body.copies.map((copy) => ({
         id: copy.id,
         name: copy.name,
         text: copy.text,
-        author: AdAuthor.HUMAN,
+        author:
+          copy.author === AdAuthor.AI && copy.text === copy.originalAiText
+            ? AdAuthor.AI
+            : AdAuthor.HUMAN,
+        originalAiText: copy.originalAiText ?? null,
       })),
       assets: body.assets.map(({ id, mediaId }) => ({ id, mediaId })),
+    };
+  }
+
+  // Ruling B-8, against what is stored. A copy that has text written with AI
+  // becomes HUMAN (its author the editor) when its text changes, and AI again
+  // when it is set back to that text; a copy a person wrote keeps its author.
+  // A line of the agent draft whose value changes becomes HUMAN with
+  // editedById, AI again when it is set back to originalAi, and the editor is
+  // added to editedByIds once. A line the agent never wrote (it stopped
+  // first) that the person filled is HUMAN, so a run after it leaves it
+  // alone; the copies by hand fill the copy lines left, in order. A failure
+  // whose line is now HUMAN is cleared
+  private _provenance(
+    campaign: AdCampaignRow,
+    input: AdDraftInput,
+    userId: string
+  ): { input: AdDraftInput; provenance?: AdDraftProvenance } {
+    const stored = new Map(campaign.copies.map((copy) => [copy.id, copy]));
+    const copies = input.copies.map((copy) => {
+      const current = copy.id ? stored.get(copy.id) : undefined;
+      if (!current) {
+        return copy;
+      }
+      if (copy.author === AdAuthor.AI) {
+        return { ...copy, setAuthor: true };
+      }
+      const original = copy.originalAiText ?? current.originalAiText;
+      if (
+        original === null ||
+        (copy.text === current.text && original === current.originalAiText)
+      ) {
+        return copy;
+      }
+
+      return {
+        ...copy,
+        author: copy.text === original ? AdAuthor.AI : AdAuthor.HUMAN,
+        originalAiText: original,
+        setAuthor: true,
+      };
+    });
+
+    const state = campaign.draftLines as unknown as AdDraftState | null;
+    if (!state) {
+      return { input: { ...input, copies } };
+    }
+
+    let edited = false;
+    const lines = state.lines.map((line): AdDraftLine => {
+      if (line.copyId) {
+        // the line follows its copy row; a copy that was removed is an edit
+        const current = stored.get(line.copyId);
+        const copy = current && copies.find(({ id }) => id === current.id);
+        if (!current || !copy) {
+          if (line.value === null && line.author === 'HUMAN') {
+            return line;
+          }
+          edited = true;
+
+          return { ...line, value: null, author: 'HUMAN', editedById: userId };
+        }
+        if (copy.text === line.value && !copy.setAuthor) {
+          return line;
+        }
+        edited ||= copy.text !== line.value;
+        const author = copy.setAuthor ? copy.author : current.author;
+
+        return {
+          ...line,
+          value: copy.text,
+          author,
+          originalAi:
+            (copy.setAuthor ? copy.originalAiText : current.originalAiText) ??
+            line.originalAi,
+          editedById:
+            author === AdAuthor.AI
+              ? null
+              : copy.setAuthor
+              ? userId
+              : current.authorId,
+        };
+      }
+
+      const value = LINE_VALUES[line.key]?.(input);
+      if (
+        value === undefined ||
+        comparable(line.key, value) === comparable(line.key, line.value)
+      ) {
+        return line;
+      }
+      edited = true;
+
+      // a line only a person wrote has no value of the agent to go back to
+      return line.originalAi !== null &&
+        comparable(line.key, value) === comparable(line.key, line.originalAi)
+        ? { ...line, value, author: 'AI', editedById: null }
+        : { ...line, value, author: 'HUMAN', editedById: userId };
+    });
+
+    const writtenAt = new Date().toISOString();
+    const byHand = (
+      key: AdDraftLineKey,
+      value: unknown,
+      extra: Partial<AdDraftLine> = {}
+    ): AdDraftLine => ({
+      key,
+      author: 'HUMAN',
+      value,
+      originalAi: null,
+      rationale: '',
+      note: null,
+      editedById: userId,
+      writtenAt,
+      ...extra,
+    });
+    const before = this._stored(campaign);
+    for (const key of AD_DRAFT_LINES) {
+      const valueOf = LINE_VALUES[key];
+      if (!valueOf || lines.some((line) => line.key === key)) {
+        continue;
+      }
+      const value = valueOf(input);
+      if (
+        filled(key, value) &&
+        comparable(key, value) !== comparable(key, valueOf(before))
+      ) {
+        lines.push(byHand(key, value));
+        edited = true;
+      }
+    }
+
+    const linked = new Set(lines.map(({ copyId }) => copyId));
+    const copyKeys = AD_DRAFT_LINES.filter(
+      (key) => !LINE_VALUES[key] && !lines.some((line) => line.key === key)
+    );
+    const withLines = copies.map((copy) => {
+      const current = copy.id ? stored.get(copy.id) : undefined;
+      const author = current && !copy.setAuthor ? current.author : copy.author;
+      if (
+        !copyKeys.length ||
+        author !== AdAuthor.HUMAN ||
+        (current && linked.has(current.id))
+      ) {
+        return copy;
+      }
+      const copyId = current?.id ?? randomUUID();
+      lines.push(
+        byHand(copyKeys.shift()!, copy.text, {
+          originalAi: copy.originalAiText ?? null,
+          editedById:
+            current && !copy.setAuthor ? current.authorId ?? userId : userId,
+          copyId,
+        })
+      );
+      edited = true;
+
+      return current ? copy : { ...copy, newId: copyId };
+    });
+
+    const failure = campaign.draftFailure as unknown as AdDraftFailure | null;
+
+    return {
+      input: { ...input, copies: withLines },
+      provenance: {
+        draftLines: { ...state, lines },
+        editedByIds:
+          edited && !campaign.editedByIds.includes(userId)
+            ? [...campaign.editedByIds, userId]
+            : campaign.editedByIds,
+        clearFailure:
+          !!failure &&
+          lines.some(
+            ({ key, author }) => key === failure.key && author === 'HUMAN'
+          ),
+      },
+    };
+  }
+
+  // The campaign as it is stored, in the shape of a save
+  private _stored(campaign: AdCampaignRow): AdDraftInput {
+    return {
+      name: campaign.name,
+      objective: campaign.objective,
+      landingUrl: campaign.landingUrl,
+      platforms: campaign.platforms,
+      audience: campaign.audience as unknown as AdAudience,
+      dailyBudgetCents: campaign.dailyBudgetCents,
+      copies: [],
+      assets: campaign.assets.map(({ id, mediaId }) => ({ id, mediaId })),
     };
   }
 
@@ -937,6 +1243,9 @@ export class AdsService {
         rows.flatMap((row) => [
           ...row.editedByIds,
           ...row.copies.flatMap(({ authorId }) => (authorId ? [authorId] : [])),
+          ...(
+            (row.draftLines as unknown as AdDraftState | null)?.lines ?? []
+          ).flatMap(({ editedById }) => (editedById ? [editedById] : [])),
         ])
       ),
     ];
@@ -1008,7 +1317,44 @@ export class AdsService {
           row.pendingDailyBudgetCents !== null ||
           row.copies.some(({ pending }) => pending) ||
           row.assets.some(({ pending }) => pending),
+        brief: row.brief,
+        draft: this._draftView(row, names),
       };
     });
+  }
+
+  // A copy line takes its text and author from the copy row: that is where a
+  // person edits it
+  private _draftView(
+    row: AdCampaignRow,
+    names: Map<string, string>
+  ): AdCampaignView['draft'] {
+    if (!row.createdByAi) {
+      return null;
+    }
+    const state = row.draftLines as unknown as AdDraftState | null;
+    const person = (id: string | null) =>
+      id && names.has(id) ? { id, name: names.get(id)! } : null;
+
+    return {
+      startedAt: state?.startedAt ?? null,
+      from: state?.from ?? 1,
+      sources: state?.sources ?? null,
+      lines: (state?.lines ?? []).map((line) => {
+        const copy = row.copies.find(({ id }) => id === line.copyId);
+        const edited = copy
+          ? {
+              value: copy.text,
+              author: copy.author,
+              originalAi: copy.originalAiText,
+              editedById: copy.authorId,
+            }
+          : {};
+        const view = { ...line, ...edited };
+
+        return { ...view, editedBy: person(view.editedById) };
+      }),
+      failure: row.draftFailure as unknown as AdDraftFailure | null,
+    };
   }
 }

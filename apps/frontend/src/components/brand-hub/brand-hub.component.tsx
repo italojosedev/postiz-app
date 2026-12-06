@@ -16,6 +16,7 @@ import { SVGLine } from '@gitroom/frontend/components/launches/launches.componen
 import { BrandDocumentEditor } from '@gitroom/frontend/components/brand-hub/brand.document.editor';
 import { BrandContextExport } from '@gitroom/frontend/components/brand-hub/brand.context.export';
 import { BrandVisualIdentity } from '@gitroom/frontend/components/brand-hub/brand.visual.identity';
+import { BrandAudience } from '@gitroom/frontend/components/brand-hub/brand.audience';
 import { BrandProducts } from '@gitroom/frontend/components/brand-hub/brand.products';
 import { BrandEditors } from '@gitroom/frontend/components/brand-hub/brand.editors';
 import { useBrandPermissions } from '@gitroom/frontend/components/brand-hub/brand-hub.hooks';
@@ -24,6 +25,7 @@ type BrandTab =
   | 'visual-identity'
   | 'brand-voice'
   | 'positioning'
+  | 'audience'
   | 'products'
   | 'context-export'
   | 'brand-editors';
@@ -45,6 +47,7 @@ export const BrandHubComponent: FC = () => {
         },
         { tab: 'brand-voice', label: t('brand_voice', 'Brand Voice') },
         { tab: 'positioning', label: t('brand_positioning', 'Positioning') },
+        { tab: 'audience', label: t('brand_audience_tab', 'Audience') },
         { tab: 'products', label: t('brand_products', 'Products') },
         {
           tab: 'context-export',
@@ -207,6 +210,8 @@ export const BrandHubComponent: FC = () => {
           />
         ) : tab === 'visual-identity' ? (
           <BrandVisualIdentity key={tab} onDirtyChange={setDirty} />
+        ) : tab === 'audience' ? (
+          <BrandAudience key={tab} onDirtyChange={setDirty} />
         ) : tab === 'products' ? (
           <BrandProducts key={tab} onDirtyChange={setDirty} />
         ) : tab === 'context-export' ? (

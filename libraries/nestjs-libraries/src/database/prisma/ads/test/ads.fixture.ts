@@ -21,6 +21,7 @@ export interface SeedOverrides {
   createdByAi?: boolean;
   createdById?: string;
   deletedAt?: Date | null;
+  brief?: string | null;
 }
 
 export interface AdsOrgs {
@@ -41,6 +42,8 @@ export const buildAds = (prisma: PrismaService) =>
     new PrismaRepository<'user'>(prisma),
     new PrismaRepository<'organization'>(prisma),
     new PrismaRepository<'media'>(prisma),
+    new PrismaRepository<'brandDna'>(prisma),
+    new PrismaRepository<'product'>(prisma),
     new PrismaTransaction(prisma)
   );
 
@@ -115,6 +118,16 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     await prisma.media.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
+    // files first: a file restricts the delete of its Product
+    await prisma.brandFile.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.product.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.brandDna.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
     await prisma.userOrganization.deleteMany({
       where: {
         OR: [{ organizationId: { in: orgIds } }, { userId: { in: userIds } }],
@@ -152,6 +165,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
         createdByAi: overrides.createdByAi,
         createdById: overrides.createdById,
         deletedAt: overrides.deletedAt,
+        brief: overrides.brief,
       } satisfies Prisma.AdCampaignUncheckedCreateInput,
       select: { id: true },
     });

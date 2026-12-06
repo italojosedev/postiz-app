@@ -19,6 +19,7 @@ import {
 } from '@gitroom/frontend/components/ads/list/ads.rail';
 import {
   CampaignMadeBy,
+  campaignHref,
   PlatformIcons,
   VersionChip,
 } from '@gitroom/frontend/components/ads/list/ads.table';
@@ -196,7 +197,7 @@ export const MobileAdsList: FC = () => {
           <button
             key={campaign.id}
             type="button"
-            onClick={() => router.push(`/ads/${campaign.id}`)}
+            onClick={() => router.push(campaignHref(campaign))}
             className="rounded-[14px] border border-newTableBorder bg-newBgColorInner p-[14px] flex flex-col gap-[10px] text-start"
           >
             <span className="flex items-center justify-between gap-[8px]">

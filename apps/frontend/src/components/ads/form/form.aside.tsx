@@ -11,6 +11,7 @@ import type {
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
 import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
+import { MadeBy } from '@gitroom/frontend/components/ads/made.by';
 
 // Client mirror of the checks of ads.service.ts, which stays the source of truth
 // for both values and for what blocks "Send for approval"
@@ -246,6 +247,18 @@ const Row: FC<{ label: string; value: ReactNode; bad?: boolean }> = ({
   </div>
 );
 
+// A value the agent has not written yet
+const Pending: FC = () => (
+  <i className="block h-[12px] w-[100px] rounded-[6px] bg-btnSimple" />
+);
+
+// An agent draft: who edited how many of its lines
+export interface AdAsideDraft {
+  drafting: boolean;
+  lines: number;
+  editors: { id: string; name: string; lines: number }[];
+}
+
 export const trackingLink = (
   landingUrl: string,
   trackingKey: string | null,
@@ -271,6 +284,7 @@ export const FormAside: FC<{
   checks: AdCheck[];
   failed: boolean;
   tracking: string;
+  draft?: AdAsideDraft;
 }> = ({
   currency,
   limit,
@@ -282,10 +296,78 @@ export const FormAside: FC<{
   checks,
   failed,
   tracking,
+  draft,
 }) => {
   const t = useT();
   const money = (cents: number) => formatAdMoney(cents, currency);
   const byAi = copies.filter(({ author }) => author === 'AI').length;
+
+  // #14: what is known so far, and that the page can be left
+  if (draft?.drafting) {
+    return (
+      <div className="flex flex-col gap-[16px]">
+        <Card title={t('ads_summary', 'Summary')}>
+          <Row
+            label={t('ads_summary_variants', 'Variants')}
+            value={<Pending />}
+          />
+          <Row
+            label={t('ads_summary_daily', 'Daily budget')}
+            value={money(dailyBudgetCents)}
+          />
+          <Row
+            label={t('ads_summary_platforms', 'Platforms')}
+            value={<Pending />}
+          />
+          <Row
+            label={t('ads_summary_drafted_by', 'Drafted by')}
+            value={t('ads_ai_agent', 'AI agent')}
+          />
+        </Card>
+        <div className="flex items-start gap-[12px] rounded-[12px] border border-newTableBorder bg-newBgColorInner px-[20px] py-[16px] text-[13px] leading-[1.5] text-textItemBlur">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            className="mt-[2px] shrink-0"
+            aria-hidden="true"
+          >
+            <circle
+              cx="8"
+              cy="8"
+              r="6.7"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M8 7.2v4M8 4.7v.3"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+          <div>
+            <b className="font-semibold text-newTextColor">
+              {t('ads_draft_leave', 'You can leave this page.')}
+            </b>{' '}
+            {t(
+              'ads_draft_leave_note',
+              'The draft is saved under Draft in Campaigns when it is ready. Stopping keeps the lines already written.'
+            )}
+          </div>
+        </div>
+        <p className="text-[12px] text-textItemBlur">
+          {t(
+            'ads_draft_nothing_spent',
+            'Nothing is spent while the agent writes.'
+          )}
+        </p>
+      </div>
+    );
+  }
+
+  const editor = draft?.editors[0];
 
   return (
     <div className="flex flex-col gap-[16px]">
@@ -312,15 +394,68 @@ export const FormAside: FC<{
           label={t('ads_summary_platforms', 'Platforms')}
           value={platforms.map(platformName).join(', ') || '—'}
         />
-        <Row label={t('ads_summary_made_by', 'Made by')} value={madeBy} />
-        <Row
-          label={t('ads_summary_ai', 'Written by the AI agent')}
-          value={t('ads_summary_ai_count', '{{n}} of {{total}} copies', {
-            n: byAi,
-            total: copies.length,
-          })}
-        />
+        {draft ? (
+          <>
+            <Row
+              label={t('ads_summary_drafted_by', 'Drafted by')}
+              value={t('ads_ai_agent', 'AI agent')}
+            />
+            {draft.editors.map(({ id, name, lines }) => (
+              <Row
+                key={id}
+                label={t('ads_summary_edited_by', 'Edited by {{name}}', {
+                  name,
+                })}
+                value={t(
+                  'ads_summary_edited_lines',
+                  '{{n}} of {{total}} lines',
+                  {
+                    n: lines,
+                    total: draft.lines,
+                  }
+                )}
+              />
+            ))}
+          </>
+        ) : (
+          <>
+            <Row label={t('ads_summary_made_by', 'Made by')} value={madeBy} />
+            <Row
+              label={t('ads_summary_ai', 'Written by the AI agent')}
+              value={t('ads_summary_ai_count', '{{n}} of {{total}} copies', {
+                n: byAi,
+                total: copies.length,
+              })}
+            />
+          </>
+        )}
       </Card>
+      {draft && (
+        <Card title={t('ads_marked', 'How it will be marked')}>
+          <div className="flex flex-col gap-[12px] pb-[4px] pt-[2px]">
+            <span className="flex flex-wrap gap-[8px]">
+              <MadeBy
+                by="ai"
+                name={t('ads_made_by_ai_pill', 'Made by AI agent')}
+              />
+              {editor && (
+                <MadeBy
+                  by="human"
+                  name={t('ads_edited_by_pill', 'Edited by {{name}}', {
+                    name: editor.name,
+                  })}
+                />
+              )}
+            </span>
+            <p className="text-[13px] leading-[1.5] text-textItemBlur">
+              {t(
+                'ads_marked_note',
+                'The campaign keeps the AI mark because the agent created it. Your name is added from the first line you change, and each line shows who wrote it.'
+              )}
+            </p>
+          </div>
+        </Card>
+      )}
       <Card title={t('ads_before_out', 'Before it goes out')}>
         <ul className="flex flex-col gap-[10px] text-[13px] text-newTextColor">
           {checks.map((check, index) => (

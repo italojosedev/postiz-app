@@ -282,6 +282,12 @@ describe('AdsDetail', () => {
     expect(push).toHaveBeenCalledWith('/ads/c1/edit');
   });
 
+  it('a DRAFTING campaign offers Open draft, to the form', () => {
+    render(<AdsDetail campaign={campaign({ status: 'DRAFTING' })} />);
+    fireEvent.click(screen.getByText('Open draft'));
+    expect(push).toHaveBeenCalledWith('/ads/c1/edit');
+  });
+
   it('an ended campaign has no actions', () => {
     render(<AdsDetail campaign={campaign({ status: 'ENDED' })} />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
