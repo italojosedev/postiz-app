@@ -88,6 +88,23 @@ describe('AdsLimits', () => {
     expect(screen.queryByText('Fits until Dec 1')).toBeNull();
   });
 
+  it('committed spend past the limit shows the overrun message instead of Fits until', () => {
+    state.limits = [limit('o1', 'ALYA', { committedDailyCents: 20000 })];
+    render(<AdsLimits />);
+    expect(
+      screen.getByText('Running campaigns pass the limit before Dec 1.')
+    ).toBeTruthy();
+    expect(screen.queryByText('Fits until Dec 1')).toBeNull();
+  });
+
+  it('a limit of 0 reads as fully used and nothing can run', () => {
+    render(<AdsLimits />);
+    fireEvent.change(input('ALYA'), { target: { value: '0' } });
+    expect(screen.getByText('Nothing can run with a limit of 0.')).toBeTruthy();
+    expect(screen.getByText('$0.00 spent, 100%')).toBeTruthy();
+    expect(screen.getAllByText('Fits until Dec 1')).toHaveLength(1);
+  });
+
   it('below the warning it says it fits until the reset', () => {
     render(<AdsLimits />);
     expect(screen.getAllByText('Fits until Dec 1')).toHaveLength(2);

@@ -1560,5 +1560,7 @@
   "ads_limits_m_ai_title": "The AI agent cannot raise it,",
   "ads_limits_m_ai": "and a budget that does not fit cannot be approved.",
   "ads_limits_m_hour_title": "Spend is read every hour,",
-  "ads_limits_m_hour": "so the last hour can pass the limit by a little."
+  "ads_limits_m_hour": "so the last hour can pass the limit by a little.",
+  "ads_limit_overrun": "Running campaigns pass the limit before {{reset}}.",
+  "ads_limit_zero": "Nothing can run with a limit of 0."
 }

@@ -11,6 +11,7 @@ import {
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import { limitRoom } from '@gitroom/frontend/components/ads/spend.limit';
 import {
   CURRENCIES,
   inputClass,
@@ -45,14 +46,25 @@ const LimitRow: FC<{
   // undefined: the text is not an amount, so the saved limit stays on screen
   const typed = parseLimit(text, currency);
   const shown = typed === undefined ? limit.limitCents : typed;
-  const percent =
-    shown && shown > 0 ? Math.round((spentCents / shown) * 100) : 0;
+  // A limit of 0 is accepted by the server and means nothing can run
+  const zero = shown === 0;
+  const percent = zero
+    ? 100
+    : shown
+    ? Math.round((spentCents / shown) * 100)
+    : 0;
   const past = shown !== null && percent >= warn;
+  // What the committed run-rate still leaves until the reset (Spec 7.5)
+  const overrun =
+    shown !== null &&
+    !zero &&
+    limitRoom({ ...limit, limitCents: shown }).available < 0;
+  const reset = dayjs(limit.resetsOn).format('MMM D');
 
   return (
     <div
       className={`grid grid-cols-[150px_150px_minmax(0,1fr)_130px] items-center gap-[24px] rounded-[12px] border bg-newTableHeader px-[20px] py-[18px] ${
-        past ? 'border-[#f79009]' : 'border-newTableBorder'
+        past ? 'border-[#ffac30]' : 'border-newTableBorder'
       }`}
     >
       <div>
@@ -121,7 +133,7 @@ const LimitRow: FC<{
         <div className="h-[8px] overflow-hidden rounded-[4px] bg-btnSimple">
           <i
             className={`block h-full rounded-[4px] ${
-              past ? 'bg-[#f79009]' : 'bg-textItemBlur'
+              zero ? 'bg-[#f97066]' : past ? 'bg-[#ffac30]' : 'bg-textItemBlur'
             }`}
             style={{ width: `${Math.min(100, percent)}%` }}
           />
@@ -134,12 +146,31 @@ const LimitRow: FC<{
             })}
           </span>
           {shown !== null && (
-            <span className={past ? 'text-[#f79009]' : ''}>
-              {past
-                ? t('ads_limits_past', 'Past the {{warn}}% warning', { warn })
-                : t('ads_limits_fits', 'Fits until {{date}}', {
-                    date: dayjs(limit.resetsOn).format('MMM D'),
-                  })}
+            <span className="flex flex-col items-end">
+              {past && !zero && (
+                <span className="text-[#ffac30]">
+                  {t('ads_limits_past', 'Past the {{warn}}% warning', { warn })}
+                </span>
+              )}
+              {zero && (
+                <span className="text-[#f97066]">
+                  {t('ads_limit_zero', 'Nothing can run with a limit of 0.')}
+                </span>
+              )}
+              {overrun && (
+                <span className="text-[#f97066]">
+                  {t(
+                    'ads_limit_overrun',
+                    'Running campaigns pass the limit before {{reset}}.',
+                    { reset }
+                  )}
+                </span>
+              )}
+              {!past && !zero && !overrun && (
+                <span>
+                  {t('ads_limits_fits', 'Fits until {{date}}', { date: reset })}
+                </span>
+              )}
             </span>
           )}
         </div>
