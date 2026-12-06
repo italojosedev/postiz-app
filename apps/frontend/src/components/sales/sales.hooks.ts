@@ -528,7 +528,8 @@ export const useSalesActions = () => {
         const failed = await response.json().catch(() => undefined);
         return { ok: false, status: response.status, body: failed };
       }
-      return { ok: true, data: await response.json() };
+      // some endpoints answer an empty body on success
+      return { ok: true, data: await response.json().catch(() => undefined) };
     },
     []
   );

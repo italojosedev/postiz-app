@@ -25,7 +25,8 @@ export const SalesDisabled: FC = () => {
       setFailed(true);
       return;
     }
-    await mutate('/user/self');
+    // the layout keeps the 403 of the settings call until it is asked again
+    await Promise.all([mutate('/user/self'), mutate('/sales/settings')]);
   }, [actions, mutate]);
 
   return (
