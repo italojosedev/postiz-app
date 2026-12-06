@@ -98,6 +98,7 @@ const DesktopAdsList: FC = () => {
         uncheckedMadeBy={uncheckedMadeBy}
         onToggleMadeBy={toggleMadeBy}
         onLimits={() => router.push('/ads/limits')}
+        onConnections={() => router.push('/ads/connections')}
       />
       <section className="flex-1 min-w-0 bg-newBgColorInner p-[20px] flex flex-col gap-[16px] overflow-y-auto text-newTextColor">
         <div className="flex items-start justify-between gap-[16px]">

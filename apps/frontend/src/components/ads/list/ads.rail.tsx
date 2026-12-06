@@ -48,6 +48,7 @@ export const AdsRail: FC<{
   uncheckedMadeBy: AdMadeBy[];
   onToggleMadeBy: (by: AdMadeBy) => void;
   onLimits: () => void;
+  onConnections: () => void;
 }> = ({
   tab,
   onTab,
@@ -58,6 +59,7 @@ export const AdsRail: FC<{
   uncheckedMadeBy,
   onToggleMadeBy,
   onLimits,
+  onConnections,
 }) => {
   const t = useT();
   const labels = useAdTabLabels();
@@ -134,13 +136,22 @@ export const AdsRail: FC<{
             'Results appear once an ad account is connected.'
           )}
         </span>
-        <button
-          type="button"
-          onClick={onLimits}
-          className="self-start text-newTextColor underline"
-        >
-          {t('ads_spending_limits', 'Spending limits')}
-        </button>
+        <span className="flex items-center gap-[12px]">
+          <button
+            type="button"
+            onClick={onLimits}
+            className="text-newTextColor underline"
+          >
+            {t('ads_spending_limits', 'Spending limits')}
+          </button>
+          <button
+            type="button"
+            onClick={onConnections}
+            className="text-newTextColor underline"
+          >
+            {t('ads_accounts_title', 'Ad accounts')}
+          </button>
+        </span>
       </div>
     </aside>
   );

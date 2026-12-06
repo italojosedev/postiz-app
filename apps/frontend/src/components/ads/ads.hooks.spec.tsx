@@ -10,6 +10,7 @@ vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 }));
 
 import {
+  adAccountActions,
   useAdActions,
   useAdCampaign,
 } from '@gitroom/frontend/components/ads/ads.hooks';
@@ -142,5 +143,44 @@ describe('useAdCampaign', () => {
     // DRAFT: no more polling
     await act(() => vi.advanceTimersByTimeAsync(10000));
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('adAccountActions', () => {
+  it('calls the ad account routes with the platform slug', async () => {
+    fetch.mockResolvedValue(answer({ url: 'https://example.com' }));
+    const actions = adAccountActions(fetch);
+
+    await actions.auth('GOOGLE_ADS', 'a1');
+    await actions.callback('META', { code: 'c1', state: 's1' });
+    await actions.connect({
+      state: 's1',
+      externalId: 'act_1',
+      organizationId: 'o1',
+    });
+    await actions.disconnect('a1');
+
+    expect(fetch.mock.calls).toEqual([
+      [
+        '/ads/accounts/google-ads/auth',
+        { method: 'POST', body: JSON.stringify({ reconnectId: 'a1' }) },
+      ],
+      [
+        '/ads/accounts/meta/callback',
+        { method: 'POST', body: JSON.stringify({ code: 'c1', state: 's1' }) },
+      ],
+      [
+        '/ads/accounts',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            state: 's1',
+            externalId: 'act_1',
+            organizationId: 'o1',
+          }),
+        },
+      ],
+      ['/ads/accounts/a1', { method: 'DELETE' }],
+    ]);
   });
 });

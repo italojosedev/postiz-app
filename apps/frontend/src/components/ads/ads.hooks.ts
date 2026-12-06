@@ -276,6 +276,69 @@ export interface AdLimitsBody {
   }[];
 }
 
+// Mirrors AdAccountView of the backend AdsAccountsService; externalId comes
+// masked
+export interface AdAccountView {
+  id: string;
+  platform: AdPlatform;
+  externalId: string;
+  name: string;
+  organization: { id: string; name: string };
+  currency: AdCurrency;
+  country: string;
+  pageName: string | null;
+  connectedBy: { id: string; name: string | null };
+  connectedAt: string;
+  status: 'CONNECTED' | 'EXPIRED';
+  expiredAt: string | null;
+  campaigns: { running: number; paused: number };
+}
+
+export interface AdPlatformAvailability {
+  platform: AdPlatform;
+  available: boolean;
+}
+
+// CURRENCY is decided on screen, against the organization chosen there
+export type AdAccountChoiceReason = 'NO_PAYMENT' | 'CURRENCY' | 'NO_COUNTRY';
+
+// Mirrors AdAccountChoices of the backend AdsAccountsService. fundingOk null:
+// the platform does not say whether the account can pay
+export interface AdAccountChoices {
+  userName: string;
+  reconnectId: string | null;
+  accounts: {
+    externalId: string;
+    name: string;
+    currency: string;
+    country: string | null;
+    fundingOk: boolean | null;
+    selectable: boolean;
+    reason: AdAccountChoiceReason | null;
+  }[];
+  pages: { id: string; name: string }[];
+  organizations: { id: string; name: string; currency: string }[];
+}
+
+export interface AdAccountConnectBody {
+  state: string;
+  externalId: string;
+  organizationId: string;
+  pageId?: string;
+}
+
+// How the /ads/accounts/:platform routes and the OAuth redirect name each
+// platform
+export const adPlatformSlugs: Record<AdPlatform, string> = {
+  META: 'meta',
+  GOOGLE_ADS: 'google-ads',
+};
+
+export const adPlatformFromSlug = (slug: string) =>
+  (Object.keys(adPlatformSlugs) as AdPlatform[]).find(
+    (platform) => adPlatformSlugs[platform] === slug
+  ) ?? null;
+
 export type AdFilterStatus = AdCampaignStatus | 'ALL';
 export type AdMadeBy = 'AI' | 'HUMAN';
 
@@ -385,6 +448,47 @@ export const useAdMedia = (orgId: string | null, page: number) => {
   return useSWR<AdMediaPage>(orgId ? `ads-media-${url}` : null, load);
 };
 
+// Every ad account of the organizations the person admins; the routes answer
+// 404 to a person who admins none, read here as no accounts
+export const useAdAccounts = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    const response = await fetch('/ads/accounts');
+    return response.ok ? response.json() : [];
+  }, []);
+  return useSWR<AdAccountView[]>('ads-accounts', load);
+};
+
+export const useAdPlatforms = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    const response = await fetch('/ads/accounts/platforms');
+    return response.ok ? response.json() : [];
+  }, []);
+  return useSWR<AdPlatformAvailability[]>('ads-platforms', load);
+};
+
+// A network failure resolves like any other failure, status 0
+const adsCall = async <T>(
+  fetch: ReturnType<typeof useFetch>,
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body?: object
+): Promise<AdActionResult<T>> => {
+  const response = await fetch(path, {
+    method,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }).catch((): null => null);
+  if (!response) {
+    return { ok: false, status: 0 };
+  }
+  if (!response.ok) {
+    const failed = await response.json().catch(() => undefined);
+    return { ok: false, status: response.status, body: failed };
+  }
+  return { ok: true, data: await response.json() };
+};
+
 // Does not mutate SWR and shows no toast: callers revalidate with SWR `mutate`
 // (the keys of the campaigns, counts, campaign and limits hooks above start
 // with "ads-") and own the feedback.
@@ -392,25 +496,8 @@ export const useAdActions = () => {
   const fetch = useFetch();
 
   const call = useCallback(
-    async <T>(
-      path: string,
-      method: 'POST' | 'PUT',
-      body?: object
-    ): Promise<AdActionResult<T>> => {
-      // A network failure resolves like any other failure, status 0
-      const response = await fetch(path, {
-        method,
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      }).catch((): null => null);
-      if (!response) {
-        return { ok: false, status: 0 };
-      }
-      if (!response.ok) {
-        const failed = await response.json().catch(() => undefined);
-        return { ok: false, status: response.status, body: failed };
-      }
-      return { ok: true, data: await response.json() };
-    },
+    <T>(path: string, method: 'POST' | 'PUT', body?: object) =>
+      adsCall<T>(fetch, path, method, body),
     []
   );
 
@@ -454,3 +541,25 @@ export const useAdActions = () => {
       ),
   };
 };
+
+// Same contract as useAdActions; the caller passes its useFetch
+export const adAccountActions = (fetch: ReturnType<typeof useFetch>) => ({
+  auth: (platform: AdPlatform, reconnectId?: string) =>
+    adsCall<{ url: string }>(
+      fetch,
+      `/ads/accounts/${adPlatformSlugs[platform]}/auth`,
+      'POST',
+      { reconnectId }
+    ),
+  callback: (platform: AdPlatform, body: { code: string; state: string }) =>
+    adsCall<AdAccountChoices>(
+      fetch,
+      `/ads/accounts/${adPlatformSlugs[platform]}/callback`,
+      'POST',
+      body
+    ),
+  connect: (body: AdAccountConnectBody) =>
+    adsCall<AdAccountView>(fetch, '/ads/accounts', 'POST', body),
+  disconnect: (id: string) =>
+    adsCall<AdAccountView[]>(fetch, `/ads/accounts/${id}`, 'DELETE'),
+});

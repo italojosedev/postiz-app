@@ -87,3 +87,10 @@ export const serverMessage = (body: unknown) => {
     ? message
     : '';
 };
+
+// Same rule as maskExternalId of the backend AdsAccountsService, for the ids
+// of the accounts to choose from, which come whole
+export const maskAdAccountId = (externalId: string) =>
+  externalId.length > 12
+    ? `${externalId.slice(0, 8)} … ${externalId.slice(-4)}`
+    : externalId;

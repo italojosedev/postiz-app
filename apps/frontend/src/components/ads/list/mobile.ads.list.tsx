@@ -91,6 +91,13 @@ const MoreMenu: FC = () => {
           >
             {t('ads_spending_limits', 'Spending limits')}
           </button>
+          <button
+            type="button"
+            className="block w-full text-start px-3 py-[8px]"
+            onClick={() => router.push('/ads/connections')}
+          >
+            {t('ads_connections', 'Connections')}
+          </button>
         </div>
       )}
     </div>
