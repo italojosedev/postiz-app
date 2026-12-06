@@ -11,7 +11,7 @@ Last update: 2026-12-06
 |---|---|---|
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
-| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done on `feat/ads-c1-platforms` (9 of 9 tasks), final review pending. Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
+| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done on `feat/ads-c1-platforms` (9 of 9 tasks), final review fix wave done, re-review pending. Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Not started |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
@@ -32,8 +32,8 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 | 6 | Meta sync: campaign, ad set, creatives, ads, budget, status | Done, 1 fix round | `87adebd9`, `b6bd5f3c` |
 | 7 | Google Ads texts, keywords and Search sync | Done, 1 fix round | `81b7a926`, `d5943631`, `0eba24df` |
 | 8 | Start, the sync workflow, the lifecycle (Active) and safe disconnect | Done, 1 fix round | `1137b957`, `df112ad0`, `86a35787` |
-| 9 | Start button, Platforms tab (#3, #29) and sync states | Done, in review | `b61426e0` |
-| — | Final review of the whole branch, full test suite | Not started | |
+| 9 | Start button, Platforms tab (#3, #29) and sync states | Done, review clean | `b61426e0` |
+| — | Final review of the whole branch, full test suite | Fix wave done, re-review pending | |
 
 ### C1 decisions taken during the work (changes to the approved plan)
 
@@ -55,6 +55,15 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - A campaign with no age set runs from 18.
 - Disconnect is refused while a sync runs, skips campaigns that never reached the platform, and an
   expired account must be reconnected before it can be disconnected (ads would keep spending).
+- Final review: the currency cannot change while an ad account is connected or expired; an account
+  in another currency is not used (Start, checks) and a sync to it fails without sending anything.
+- Final review: a platform sync is retried for up to 6 hours (each try reads the campaign again),
+  and the platforms of a campaign sync side by side.
+- Final review: after Pause or End the Platforms tab says "Turning off…" until the platform confirms,
+  or "Could not turn off" with the reason; Start answers "try again in a minute" when the sync
+  cannot be asked for, and leaves Start available.
+- Final review: Disconnect removes the account first (new syncs skip it), then turns its campaigns
+  off, then wipes the tokens; a refused pause gives the account back.
 
 ### C1 small items for the final review
 
@@ -99,3 +108,5 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - B: a failure stored by an ended run is not checked against the run id either.
 - B: the draft progress compares the backend clock with the orchestrator clock (display only).
 - C1: if Temporal is unreachable right after Pause/End, or a pause keeps failing after its retries, the platform can keep running until the next sync (reconciliation/alerts in C2/C4).
+- C1: a running edit on an Approved campaign whose platforms all failed re-runs the platform creation without the Start checks (budget can only go down there).
+- C1: a platform connected after Start cannot be added to a running campaign (Pause and Resume keep the platforms it started on).
