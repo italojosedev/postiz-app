@@ -251,9 +251,22 @@ describe('MetaAdsProvider', () => {
       return () => ({ id: `${prefix}${++next}` });
     };
 
+    const graphCalls = () =>
+      calls.filter((call) => !call.path.startsWith('https://'));
+
+    const downloads = () =>
+      calls.filter((call) => call.path.startsWith('https://'));
+
+    const imageBytes = (url: string) =>
+      Buffer.from(`image-of-${url}`).toString('base64');
+
     // Answers by method + path and records every call; a POST on an object
-    // id (status or budget update) answers success
-    const stubGraph = (overrides: Record<string, Route> = {}) => {
+    // id (status or budget update) answers success. A url outside the Graph
+    // API is an asset download, recorded with the full url as path.
+    const stubGraph = (
+      overrides: Record<string, Route> = {},
+      assetStatus = 200
+    ) => {
       const routes: Record<string, Route> = {
         'GET /act_1/adspixels': () => ({ data: [{ id: 'px1' }] }),
         'GET /search': (call) => ({
@@ -263,10 +276,14 @@ describe('MetaAdsProvider', () => {
         }),
         'POST /act_1/campaigns': () => ({ id: 'camp1' }),
         'POST /act_1/adsets': () => ({ id: 'set1' }),
-        'POST /act_1/adimages': (call) => ({
-          images: { 'a.jpg': { hash: `hash-of-${call.body.get('url')}` } },
+        'POST /act_1/adimages': () => ({
+          images: { bytes: { hash: 'hash-a' } },
         }),
         'POST /act_1/advideos': () => ({ id: 'vid1' }),
+        'GET /vid1': () => ({
+          status: { video_status: 'ready' },
+          picture: 'https://fb.example.com/thumb-vid1.jpg',
+        }),
         'POST /act_1/adcreatives': counter('cre'),
         'POST /act_1/ads': counter('ad'),
         ...overrides,
@@ -274,6 +291,20 @@ describe('MetaAdsProvider', () => {
       calls = [];
       fetchMock.mockImplementation((url: string, init?: RequestInit) => {
         const parsed = new URL(url);
+        if (parsed.host !== 'graph.facebook.com') {
+          calls.push({
+            method: init?.method || 'GET',
+            path: url,
+            query: parsed.searchParams,
+            body: new URLSearchParams(),
+          });
+          return Promise.resolve({
+            ok: assetStatus === 200,
+            status: assetStatus,
+            arrayBuffer: () =>
+              Promise.resolve(new TextEncoder().encode(`image-of-${url}`)),
+          });
+        }
         const call: GraphCall = {
           method: init?.method || 'GET',
           path: parsed.pathname.replace('/v25.0', ''),
@@ -323,9 +354,7 @@ describe('MetaAdsProvider', () => {
       ads: { A1: 'ad1', B1: 'ad2' },
       creatives: { A1: 'cre1', B1: 'cre2' },
       media: {
-        'https://cdn.example.com/a.jpg': {
-          hash: 'hash-of-https://cdn.example.com/a.jpg',
-        },
+        'https://cdn.example.com/a.jpg': { hash: 'hash-a' },
         'https://cdn.example.com/b.mp4': { videoId: 'vid1' },
       },
       status: {
@@ -396,14 +425,22 @@ describe('MetaAdsProvider', () => {
       const result = await provider.sync(syncInput());
 
       expect(
-        calls.every((call) => call.query.get('access_token') === 'ads-token')
+        graphCalls().every(
+          (call) => call.query.get('access_token') === 'ads-token'
+        )
       ).toBe(true);
+      // the token never goes to the asset host
+      expect(downloads().map((call) => call.path)).toEqual([
+        'https://cdn.example.com/a.jpg',
+      ]);
+      expect(downloads()[0].query.has('access_token')).toBe(false);
 
       const [campaign] = posts('/act_1/campaigns');
       expect(campaign.body.get('name')).toBe('Summer kit');
       expect(campaign.body.get('objective')).toBe('OUTCOME_SALES');
       expect(campaign.body.get('status')).toBe('PAUSED');
       expect(field(campaign, 'special_ad_categories')).toEqual([]);
+      expect(field(campaign, 'is_adset_budget_sharing_enabled')).toBe(false);
 
       const [adSet] = posts('/act_1/adsets');
       expect(adSet.body.get('name')).toBe('Ages 25 to 45');
@@ -413,6 +450,7 @@ describe('MetaAdsProvider', () => {
       expect(adSet.body.get('optimization_goal')).toBe('OFFSITE_CONVERSIONS');
       expect(adSet.body.get('bid_strategy')).toBe('LOWEST_COST_WITHOUT_CAP');
       expect(adSet.body.get('status')).toBe('PAUSED');
+      expect(adSet.body.has('destination_type')).toBe(false);
       expect(field(adSet, 'promoted_object')).toEqual({
         pixel_id: 'px1',
         custom_event_type: 'PURCHASE',
@@ -422,24 +460,32 @@ describe('MetaAdsProvider', () => {
         age_max: 45,
         geo_locations: { countries: ['BR'] },
         flexible_spec: [{ interests: [{ id: 'int-Yoga' }] }],
+        targeting_automation: { advantage_audience: 0 },
       });
 
       const [image] = posts('/act_1/adimages');
-      expect(image.body.get('url')).toBe('https://cdn.example.com/a.jpg');
+      expect(image.body.get('bytes')).toBe(
+        imageBytes('https://cdn.example.com/a.jpg')
+      );
+      expect(image.body.has('url')).toBe(false);
       const [video] = posts('/act_1/advideos');
       expect(video.body.get('file_url')).toBe('https://cdn.example.com/b.mp4');
+      const thumbnail = calls.find((call) => call.path === '/vid1')!;
+      expect(thumbnail.method).toBe('GET');
+      expect(thumbnail.query.get('fields')).toBe('status,picture');
 
       const creatives = posts('/act_1/adcreatives');
       expect(creatives).toHaveLength(2);
       const imageSpec = field(creatives[0], 'object_story_spec');
       expect(imageSpec.page_id).toBe('page-1');
       expect(imageSpec.link_data.message).toBe('Buy the summer kit');
-      expect(imageSpec.link_data.image_hash).toBe(
-        'hash-of-https://cdn.example.com/a.jpg'
-      );
+      expect(imageSpec.link_data.image_hash).toBe('hash-a');
       const videoSpec = field(creatives[1], 'object_story_spec');
       expect(videoSpec.page_id).toBe('page-1');
       expect(videoSpec.video_data.video_id).toBe('vid1');
+      expect(videoSpec.video_data.image_url).toBe(
+        'https://fb.example.com/thumb-vid1.jpg'
+      );
       expect(videoSpec.video_data.message).toBe('Watch the summer kit');
       expect(videoSpec.video_data.call_to_action.type).toBe('LEARN_MORE');
 
@@ -488,11 +534,102 @@ describe('MetaAdsProvider', () => {
         campaignId: 'camp1',
         adSetId: 'set1',
         media: {
-          'https://cdn.example.com/a.jpg': {
-            hash: 'hash-of-https://cdn.example.com/a.jpg',
-          },
+          'https://cdn.example.com/a.jpg': { hash: 'hash-a' },
         },
       });
+    });
+
+    it('a create answer without an id fails before anything is stored', async () => {
+      stubGraph({ 'POST /act_1/campaigns': () => ({}) });
+
+      const error = await provider.sync(syncInput()).catch((e) => e);
+
+      expect(error).toBeInstanceOf(AdsSyncError);
+      expect(error.reason).toBe('ERROR');
+      expect(saved).toHaveLength(0);
+      expect(posts('/act_1/adsets')).toHaveLength(0);
+    });
+
+    it('an image that cannot be downloaded fails naming it', async () => {
+      stubGraph({}, 404);
+
+      const error = await provider.sync(syncInput()).catch((e) => e);
+
+      expect(error).toBeInstanceOf(AdsSyncError);
+      expect(error.reason).toBe('ERROR');
+      expect(error.message).toContain('a.jpg');
+      expect(posts('/act_1/adimages')).toHaveLength(0);
+    });
+
+    it('a cached image hash skips the download', async () => {
+      stubGraph();
+
+      await provider.sync(
+        syncInput({
+          state: runningState({
+            campaignId: 'camp1',
+            adSetId: 'set1',
+            pixelId: 'px1',
+            budgetCents: 1500,
+            media: { 'https://cdn.example.com/a.jpg': { hash: 'hash-a' } },
+            status: { camp1: 'ACTIVE', set1: 'ACTIVE' },
+          }),
+          variants: [variants[0]],
+        })
+      );
+
+      expect(downloads()).toHaveLength(0);
+      expect(posts('/act_1/adimages')).toHaveLength(0);
+      expect(
+        field(posts('/act_1/adcreatives')[0], 'object_story_spec').link_data
+          .image_hash
+      ).toBe('hash-a');
+    });
+
+    it('a video Meta is still processing fails without a creative', async () => {
+      stubGraph({
+        'GET /vid1': () => ({ status: { video_status: 'processing' } }),
+      });
+
+      const error = await provider
+        .sync(syncInput({ variants: [variants[1]] }))
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(AdsSyncError);
+      expect(error.reason).toBe('ERROR');
+      expect(error.message).toBe(
+        'The video b.mp4 is still being processed by Meta.'
+      );
+      expect(posts('/act_1/adcreatives')).toHaveLength(0);
+      // the upload is kept, so the retry does not upload it again
+      expect(saved[saved.length - 1].externalIds).toMatchObject({
+        media: { 'https://cdn.example.com/b.mp4': { videoId: 'vid1' } },
+      });
+    });
+
+    it('a retry with the video uploaded reads its thumbnail and makes the creative', async () => {
+      stubGraph();
+
+      await provider.sync(
+        syncInput({
+          state: runningState({
+            campaignId: 'camp1',
+            adSetId: 'set1',
+            pixelId: 'px1',
+            budgetCents: 1500,
+            media: { 'https://cdn.example.com/b.mp4': { videoId: 'vid1' } },
+            status: { camp1: 'ACTIVE', set1: 'ACTIVE' },
+          }),
+          variants: [variants[1]],
+        })
+      );
+
+      expect(posts('/act_1/advideos')).toHaveLength(0);
+      expect(calls.some((call) => call.path === '/vid1')).toBe(true);
+      expect(
+        field(posts('/act_1/adcreatives')[0], 'object_story_spec').video_data
+          .image_url
+      ).toBe('https://fb.example.com/thumb-vid1.jpg');
     });
 
     it('retries reuse the ids already created', async () => {
@@ -536,6 +673,7 @@ describe('MetaAdsProvider', () => {
       );
       const [adSet] = posts('/act_1/adsets');
       expect(adSet.body.get('optimization_goal')).toBe('LANDING_PAGE_VIEWS');
+      expect(adSet.body.get('destination_type')).toBe('WEBSITE');
       expect(adSet.body.has('promoted_object')).toBe(false);
       expect(result.nativeType).toBe('OUTCOME_TRAFFIC');
       expect(result.externalIds.pixelId).toBeUndefined();
@@ -582,7 +720,8 @@ describe('MetaAdsProvider', () => {
       );
       const [adSet] = posts('/act_1/adsets');
       expect(adSet.body.get('optimization_goal')).toBe('REACH');
-      expect(adSet.body.has('promoted_object')).toBe(false);
+      expect(adSet.body.has('destination_type')).toBe(false);
+      expect(field(adSet, 'promoted_object')).toEqual({ page_id: 'page-1' });
     });
 
     it('a new variant adds only its ad', async () => {

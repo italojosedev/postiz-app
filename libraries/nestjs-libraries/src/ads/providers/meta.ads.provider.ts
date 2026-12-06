@@ -156,9 +156,28 @@ export class MetaAdsProvider implements AdsProvider {
   private _post(path: string, token: string, fields: Record<string, unknown>) {
     const body = new URLSearchParams();
     for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) {
+        continue;
+      }
       body.set(key, typeof value === 'string' ? value : JSON.stringify(value));
     }
     return this._graph(path, token, {}, { method: 'POST', body });
+  }
+
+  // A create that answers no id must fail before anything is stored
+  private async _postNew(
+    path: string,
+    token: string,
+    fields: Record<string, unknown>
+  ): Promise<string> {
+    const created = await this._post(path, token, fields);
+    if (!created?.id) {
+      throw new AdsSyncError(
+        'ERROR',
+        `Meta answered no id for ${path.split('/').pop()}`
+      );
+    }
+    return String(created.id);
   }
 
   // Creates what is missing, then sets budget and status; every created id is
@@ -234,35 +253,31 @@ export class MetaAdsProvider implements AdsProvider {
     }
 
     if (!ids.campaignId) {
-      const created = await this._post(`/${act}/campaigns`, token, {
+      const campaignId = await this._postNew(`/${act}/campaigns`, token, {
         name: campaign.name,
         objective: state.nativeType,
         status: 'PAUSED',
         special_ad_categories: [],
+        // the budget lives on the ad set
+        is_adset_budget_sharing_enabled: false,
       });
-      ids.campaignId = created.id as string;
-      ids.status[created.id] = 'PAUSED';
+      ids.campaignId = campaignId;
+      ids.status[campaignId] = 'PAUSED';
       await save();
     }
 
     if (!ids.adSetId) {
       const interestIds = state.interests.flatMap((interest) => interest.ids);
-      const pixelEvent = META_PIXEL_EVENTS[state.nativeType];
-      const created = await this._post(`/${act}/adsets`, token, {
+      const adSetId = await this._postNew(`/${act}/adsets`, token, {
         name: `Ages ${campaign.ageMin} to ${campaign.ageMax}`,
         campaign_id: ids.campaignId,
         daily_budget: input.dailyBudgetCents,
         billing_event: 'IMPRESSIONS',
         optimization_goal: META_OPTIMIZATION_GOALS[state.nativeType],
         bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
-        ...(pixelEvent && ids.pixelId
-          ? {
-              promoted_object: {
-                pixel_id: ids.pixelId,
-                custom_event_type: pixelEvent,
-              },
-            }
-          : {}),
+        destination_type:
+          state.nativeType === 'OUTCOME_TRAFFIC' ? 'WEBSITE' : undefined,
+        promoted_object: this._promotedObject(input, state, ids),
         targeting: {
           age_min: campaign.ageMin,
           age_max: campaign.ageMax,
@@ -274,12 +289,14 @@ export class MetaAdsProvider implements AdsProvider {
                 ],
               }
             : {}),
+          // keep the age and interests the campaign asked for
+          targeting_automation: { advantage_audience: 0 },
         },
         status: 'PAUSED',
       });
-      ids.adSetId = created.id as string;
+      ids.adSetId = adSetId;
       ids.budgetCents = input.dailyBudgetCents;
-      ids.status[created.id] = 'PAUSED';
+      ids.status[adSetId] = 'PAUSED';
       await save();
     }
 
@@ -295,13 +312,18 @@ export class MetaAdsProvider implements AdsProvider {
           campaign.trackingKey,
           variant.code
         );
-        const created = await this._post(`/${act}/adcreatives`, token, {
+        const creativeId = await this._postNew(`/${act}/adcreatives`, token, {
           object_story_spec: {
             page_id: input.account.pageId,
             ...(media.videoId
               ? {
                   video_data: {
                     video_id: media.videoId,
+                    image_url: await this._videoThumbnail(
+                      input,
+                      variant,
+                      media.videoId
+                    ),
                     message: variant.copyText,
                     call_to_action: { type: 'LEARN_MORE', value: { link } },
                   },
@@ -315,19 +337,70 @@ export class MetaAdsProvider implements AdsProvider {
                 }),
           },
         });
-        ids.creatives[variant.code] = created.id;
+        ids.creatives[variant.code] = creativeId;
         await save();
       }
-      const created = await this._post(`/${act}/ads`, token, {
+      const adId = await this._postNew(`/${act}/ads`, token, {
         name: variant.code,
         adset_id: ids.adSetId,
         creative: { creative_id: ids.creatives[variant.code] },
         status: 'PAUSED',
       });
-      ids.ads[variant.code] = created.id;
-      ids.status[created.id] = 'PAUSED';
+      ids.ads[variant.code] = adId;
+      ids.status[adId] = 'PAUSED';
       await save();
     }
+  }
+
+  // Sales and leads point at the pixel; awareness speaks as the Page
+  private _promotedObject(
+    input: AdsSyncInput,
+    state: AdsSyncState,
+    ids: MetaExternalIds
+  ) {
+    const pixelEvent = META_PIXEL_EVENTS[state.nativeType];
+    if (pixelEvent && ids.pixelId) {
+      return { pixel_id: ids.pixelId, custom_event_type: pixelEvent };
+    }
+    if (state.nativeType === 'OUTCOME_AWARENESS') {
+      return { page_id: input.account.pageId };
+    }
+    return undefined;
+  }
+
+  // A video creative needs its thumbnail, which exists once Meta finished
+  // processing the upload; until then the sync fails and is retried
+  private async _videoThumbnail(
+    input: AdsSyncInput,
+    variant: AdsSyncVariant,
+    videoId: string
+  ): Promise<string> {
+    const video = await this._graph(`/${videoId}`, input.account.accessToken, {
+      fields: 'status,picture',
+    });
+    if (video.status?.video_status !== 'ready' || !video.picture) {
+      throw new AdsSyncError(
+        'ERROR',
+        `The video ${variant.asset.name} is still being processed by Meta.`
+      );
+    }
+    return video.picture;
+  }
+
+  // Meta takes an image as base64 bytes
+  private async _imageBytes(variant: AdsSyncVariant) {
+    const failed = () =>
+      new AdsSyncError(
+        'ERROR',
+        `Could not download the image ${variant.asset.name}`
+      );
+    const response = await fetch(variant.asset.url).catch(() => {
+      throw failed();
+    });
+    if (!response.ok) {
+      throw failed();
+    }
+    return Buffer.from(await response.arrayBuffer()).toString('base64');
   }
 
   // C1-5: sales and leads need the account's pixel, else they run as traffic
@@ -361,12 +434,14 @@ export class MetaAdsProvider implements AdsProvider {
     const url = variant.asset.url;
     if (!ids.media[url]) {
       if (variant.asset.kind === 'VIDEO') {
-        const video = await this._post(`/${act}/advideos`, token, {
+        const videoId = await this._postNew(`/${act}/advideos`, token, {
           file_url: url,
         });
-        ids.media[url] = { videoId: video.id };
+        ids.media[url] = { videoId };
       } else {
-        const image = await this._post(`/${act}/adimages`, token, { url });
+        const image = await this._post(`/${act}/adimages`, token, {
+          bytes: await this._imageBytes(variant),
+        });
         const hash = Object.values<any>(image.images || {})[0]?.hash;
         if (!hash) {
           throw new AdsSyncError(

@@ -38,6 +38,7 @@ Last update: 2026-12-06
 - [ ] C1: connect a real Meta and a real Google Ads account (needs the credentials)
 - [ ] C1: compare frames #11, #12, #32 in a browser with the Doop design
 - [ ] C1: run a real campaign on Meta with a test ad account (needs the credentials)
+- [ ] C1: on a real Meta test ad account, confirm with validate_only the fields of campaign, ad set (awareness, traffic, sales), image and video creatives
 
 ## Known open items (accepted, can wait)
 
