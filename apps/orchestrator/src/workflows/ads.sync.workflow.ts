@@ -2,15 +2,21 @@ import { proxyActivities, setHandler } from '@temporalio/workflow';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 import { adSyncAgainSignal } from '@gitroom/orchestrator/signals/ads.sync.signal';
 
-// A platform that is slow or limits the calls is tried again; a refusal that
-// needs a person is stored on the deployment and not thrown
+// A platform that is slow, limits the calls or is still processing a video
+// is tried again until it lands, for up to 6 hours: each attempt reads what
+// the campaign wants then, so a Pause during an outage still reaches it. A
+// refusal that needs a person is stored on the deployment and returned, not
+// thrown, so it is never tried again
 const { adSyncPlatform } = proxyActivities<AdsActivity>({
   startToCloseTimeout: '5 minutes',
+  scheduleToCloseTimeout: '6 hours',
   taskQueue: 'main',
+  // no maximumAttempts: unlimited, bounded by scheduleToCloseTimeout (this
+  // SDK refuses 0 as a value)
   retry: {
-    maximumAttempts: 3,
     initialInterval: '10 seconds',
     backoffCoefficient: 2,
+    maximumInterval: '10 minutes',
   },
 });
 
@@ -44,14 +50,11 @@ export async function adSyncWorkflow({ campaignId }: { campaignId: string }) {
       // nothing to sync in this pass
     }
 
-    for (const platform of platforms) {
-      try {
-        await adSyncPlatform(campaignId, platform);
-      } catch (err) {
-        // the deployment is FAILED after the last attempt; the other
-        // platform still runs
-      }
-    }
+    // side by side, so the retries of one platform never hold back the
+    // other; a deployment is FAILED after its last attempt
+    await Promise.allSettled(
+      platforms.map((platform) => adSyncPlatform(campaignId, platform))
+    );
 
     // inside the loop, so a change that arrives while it runs is not lost
     try {
