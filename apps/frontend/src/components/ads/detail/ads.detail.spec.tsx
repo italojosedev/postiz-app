@@ -20,8 +20,12 @@ const push = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 const mutate = vi.hoisted(() => vi.fn());
+const metricsHook = vi.hoisted(() =>
+  vi.fn((_id: string | null, _range: string) => ({ data: undefined as any }))
+);
 const actions = vi.hoisted(() => ({
   approve: vi.fn(),
+  start: vi.fn(),
   backToDraft: vi.fn(),
   pause: vi.fn(),
   resume: vi.fn(),
@@ -31,6 +35,7 @@ const actions = vi.hoisted(() => ({
 }));
 const state = vi.hoisted(() => ({
   mobile: false,
+  limits: undefined as any,
   id: 'c1',
   campaign: {
     data: undefined as any,
@@ -64,7 +69,8 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
   useAdActions: () => actions,
   useAdCampaign: () => state.campaign,
-  useAdLimits: () => ({ data: undefined as any }),
+  useAdLimits: () => ({ data: state.limits }),
+  useAdMetrics: metricsHook,
 }));
 
 import {
@@ -116,6 +122,8 @@ const campaign = (over: any = {}): any => ({
   assets: [asset('i1'), asset('i2')],
   variants: [] as any[],
   hasPendingChanges: false,
+  deployments: [] as any[],
+  connectedPlatforms: ['META'],
   ...over,
 });
 
@@ -137,12 +145,14 @@ const approved = () => {
 
 beforeEach(() => {
   state.mobile = false;
+  state.limits = undefined;
   state.campaign = { data: undefined, error: undefined, isLoading: false };
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  metricsHook.mockReturnValue({ data: undefined });
 });
 
 describe('AdsDetail', () => {
@@ -290,7 +300,318 @@ describe('AdsDetail', () => {
 
   it('an ended campaign has no actions', () => {
     render(<AdsDetail campaign={campaign({ status: 'ENDED' })} />);
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    // only the tabs
+    expect(
+      screen.queryAllByRole('button').map((button) => button.textContent)
+    ).toEqual(['Variants', 'Platforms']);
+  });
+
+  it('Start shows on APPROVED and calls start', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: { ok: true, campaign: approved() },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    expect(
+      screen.getByText(
+        'Nothing runs until an ad account is connected and someone presses Start.'
+      )
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(actions.start).toHaveBeenCalledWith('c1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Starting the campaign on its platforms',
+        'success'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('Start is not offered before approval', () => {
+    render(<AdsDetail campaign={campaign()} />);
+    expect(screen.queryByText('Start')).toBeNull();
+  });
+
+  it('a NO_ACCOUNT answer links to Connections', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'NO_ACCOUNT' },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Start'));
+    expect(await screen.findByText('Connect an ad account first')).toBeTruthy();
+    expect(
+      screen.getByText('Open Connections').closest('a')?.getAttribute('href')
+    ).toBe('/ads/connections');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('Start with failed checks lists them like approve', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: false,
+        campaign: approved(),
+        checks: [{ key: 'name', ok: false, blocking: true }],
+      },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Start'));
+    expect(await screen.findByText('Give the campaign a name.')).toBeTruthy();
+  });
+
+  it('while a platform starts the header says so and Start is hidden', () => {
+    const deployment = (platform: string, syncStatus: string) => ({
+      platform,
+      account: { id: `a-${platform}`, name: 'Ads', status: 'CONNECTED' },
+      dailyBudgetCents: 2000,
+      nativeType: '',
+      texts: [] as any[],
+      interests: [] as any[],
+      syncStatus,
+      syncError: null as any,
+      syncedAt: null as any,
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          platforms: ['META', 'GOOGLE_ADS'],
+          deployments: [
+            deployment('META', 'PENDING'),
+            deployment('GOOGLE_ADS', 'PENDING'),
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Starting on Meta, Google Ads…')).toBeTruthy();
+    expect(screen.queryByText('Start')).toBeNull();
+    expect(screen.getByText('Pause')).toBeTruthy();
+  });
+
+  it('a SYNC_UNAVAILABLE answer asks to try again and shows Start again', async () => {
+    actions.start.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'SYNC_UNAVAILABLE' },
+    });
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Could not start now, try again in a minute.',
+        'warning'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+    expect(screen.queryByText('Connect an ad account first')).toBeNull();
+  });
+
+  it('a paused campaign says what is still turning off and what could not', () => {
+    const deployment = (platform: string, over: any = {}) => ({
+      platform,
+      account: { id: `a-${platform}`, name: 'Ads', status: 'CONNECTED' },
+      dailyBudgetCents: 2000,
+      nativeType: 'NATIVE',
+      texts: [] as any[],
+      interests: [] as any[],
+      syncStatus: 'PENDING',
+      syncError: null as any,
+      syncedAt: null as any,
+      ...over,
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'PAUSED',
+          platforms: ['META', 'GOOGLE_ADS'],
+          deployments: [
+            deployment('META'),
+            deployment('GOOGLE_ADS', {
+              syncStatus: 'FAILED',
+              syncError: 'REJECTED',
+            }),
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Turning off on Meta…')).toBeTruthy();
+    const failed = screen.getByText(
+      'Could not turn off on Google Ads: The platform refused the ads'
+    );
+    expect(failed.className).toContain('text-[#f97066]');
+    expect(screen.queryByText('Start')).toBeNull();
+    expect(screen.getByText('Resume')).toBeTruthy();
+  });
+
+  it('an OFF_LIMIT campaign offers Pause, Edit and End, not Resume', async () => {
+    state.limits = [
+      {
+        organization: { id: 'o1', name: 'ALYA' },
+        currency: 'USD',
+        limitCents: 60000,
+        spentCents: 60000,
+        resetsOn: '2027-01-01',
+        reached: {
+          at: '2026-12-07T14:10:00.000Z',
+          limitCents: 60000,
+          offCount: 1,
+        },
+      },
+    ];
+    actions.pause.mockResolvedValue({
+      ok: true,
+      data: { ...approved(), status: 'PAUSED' },
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'OFF_LIMIT',
+          deployments: [
+            {
+              platform: 'META',
+              account: { id: 'a1', name: 'Ads', status: 'CONNECTED' },
+              dailyBudgetCents: 4000,
+              nativeType: 'NATIVE',
+              texts: [],
+              interests: [],
+              syncStatus: 'PENDING',
+              syncError: null,
+              syncedAt: null,
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByText('Resume')).toBeNull();
+    // C2-7: a running edit is allowed, as on a PAUSED campaign
+    expect(
+      screen
+        .getAllByRole('button')
+        .map(({ textContent }) => textContent)
+        .filter((label) => ['Edit', 'Pause', 'End'].includes(label || ''))
+    ).toEqual(['Pause', 'Edit', 'End']);
+    // the 1st brings it back only if its budget fits the limit
+    expect(
+      screen.getByText(
+        'Turned off by the spending limit. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if you raise the limit.'
+      )
+    ).toBeTruthy();
+    // the sync turns the platforms off as after a Pause
+    expect(screen.getByText('Turning off on Meta…')).toBeTruthy();
+    fireEvent.click(screen.getByText('Pause'));
+    await waitFor(() => expect(actions.pause).toHaveBeenCalledWith('c1'));
+    fireEvent.click(screen.getByText('Edit'));
+    expect(push).toHaveBeenCalledWith('/ads/c1/edit');
+  });
+
+  it('an OFF_LIMIT campaign offers Edit in the mobile footer too', () => {
+    state.mobile = true;
+    render(<AdsDetail campaign={{ ...approved(), status: 'OFF_LIMIT' }} />);
+    expect(screen.getByTestId('ads-detail-footer').textContent).toBe(
+      'PauseEditEnd'
+    );
+  });
+
+  it('an ACTIVE campaign offers Pause, Edit and End', () => {
+    render(<AdsDetail campaign={{ ...approved(), status: 'ACTIVE' }} />);
+    expect(screen.getByText('Pause')).toBeTruthy();
+    expect(screen.getByText('Edit')).toBeTruthy();
+    expect(screen.getByText('End')).toBeTruthy();
+    expect(screen.queryByText('Start')).toBeNull();
+    expect(
+      screen.queryByText(
+        'Nothing runs until an ad account is connected and someone presses Start.'
+      )
+    ).toBeNull();
+  });
+
+  it('active with pending changes offers Approve changes', () => {
+    render(
+      <AdsDetail
+        campaign={{ ...approved(), status: 'ACTIVE', hasPendingChanges: true }}
+      />
+    );
+    expect(screen.getByText('Approve changes')).toBeTruthy();
+  });
+
+  it('the Platforms tab replaces the variants', () => {
+    render(<AdsDetail campaign={approved()} />);
+    expect(screen.getAllByTestId('variant-cell').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('Platforms'));
+    expect(screen.queryAllByTestId('variant-cell')).toHaveLength(0);
+    expect(screen.getByTestId('platforms-tab')).toBeTruthy();
+  });
+
+  it('the Telemetry tab shows once the campaign has deployments', () => {
+    const { unmount } = render(<AdsDetail campaign={approved()} />);
+    expect(screen.queryByText('Telemetry')).toBeNull();
+    // a campaign that never ran is not asked for results
+    expect(metricsHook).toHaveBeenLastCalledWith(null, '7d');
+    unmount();
+
+    const metrics = {
+      currency: 'USD',
+      range: { from: '', to: '' },
+      pulledAt: null as any,
+      platforms: ['META'],
+      totals: {
+        spendCents: 0,
+        impressions: 0,
+        clicks: 0,
+        cpcCents: null as any,
+      },
+      byPlatform: [] as any[],
+      byVariant: [] as any[],
+    };
+    metricsHook.mockReturnValue({ data: metrics });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'ACTIVE',
+          deployments: [
+            {
+              platform: 'META',
+              account: { id: 'a1', name: 'Gamelo', status: 'CONNECTED' },
+              dailyBudgetCents: 4000,
+              nativeType: 'OUTCOME_SALES',
+              texts: [],
+              interests: [],
+              syncStatus: 'SYNCED',
+              syncError: null,
+              syncedAt: null,
+            },
+          ],
+        }}
+      />
+    );
+    expect(metricsHook).toHaveBeenLastCalledWith('c1', '7d');
+    fireEvent.click(screen.getByText('Telemetry'));
+    expect(screen.getByTestId('telemetry-tab')).toBeTruthy();
+    expect(
+      screen.getByText('Pulled from Meta every hour. Not pulled yet.')
+    ).toBeTruthy();
+
+    // changing the range refetches
+    fireEvent.change(screen.getByLabelText('Range'), {
+      target: { value: '30d' },
+    });
+    expect(metricsHook).toHaveBeenLastCalledWith('c1', '30d');
+
+    // the matrix always reads the last 7 days
+    fireEvent.click(screen.getByText('Variants'));
+    expect(metricsHook).toHaveBeenLastCalledWith('c1', '7d');
+    expect(screen.getAllByTestId('variant-cell')).toHaveLength(6);
+  });
+
+  it('the Platforms tab is on mobile too', () => {
+    state.mobile = true;
+    render(<AdsDetail campaign={approved()} />);
+    fireEvent.click(screen.getByText('Platforms'));
+    expect(screen.getByTestId('platforms-tab')).toBeTruthy();
   });
 
   it('pending changes add Approve changes and Discard changes', () => {

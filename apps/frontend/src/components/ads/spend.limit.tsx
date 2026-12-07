@@ -29,15 +29,28 @@ export const limitRoom = (limit: AdLimitView, excludeDailyCents = 0) => {
   };
 };
 
+// When an organization reached its limit: "Nov 30 at 2:10 PM"
+export const useLimitWhen = () => {
+  const t = useT();
+  return (at: string) =>
+    t('ads_limit_when', '{{date}} at {{time}}', {
+      date: dayjs(at).format('MMM D'),
+      time: dayjs(at).format('h:mm A'),
+    });
+};
+
 // The monthly spending limit of an organization with what this campaign would
 // add (Spec 7.5). excludeDailyCents is the budget of the campaign being edited
-// or approved when the limit already counts it as committed.
+// or approved when the limit already counts it as committed. Without a
+// campaign (addDailyCents 0), an organization that reached its limit says
+// when instead of the run rate (#23).
 export const SpendLimit: FC<{
   limit: AdLimitView;
   addDailyCents: number;
   excludeDailyCents?: number;
 }> = ({ limit, addDailyCents, excludeDailyCents = 0 }) => {
   const t = useT();
+  const when = useLimitWhen();
   const money = (cents: number) => formatAdMoney(cents, limit.currency);
   const { limitCents, spentCents, daysLeft } = limit;
 
@@ -45,7 +58,8 @@ export const SpendLimit: FC<{
   const { committed, maxDaily } = room;
   const hasLimit = limitCents !== null;
   const left = hasLimit ? Math.max(0, limitCents - spentCents) : 0;
-  const fits = room.fits(addDailyCents);
+  const reached = !addDailyCents && hasLimit ? limit.reached : null;
+  const fits = !reached && room.fits(addDailyCents);
 
   const fill = hasLimit ? percent(spentCents, limitCents) : 0;
   const add = hasLimit
@@ -174,16 +188,36 @@ export const SpendLimit: FC<{
                 </>
               )}
             </svg>
-            <span>
-              {note}{' '}
-              {fits
-                ? t('ads_limit_fits', 'It fits.')
-                : t(
-                    'ads_limit_over',
-                    'It does not fit: the most that fits is {{max}} a day.',
-                    { max: money(maxDaily) }
-                  )}
-            </span>
+            {reached ? (
+              <span>
+                {[
+                  t('ads_limit_reached_note', 'Reached on {{when}}.', {
+                    when: when(reached.at),
+                  }),
+                  // C2-4: shown only once the measured spend passed the limit
+                  spentCents > limitCents
+                    ? t(
+                        'ads_limit_went_over',
+                        '{{amount}} went over in the last hour before the cut.',
+                        { amount: money(spentCents - limitCents) }
+                      )
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              </span>
+            ) : (
+              <span>
+                {note}{' '}
+                {fits
+                  ? t('ads_limit_fits', 'It fits.')
+                  : t(
+                      'ads_limit_over',
+                      'It does not fit: the most that fits is {{max}} a day.',
+                      { max: money(maxDaily) }
+                    )}
+              </span>
+            )}
           </div>
         </>
       )}

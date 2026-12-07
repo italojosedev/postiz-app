@@ -27,3 +27,5 @@ export * from './sales.mailbox.workflow';
 export * from './sales.sequence.workflow';
 export * from './sales.privacy.erase.workflow';
 export * from './ads.draft.workflow';
+export * from './ads.sync.workflow';
+export * from './ads.metrics.workflow';

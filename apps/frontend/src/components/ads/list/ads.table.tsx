@@ -127,8 +127,8 @@ export const AdsTable: FC<{
         <span>{t('ads_column_objective', 'Objective')}</span>
         <span>{t('ads_column_budget', 'Daily budget')}</span>
         <span>{t('ads_column_platforms', 'Platforms')}</span>
-        <span>{t('ads_column_spend', 'Spend')}</span>
-        <span>{t('ads_column_roas', 'ROAS')}</span>
+        <span className="text-end">{t('ads_column_spend', 'Spend')}</span>
+        <span className="text-end">{t('ads_column_roas', 'ROAS')}</span>
         <span>{t('ads_column_status', 'Status')}</span>
       </div>
       {rows.map((campaign) => (
@@ -136,7 +136,11 @@ export const AdsTable: FC<{
           key={campaign.id}
           type="button"
           onClick={() => onSelect(campaign)}
-          className={`${columns} p-[16px] rounded-[12px] border border-newTableBorder bg-newBgColorInner text-newTextColor text-start`}
+          className={`${columns} p-[16px] rounded-[12px] border bg-newBgColorInner text-newTextColor text-start ${
+            campaign.status === 'OFF_LIMIT'
+              ? 'border-[#f97066]'
+              : 'border-newTableBorder'
+          }`}
         >
           <span className="min-w-0 flex flex-col">
             <span className="flex items-center gap-[8px]">
@@ -164,8 +168,14 @@ export const AdsTable: FC<{
             })}
           </b>
           <PlatformIcons platforms={campaign.platforms} />
-          <span className="text-textItemBlur">{none}</span>
-          <span className="text-textItemBlur">{none}</span>
+          {campaign.metrics ? (
+            <b className="text-[15px] font-semibold text-end">
+              {formatAdMoney(campaign.metrics.spendCents, campaign.currency)}
+            </b>
+          ) : (
+            <span className="text-textItemBlur text-end">{none}</span>
+          )}
+          <span className="text-textItemBlur text-end">{none}</span>
           <AdStatus
             status={campaign.status}
             hasPendingChanges={campaign.hasPendingChanges}

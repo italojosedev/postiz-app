@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import useSWR from 'swr';
 import { useMediaQuery } from '@mantine/hooks';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { pendingDeployments } from '@gitroom/frontend/components/ads/ads.format';
 
 export type AdCampaignStatus =
   | 'DRAFTING'
@@ -101,6 +102,41 @@ export interface AdDraftView {
   } | null;
 }
 
+export type AdSyncStatus = 'PENDING' | 'SYNCED' | 'FAILED';
+
+// Mirrors AdSyncErrorReason of the backend ads.provider.interface
+export type AdSyncErrorReason =
+  | 'ACCOUNT_EXPIRED'
+  | 'NOT_ENOUGH_TEXT'
+  | 'NO_ASSET'
+  | 'REJECTED'
+  | 'RATE_LIMITED'
+  | 'ERROR';
+
+// A text a platform writes itself; one that is not sent says why
+export interface AdDeployedText {
+  kind: 'HEADLINE' | 'DESCRIPTION' | 'KEYWORD';
+  text: string;
+  max: number;
+  sent: boolean;
+  reason: 'TOO_LONG' | 'NOT_ALLOWED' | null;
+}
+
+// Mirrors AdDeploymentView of the backend AdsService: how the campaign was
+// translated for one platform. nativeType is the platform's own name for
+// what runs ('' until its first sync)
+export interface AdDeploymentView {
+  platform: AdPlatform;
+  account: { id: string; name: string; status: 'CONNECTED' | 'EXPIRED' };
+  dailyBudgetCents: number;
+  nativeType: string;
+  texts: AdDeployedText[];
+  interests: { label: string; ids: string[] }[];
+  syncStatus: AdSyncStatus;
+  syncError: AdSyncErrorReason | null;
+  syncedAt: string | null;
+}
+
 // Mirrors AdCampaignView of the backend AdsService
 export interface AdCampaignView {
   id: string;
@@ -150,6 +186,12 @@ export interface AdCampaignView {
   hasPendingChanges: boolean;
   brief: string | null;
   draft: AdDraftView | null;
+  // Only on accounts still there (connected or expired)
+  deployments: AdDeploymentView[];
+  // The platforms the organization has a connected account on
+  connectedPlatforms: AdPlatform[];
+  // The results of the range (in the list only); null without a deployment
+  metrics: AdMetricsNumbers | null;
 }
 
 export interface AdCheck {
@@ -167,6 +209,14 @@ export interface AdCheck {
   params?: Record<string, string | number>;
 }
 
+// Mirrors AdLimitReached of the backend AdsService (C2-14): the cut of this
+// month, while campaigns are still off for it
+export interface AdLimitReached {
+  at: string;
+  limitCents: number;
+  offCount: number;
+}
+
 // Mirrors AdLimitView of the backend AdsService
 export interface AdLimitView {
   organization: { id: string; name: string };
@@ -175,16 +225,60 @@ export interface AdLimitView {
   warnPercent: number;
   spentCents: number;
   committedDailyCents: number;
+  activeDailyCents: number;
   runningCount: number;
   daysLeft: number;
   resetsOn: string;
   currencyLocked: boolean;
+  reached: AdLimitReached | null;
+}
+
+// C2-11: a range ends now and starts at the local midnight (server time
+// zone) of its first day
+export type AdRange = 'today' | '7d' | '30d' | 'month';
+
+// Mirrors AdMetricsNumbers of the backend AdsMetricsService: money in minor
+// units; clicks are link clicks, CPC is null without clicks
+export interface AdMetricsNumbers {
+  spendCents: number;
+  impressions: number;
+  clicks: number;
+  cpcCents: number | null;
+}
+
+// Mirrors AdMetricsView of the backend AdsMetricsService. pulledAt is null
+// before the first pull. A byVariant row with code '' is a platform total:
+// what the platform cannot split by variant
+export interface AdMetricsView {
+  currency: AdCurrency;
+  range: { from: string; to: string };
+  pulledAt: string | null;
+  platforms: AdPlatform[];
+  totals: AdMetricsNumbers;
+  byPlatform: (AdMetricsNumbers & {
+    platform: AdPlatform;
+    nativeType: string;
+  })[];
+  byVariant: (AdMetricsNumbers & {
+    platform: AdPlatform;
+    code: string;
+    copyName: string | null;
+    assetLabel: string | null;
+  })[];
+}
+
+// Mirrors the summary of the backend AdsMetricsService (C2-12): one amount
+// per currency of the organizations asked for
+export interface AdSummary {
+  spend: { currency: AdCurrency; cents: number }[];
 }
 
 export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
-  | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null };
+  | { ok: false; reason: 'OVER_LIMIT'; maxDailyCents: number | null }
+  | { ok: false; reason: 'NO_ACCOUNT' }
+  | { ok: false; reason: 'SYNC_UNAVAILABLE' };
 
 // Short keys the screen translates, see AdRunningResult of the backend
 export interface AdRunningResult {
@@ -276,6 +370,72 @@ export interface AdLimitsBody {
   }[];
 }
 
+// Mirrors AdAccountView of the backend AdsAccountsService; externalId comes
+// masked
+export interface AdAccountView {
+  id: string;
+  platform: AdPlatform;
+  externalId: string;
+  name: string;
+  organization: { id: string; name: string };
+  currency: AdCurrency;
+  country: string;
+  pageName: string | null;
+  // null once the person who connected it is gone
+  connectedBy: { id: string; name: string | null } | null;
+  connectedAt: string;
+  status: 'CONNECTED' | 'EXPIRED';
+  expiredAt: string | null;
+  campaigns: { running: number; paused: number };
+}
+
+export interface AdPlatformAvailability {
+  platform: AdPlatform;
+  available: boolean;
+}
+
+// CURRENCY is decided on screen, against the organization chosen there
+export type AdAccountChoiceReason = 'NO_PAYMENT' | 'CURRENCY' | 'NO_COUNTRY';
+
+// Mirrors AdAccountChoices of the backend AdsAccountsService. fundingOk null:
+// the platform does not say whether the account can pay
+export interface AdAccountChoices {
+  userName: string;
+  reconnectId: string | null;
+  accounts: {
+    externalId: string;
+    name: string;
+    currency: string;
+    country: string | null;
+    fundingOk: boolean | null;
+    selectable: boolean;
+    reason: AdAccountChoiceReason | null;
+  }[];
+  pages: { id: string; name: string }[];
+  // The ads speak as one of the pages, so one must be sent on connect
+  needsPage: boolean;
+  organizations: { id: string; name: string; currency: string }[];
+}
+
+export interface AdAccountConnectBody {
+  state: string;
+  externalId: string;
+  organizationId: string;
+  pageId?: string;
+}
+
+// How the /ads/accounts/:platform routes and the OAuth redirect name each
+// platform
+export const adPlatformSlugs: Record<AdPlatform, string> = {
+  META: 'meta',
+  GOOGLE_ADS: 'google-ads',
+};
+
+export const adPlatformFromSlug = (slug: string) =>
+  (Object.keys(adPlatformSlugs) as AdPlatform[]).find(
+    (platform) => adPlatformSlugs[platform] === slug
+  ) ?? null;
+
 export type AdFilterStatus = AdCampaignStatus | 'ALL';
 export type AdMadeBy = 'AI' | 'HUMAN';
 
@@ -314,17 +474,20 @@ export const useAdOrganizations = () => {
   return useSWR<AdOrganization[]>('ads-organizations', load);
 };
 
+// range: the results each campaign carries; the server reads 7 days without it
 export const useAdCampaigns = (filter: {
   status: AdFilterStatus;
   orgIds: string[] | null;
   madeBy: AdMadeBy | null;
+  range?: AdRange;
 }) => {
   const fetch = useFetch();
   const url = withQuery(
     '/ads',
     filter.status === 'ALL' ? '' : `status=${filter.status}`,
     orgsQuery(filter.orgIds),
-    filter.madeBy ? `madeBy=${filter.madeBy}` : ''
+    filter.madeBy ? `madeBy=${filter.madeBy}` : '',
+    filter.range ? `range=${filter.range}` : ''
   );
   const load = useCallback(async () => {
     return (await fetch(url)).json();
@@ -351,15 +514,45 @@ export const useAdCounts = (
   return useSWR<AdCounts>(noOrgs(orgIds) ? null : `ads-${url}`, load);
 };
 
-// While the agent writes, the lines are read again every 2 seconds
+// The spend of the range across the organizations, for the list's tiles
+export const useAdSummary = (orgIds: string[] | null, range: AdRange) => {
+  const fetch = useFetch();
+  const url = withQuery('/ads/summary', orgsQuery(orgIds), `range=${range}`);
+  const load = useCallback(async () => {
+    return (await fetch(url)).json();
+  }, [url]);
+  return useSWR<AdSummary>(noOrgs(orgIds) ? null : `ads-${url}`, load);
+};
+
+// While the agent writes, the lines are read again every 2 seconds; while a
+// platform starts or turns off, every 3 seconds
 export const useAdCampaign = (id: string | null) => {
   const fetch = useFetch();
   const load = useCallback(async () => {
     return (await fetch(`/ads/${id}`)).json();
   }, [id]);
   return useSWR<AdCampaignView>(id ? `ads-/ads/${id}` : null, load, {
-    refreshInterval: (data) => (data?.status === 'DRAFTING' ? 2000 : 0),
+    refreshInterval: (data) =>
+      data?.status === 'DRAFTING'
+        ? 2000
+        : data && pendingDeployments(data).length
+        ? 3000
+        : 0,
   });
+};
+
+// The results of one campaign in a range; null for a campaign that never ran
+export const useAdMetrics = (id: string | null, range: AdRange) => {
+  const fetch = useFetch();
+  const url = `/ads/${id}/metrics?range=${range}`;
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The ad results answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<AdMetricsView>(id ? `ads-${url}` : null, load);
 };
 
 export const useAdLimits = (orgIds: string[] | null) => {
@@ -385,6 +578,56 @@ export const useAdMedia = (orgId: string | null, page: number) => {
   return useSWR<AdMediaPage>(orgId ? `ads-media-${url}` : null, load);
 };
 
+// The /ads/accounts routes answer 404 to a person who admins no organization,
+// read as an empty list; any other failure is an SWR error
+const adsAccountsList = async (response: Response) => {
+  if (response.status === 404) {
+    return [];
+  }
+  if (!response.ok) {
+    throw new Error(`The ad accounts answered ${response.status}`);
+  }
+  return response.json();
+};
+
+// Every ad account of the organizations the person admins
+export const useAdAccounts = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/accounts'));
+  }, []);
+  return useSWR<AdAccountView[]>('ads-accounts', load);
+};
+
+export const useAdPlatforms = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/accounts/platforms'));
+  }, []);
+  return useSWR<AdPlatformAvailability[]>('ads-platforms', load);
+};
+
+// A network failure resolves like any other failure, status 0
+const adsCall = async <T>(
+  fetch: ReturnType<typeof useFetch>,
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body?: object
+): Promise<AdActionResult<T>> => {
+  const response = await fetch(path, {
+    method,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }).catch((): null => null);
+  if (!response) {
+    return { ok: false, status: 0 };
+  }
+  if (!response.ok) {
+    const failed = await response.json().catch(() => undefined);
+    return { ok: false, status: response.status, body: failed };
+  }
+  return { ok: true, data: await response.json() };
+};
+
 // Does not mutate SWR and shows no toast: callers revalidate with SWR `mutate`
 // (the keys of the campaigns, counts, campaign and limits hooks above start
 // with "ads-") and own the feedback.
@@ -392,25 +635,8 @@ export const useAdActions = () => {
   const fetch = useFetch();
 
   const call = useCallback(
-    async <T>(
-      path: string,
-      method: 'POST' | 'PUT',
-      body?: object
-    ): Promise<AdActionResult<T>> => {
-      // A network failure resolves like any other failure, status 0
-      const response = await fetch(path, {
-        method,
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      }).catch((): null => null);
-      if (!response) {
-        return { ok: false, status: 0 };
-      }
-      if (!response.ok) {
-        const failed = await response.json().catch(() => undefined);
-        return { ok: false, status: response.status, body: failed };
-      }
-      return { ok: true, data: await response.json() };
-    },
+    <T>(path: string, method: 'POST' | 'PUT', body?: object) =>
+      adsCall<T>(fetch, path, method, body),
     []
   );
 
@@ -420,6 +646,7 @@ export const useAdActions = () => {
       call<AdCampaignView>(`/ads/${id}`, 'PUT', body),
     send: (id: string) => call<AdDecision>(`/ads/${id}/send`, 'POST'),
     approve: (id: string) => call<AdDecision>(`/ads/${id}/approve`, 'POST'),
+    start: (id: string) => call<AdDecision>(`/ads/${id}/start`, 'POST'),
     backToDraft: (id: string) =>
       call<AdCampaignView>(`/ads/${id}/back-to-draft`, 'POST'),
     pause: (id: string) => call<AdCampaignView>(`/ads/${id}/pause`, 'POST'),
@@ -454,3 +681,25 @@ export const useAdActions = () => {
       ),
   };
 };
+
+// Same contract as useAdActions; the caller passes its useFetch
+export const adAccountActions = (fetch: ReturnType<typeof useFetch>) => ({
+  auth: (platform: AdPlatform, reconnectId?: string) =>
+    adsCall<{ url: string }>(
+      fetch,
+      `/ads/accounts/${adPlatformSlugs[platform]}/auth`,
+      'POST',
+      { reconnectId }
+    ),
+  callback: (platform: AdPlatform, body: { code: string; state: string }) =>
+    adsCall<AdAccountChoices>(
+      fetch,
+      `/ads/accounts/${adPlatformSlugs[platform]}/callback`,
+      'POST',
+      body
+    ),
+  connect: (body: AdAccountConnectBody) =>
+    adsCall<AdAccountView>(fetch, '/ads/accounts', 'POST', body),
+  disconnect: (id: string) =>
+    adsCall<AdAccountView[]>(fetch, `/ads/accounts/${id}`, 'DELETE'),
+});

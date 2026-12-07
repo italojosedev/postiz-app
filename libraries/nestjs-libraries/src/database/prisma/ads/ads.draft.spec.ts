@@ -9,6 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError } from 'openai';
 import {
   AdAuthor,
@@ -26,6 +27,7 @@ import {
   AdLimitView,
   AdsService,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import {
   AD_DRAFT_LINES,
   AdDraftLine,
@@ -146,7 +148,12 @@ describe('AdsDraftService', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    ads = new AdsService(ctx.repository, {} as MediaService);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
+    );
     draft = new AdsDraftService(
       ctx.repository,
       ads,
@@ -163,6 +170,9 @@ describe('AdsDraftService', () => {
   });
 
   beforeEach(() => {
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     answer();
     brand.buildForAgent.mockResolvedValue('# Brand\n\nWe make shoes.');
   });

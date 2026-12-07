@@ -145,6 +145,16 @@ describe('RunningEdit', () => {
     expect(saveButton('Save and send for approval').disabled).toBe(true);
   });
 
+  it('an ACTIVE campaign is in the committed amount like an APPROVED one', () => {
+    render(<RunningEdit campaign={campaign({ status: 'ACTIVE' })} />);
+    fireEvent.change(budget(), { target: { value: '150.00' } });
+    expect(
+      screen.getAllByText(
+        'Was $50.00. Over the spending limit: the most that fits this month is $100.00 a day.'
+      ).length
+    ).toBeGreaterThan(0);
+  });
+
   it('a raise that fits keeps the save button enabled', () => {
     render(<RunningEdit campaign={campaign()} />);
     fireEvent.change(budget(), { target: { value: '65.00' } });
@@ -167,6 +177,20 @@ describe('RunningEdit', () => {
     expect(
       screen.getByText(
         'It stays paused while you edit. Anything that adds spend or new text waits for approval first.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('an OFF_LIMIT campaign banner says it stays off while edited', () => {
+    render(<RunningEdit campaign={campaign({ status: 'OFF_LIMIT' })} />);
+    expect(
+      screen.getByText('This campaign was turned off by the spending limit')
+    ).toBeTruthy();
+    expect(screen.queryByText('This campaign is approved')).toBeNull();
+    expect(screen.queryByText(/Pausing takes effect/)).toBeNull();
+    expect(
+      screen.getByText(
+        'It stays off while you edit. It comes back when its daily budget fits the monthly limit.'
       )
     ).toBeTruthy();
   });

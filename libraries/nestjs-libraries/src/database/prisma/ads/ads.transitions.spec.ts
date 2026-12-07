@@ -23,6 +23,8 @@ import {
   AdLimitView,
   AdsService,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { AdDraftDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 describe('AdsService transitions and limits', () => {
@@ -33,13 +35,21 @@ describe('AdsService transitions and limits', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    service = new AdsService(ctx.repository);
+    service = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
+    );
     imageA1 = await ctx.seedMedia(ctx.a.id, 'image');
     imageA2 = await ctx.seedMedia(ctx.a.id, 'image');
   });
 
   beforeEach(async () => {
     await ctx.prisma.adCampaign.deleteMany({
+      where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
+    });
+    await ctx.prisma.adAccount.deleteMany({
       where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
     });
     await ctx.prisma.organization.updateMany({
@@ -112,10 +122,12 @@ describe('AdsService transitions and limits', () => {
     warnPercent: 80,
     spentCents: 41260,
     committedDailyCents,
+    activeDailyCents: 0,
     runningCount: 1,
     daysLeft: 2,
     resetsOn: '2027-01-01',
     currencyLocked: false,
+    reached: null,
   });
 
   it('approve moves to APPROVED and creates 6 variants for 3 x 2', async () => {
@@ -334,10 +346,12 @@ describe('AdsService transitions and limits', () => {
       warnPercent: 80,
       spentCents: 0,
       committedDailyCents: 1500,
+      activeDailyCents: 0,
       runningCount: 1,
       daysLeft: 2,
       resetsOn: '2027-01-01',
       currencyLocked: true,
+      reached: null,
     });
     expect(await service.limits(ctx.a.admin, [ctx.b.id])).toEqual([]);
   });
@@ -386,6 +400,43 @@ describe('AdsService transitions and limits', () => {
       select: { adsCurrency: true, adsMonthlyLimitCents: true },
     });
     expect(org).toEqual({ adsCurrency: 'USD', adsMonthlyLimitCents: null });
+  });
+
+  it('saveLimits refuses a currency change while an ad account is connected or expired', async () => {
+    const save = (currency: AdCurrency) =>
+      service.saveLimits(ctx.a.admin, {
+        rows: [
+          {
+            organizationId: ctx.a.id,
+            limitCents: 1000,
+            warnPercent: 70,
+            currency,
+          },
+        ],
+      });
+    const meta = await ctx.seedAccount(ctx.a.id, AdPlatform.META, {
+      status: 'EXPIRED',
+    });
+
+    await expect(save(AdCurrency.BRL)).rejects.toMatchObject({
+      status: 400,
+      message: 'Disconnect the ad accounts first, they use USD.',
+    });
+    expect(
+      await ctx.prisma.organization.findUniqueOrThrow({
+        where: { id: ctx.a.id },
+        select: { adsCurrency: true },
+      })
+    ).toEqual({ adsCurrency: 'USD' });
+
+    // the same currency still saves, and a disconnected account does not count
+    expect((await save(AdCurrency.USD))[0].limitCents).toBe(1000);
+    await ctx.prisma.adAccount.update({
+      where: { id: meta },
+      data: { deletedAt: new Date() },
+      select: { id: true },
+    });
+    expect((await save(AdCurrency.BRL))[0].currency).toBe(AdCurrency.BRL);
   });
 
   it('saveLimits with the same currency works while a campaign is APPROVED', async () => {

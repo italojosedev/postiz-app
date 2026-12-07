@@ -11,7 +11,10 @@ import {
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
-import { limitRoom } from '@gitroom/frontend/components/ads/spend.limit';
+import {
+  limitRoom,
+  useLimitWhen,
+} from '@gitroom/frontend/components/ads/spend.limit';
 import {
   CURRENCIES,
   inputClass,
@@ -37,6 +40,7 @@ const LimitRow: FC<{
   onEdit: (edit: RowEdit) => void;
 }> = ({ limit, edit, warn, onEdit }) => {
   const t = useT();
+  const when = useLimitWhen();
   const formatError = useLimitFormat();
   const { organization, spentCents, committedDailyCents, runningCount } = limit;
   const text = edit.text ?? limitText(limit);
@@ -147,6 +151,13 @@ const LimitRow: FC<{
           </span>
           {shown !== null && (
             <span className="flex flex-col items-end">
+              {!!limit.reached && (
+                <span className="text-[#f97066]">
+                  {t('ads_limits_reached', 'Reached on {{when}}', {
+                    when: when(limit.reached.at),
+                  })}
+                </span>
+              )}
               {past && !zero && (
                 <span className="text-[#ffac30]">
                   {t('ads_limits_past', 'Past the {{warn}}% warning', { warn })}
@@ -166,7 +177,7 @@ const LimitRow: FC<{
                   )}
                 </span>
               )}
-              {!past && !zero && !overrun && (
+              {!past && !zero && !overrun && !limit.reached && (
                 <span>
                   {t('ads_limits_fits', 'Fits until {{date}}', { date: reset })}
                 </span>

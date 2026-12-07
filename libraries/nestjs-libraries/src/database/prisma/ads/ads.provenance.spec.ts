@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError } from 'openai';
 import {
   AdAuthor,
@@ -24,6 +24,7 @@ import {
   createAdsOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import {
   AD_DRAFT_LINES,
   AdDraftFailure,
@@ -256,7 +257,12 @@ describe('Ads line provenance', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    ads = new AdsService(ctx.repository, {} as MediaService);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
+    );
     draft = new AdsDraftService(
       ctx.repository,
       ads,
@@ -272,6 +278,9 @@ describe('Ads line provenance', () => {
   });
 
   beforeEach(() => {
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     brand.buildForAgent.mockResolvedValue('# Brand\n\nWe make shoes.');
     openai.draftAdLine.mockResolvedValue({
       text: ` ${AI_COPY} `,

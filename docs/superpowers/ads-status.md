@@ -1,0 +1,139 @@
+# Ads (paid media): status of the work
+
+Spec: `docs/superpowers/specs/2026-12-04-ads-design.md`. Design: Doop canvas `qgnn0tOIMN`, page
+`1NcZxoESI9`. Updated as each step finishes.
+
+Last update: 2026-12-07
+
+## Overview
+
+| Group | What | Status |
+|---|---|---|
+| A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
+| B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
+| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
+| C2 | Hourly metrics, hard spending limit, monthly reset | Done on `feat/ads-c2-metrics` (final review: 3 important fixed, re-review clean; suite 84 files / 1483 tests). Waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
+| C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
+| C5 | V2 proposals | Not started |
+| C6 | Approvals reads ad campaigns | Not started |
+
+## C2 tasks (branch `feat/ads-c2-metrics`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Done, review clean | `1aca4cbd` |
+| 2 | Meta: hourly results | Done, review clean | `c14d032a` |
+| 3 | Google Ads: hourly results | Done, review clean | `6d8c580c` |
+| 4 | The hourly pull and the metrics workflow | Done, review clean | `b639f6e5` |
+| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, 1 fix round | `94403e8e`, `88cf0d5d` |
+| 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review clean | `bfffafea` |
+| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review clean | `57c9bf73` |
+| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review clean | `6c6f56cd` |
+| — | Final review of the whole branch, full test suite | Done: 3 important fixed, re-review clean, suite 84 / 1483 | `56140795`, `3442c39f` |
+
+## C1 tasks (branch `feat/ads-c1-platforms`, merged)
+
+Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model (`AdAccount`, `AdDeployment`), provider contract and manager | Done, review clean | `9e3b13a8` |
+| 2 | Meta: sign in and list ad accounts | Done, review clean | `35746550` |
+| 3 | Google Ads: sign in and list accounts | Done, 1 fix round | `d2f51957`, `e1c740de` |
+| 4 | Backend: connect, list and disconnect accounts (`/ads/accounts`) | Done, review clean | `e3b5158c` |
+| 5 | Connections screens (#12, #32), choose the account (#11), rail link | Done, 1 fix round | `45106434`, `f8f4855c` |
+| 6 | Meta sync: campaign, ad set, creatives, ads, budget, status | Done, 1 fix round | `87adebd9`, `b6bd5f3c` |
+| 7 | Google Ads texts, keywords and Search sync | Done, 1 fix round | `81b7a926`, `d5943631`, `0eba24df` |
+| 8 | Start, the sync workflow, the lifecycle (Active) and safe disconnect | Done, 1 fix round | `1137b957`, `df112ad0`, `86a35787` |
+| 9 | Start button, Platforms tab (#3, #29) and sync states | Done, review clean | `b61426e0` |
+| — | Final review of the whole branch, full test suite | Done: 1 critical and 3 important fixed, re-review clean | `81da26d4`, `f534caf6`, `926d848a`, `16360896`, `5ca1ee62` |
+
+### C1 decisions taken during the work (changes to the approved plan)
+
+- Meta without a Facebook Page cannot be connected: each provider says whether it needs a Page.
+- Google Search also gets keywords written by the agent (up to 10, broad match): a Search campaign
+  without keywords does not run.
+- Google texts the platform would refuse ("!" in a headline, long keywords or banned characters) are
+  left out as "not allowed" and never sent; duplicates differing only in case are dropped; ads show
+  only to people in the country.
+- Meta images are uploaded as files (the API does not take a URL); videos use Meta's thumbnail and
+  wait while Meta processes them.
+- One sync at a time per campaign (Temporal signal), so Start then Pause can never leave a platform
+  running.
+- Resume goes back to Approved; the campaign is Active only once a platform confirms it runs on a
+  connected account. Start works again after every platform failed or the only account was removed.
+- Start answers like Approve (checks, over the limit, no account connected).
+- When a platform's account is lost, the other platform keeps its share of the budget (never raised
+  without a person deciding).
+- A campaign with no age set runs from 18.
+- Disconnect is refused while a sync runs, skips campaigns that never reached the platform, and an
+  expired account must be reconnected before it can be disconnected (ads would keep spending).
+- Final review: the currency cannot change while an ad account is connected or expired; an account
+  in another currency is not used (Start, checks) and a sync to it fails without sending anything.
+- Final review: a platform sync is retried for up to 6 hours (each try reads the campaign again),
+  and the platforms of a campaign sync side by side.
+- Final review: after Pause or End the Platforms tab says "Turning off…" until the platform confirms,
+  or "Could not turn off" with the reason; Start answers "try again in a minute" when the sync
+  cannot be asked for, and leaves Start available.
+- Final review: Disconnect removes the account first (new syncs skip it), then turns its campaigns
+  off, then wipes the tokens; a refused pause gives the account back.
+
+### C1 small items for the final review
+
+- Two quick Connect clicks can create two accounts of one platform for one organization.
+- The server builds a sign-in link even when a platform is not set up (the screen disables it).
+- A lost answer from Meta or Google after a create: Meta may leave a paused duplicate; Google stays
+  in error (no money spent either way).
+- Other Google editorial rules (capitals, repeated punctuation, trademarks) can still refuse the
+  Google campaign, which then stays in error.
+- Image download has no size or time limit.
+- Accessibility: the reason a row cannot be picked is not read by screen readers; the Connect menu
+  has no keyboard handling.
+
+## Group C: how it is built
+
+- Built against the official APIs and tested with simulated responses. No credentials exist yet;
+  every part that needs one is marked "real QA pending".
+- Order: C1 → C2 → C3 → C4 → C5 → C6 (user decision, 2026-12-06).
+
+## Waiting on the user (credentials, needed only for real QA and production)
+
+- [ ] Meta app with Marketing API (`ads_management`, `ads_read`) approved in App Review
+- [ ] Google Ads developer token (Basic/Standard) and an OAuth client
+- [ ] Stripe Connect platform account
+- [ ] Pagar.me and Mercado Pago credentials
+
+## Checks still to do outside the tests
+
+- [ ] Group B: compare frames #5, #7, #14, #20, #25 in a browser with the Doop design
+- [ ] Group B: run the orchestrator once and draft a campaign with the agent (real Temporal run)
+- [ ] C1: connect a real Meta and a real Google Ads account (needs the credentials)
+- [ ] C1: compare frames #11, #12, #32 in a browser with the Doop design
+- [ ] C1: run a real campaign on Meta with a test ad account (needs the credentials)
+- [ ] C1: on a real Meta test ad account, confirm with validate_only the fields of campaign, ad set (awareness, traffic, sales), image and video creatives
+- [ ] C1: run a real Search campaign on a Google Ads test account (needs the developer token)
+- [ ] C1: run the orchestrator and Start a campaign end to end (real Temporal run)
+- [ ] C1: compare frames #3 and #29 in a browser with the Doop design
+- [ ] C2: run the orchestrator with RUN_CRON and confirm ads-metrics starts, pulls every hour and survives a failing pull (real Temporal run)
+- [ ] C2: on real accounts, confirm Meta's hourly breakdown string and Google's segments.hour FROM campaign and REST field names (needs the credentials)
+- [ ] C2: watch a real organization reach its limit: campaigns turn off before it and come back after raising it
+- [ ] C2: compare frames #4, #18, #23 and the list KPIs of #1/#17 in a browser with the Doop design
+- [ ] C2: time the hourly pull phase with a few deployments that fail permanently
+
+## Known open items (accepted, can wait)
+
+- B: a finish call from an ended agent run is not checked against the run id (one DB write window).
+- B: a failure stored by an ended run is not checked against the run id either.
+- B: the draft progress compares the backend clock with the orchestrator clock (display only).
+- C1: if Temporal is unreachable right after Pause/End, or a pause keeps failing after its retries, the platform can keep running until the next sync (reconciliation/alerts in C2/C4).
+- C1: a running edit on an Approved campaign whose platforms all failed re-runs the platform creation without the Start checks (budget can only go down there).
+- C1: a platform connected after Start cannot be added to a running campaign (Pause and Resume keep the platforms it started on).
+- C1: a platform whose first try fails shows "failed" while the orchestrator keeps retrying (up to 6 hours); a later success shows only after a page refresh.
+- C2: a deployment on an expired account is not pulled, so its spend is unknown until it is reconnected (CONNECTION_EXPIRED alert in C4).
+- C2: the list summary (Spend tile) ignores the madeBy filter.
+- C2: release race between a limit save and the hourly check (both can bring the same organization's campaigns back at once).
+- C2: the Telemetry tab is hidden when the campaign's only account is deleted.
+- C2: the limit reached banner count includes campaigns left off from last month.
+- C2: one hour's pulls share one workflow history (~51k events ceiling, about 15k deployments).
+- C2: paused and off-limit deployments are pulled every hour forever.

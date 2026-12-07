@@ -20,7 +20,11 @@ import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
 import { MadeBy } from '@gitroom/frontend/components/ads/made.by';
 import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
-import type { AdLimitView } from '@gitroom/frontend/components/ads/ads.hooks';
+import type {
+  AdLimitView,
+  AdPlatform,
+} from '@gitroom/frontend/components/ads/ads.hooks';
+import { draftChecks } from '@gitroom/frontend/components/ads/form/form.aside';
 
 const limit = (over: Partial<AdLimitView> = {}): AdLimitView => ({
   organization: { id: 'o1', name: 'Gamelo' },
@@ -29,10 +33,12 @@ const limit = (over: Partial<AdLimitView> = {}): AdLimitView => ({
   warnPercent: 80,
   spentCents: 0,
   committedDailyCents: 4000,
+  activeDailyCents: 4000,
   runningCount: 1,
   daysLeft: 10,
   resetsOn: '2026-12-01',
   currencyLocked: false,
+  reached: null,
   ...over,
 });
 
@@ -157,5 +163,31 @@ describe('AdAssetThumb', () => {
       />
     );
     expect(container.querySelector('img')?.getAttribute('src')).toBe('/t.png');
+  });
+});
+
+describe('draftChecks', () => {
+  const draft = (connectedPlatforms: AdPlatform[]) =>
+    draftChecks({
+      name: 'Holiday Drop',
+      objective: 'SALES',
+      platforms: ['META', 'GOOGLE_ADS'],
+      currency: 'USD',
+      dailyBudgetCents: 4000,
+      landing: { ok: true, status: 200 },
+      copies: [{ text: 'Run faster' }],
+      assets: [{}],
+      connectedPlatforms,
+    });
+
+  it('platform_connected is ok for the platforms the organization connected', () => {
+    expect(
+      draft(['META'])
+        .filter(({ key }) => key === 'platform_connected')
+        .map(({ ok, params }) => [params?.platform, ok])
+    ).toEqual([
+      ['META', true],
+      ['GOOGLE_ADS', false],
+    ]);
   });
 });

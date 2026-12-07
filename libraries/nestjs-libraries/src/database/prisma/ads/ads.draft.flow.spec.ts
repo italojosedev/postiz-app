@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { WorkflowNotFoundError } from '@temporalio/common';
 import { TemporalService } from 'nestjs-temporal-core';
 import {
@@ -23,6 +23,7 @@ import {
   createAdsOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import {
   AdDraftFailure,
   AdDraftSources,
@@ -71,7 +72,12 @@ describe('AdsDraftService runs', () => {
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
-    ads = new AdsService(ctx.repository, {} as MediaService);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
+    );
     draft = new AdsDraftService(
       ctx.repository,
       ads,
@@ -82,6 +88,9 @@ describe('AdsDraftService runs', () => {
   });
 
   beforeEach(() => {
+    // the failures these tests cause on purpose are logged, not printed
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     temporal.client.getRawClient.mockReturnValue(rawClient);
     temporal.client.getWorkflowHandle.mockResolvedValue(handle);
     rawClient.workflow.start.mockResolvedValue({});

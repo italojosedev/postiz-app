@@ -13,10 +13,15 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
 const push = vi.hoisted(() => vi.fn());
 const useAdCampaigns = vi.hoisted(() => vi.fn());
 const useAdCounts = vi.hoisted(() => vi.fn());
+const useAdSummary = vi.hoisted(() => vi.fn());
+const useAdLimits = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({
   rows: [] as any[],
+  off: [] as any[],
   counts: undefined as any,
   total: undefined as any,
+  summary: undefined as any,
+  limits: [] as any[],
   mobile: false,
 }));
 
@@ -31,8 +36,11 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   }),
   useAdCampaigns,
   useAdCounts,
+  useAdSummary,
+  useAdLimits,
 }));
 
+import dayjs from 'dayjs';
 import { AdsList } from '@gitroom/frontend/components/ads/list/ads.list';
 
 const campaign = (over: any = {}) => ({
@@ -88,12 +96,19 @@ beforeEach(() => {
     }),
   ];
   state.counts = counts();
+  state.off = [];
+  state.summary = { spend: [{ currency: 'USD', cents: 0 }] };
+  state.limits = [];
   useAdCampaigns.mockImplementation((filter: any) => ({
     data:
-      filter.status === 'APPROVED'
-        ? state.rows.filter((c) => c.status === 'APPROVED')
+      filter.status === 'APPROVED' || filter.status === 'ACTIVE'
+        ? state.rows.filter((c) => c.status === filter.status)
+        : filter.status === 'OFF_LIMIT' && !filter.range
+        ? state.off
         : state.rows,
   }));
+  useAdSummary.mockImplementation(() => ({ data: state.summary }));
+  useAdLimits.mockImplementation(() => ({ data: state.limits }));
   state.total = counts();
   useAdCounts.mockImplementation((orgIds: any, madeBy: any) => ({
     data: orgIds === null && madeBy === null ? state.total : state.counts,
@@ -112,12 +127,14 @@ describe('AdsList desktop', () => {
       status: 'ALL',
       orgIds: null,
       madeBy: null,
+      range: '7d',
     });
     fireEvent.click(screen.getByText('Paused'));
     expect(useAdCampaigns).toHaveBeenLastCalledWith({
       status: 'PAUSED',
       orgIds: null,
       madeBy: null,
+      range: '7d',
     });
   });
 
@@ -128,6 +145,7 @@ describe('AdsList desktop', () => {
       status: 'ALL',
       orgIds: ['o2'],
       madeBy: null,
+      range: '7d',
     });
     expect(useAdCounts).toHaveBeenLastCalledWith(['o2'], null);
   });
@@ -139,6 +157,7 @@ describe('AdsList desktop', () => {
       status: 'ALL',
       orgIds: null,
       madeBy: 'AI',
+      range: '7d',
     });
     fireEvent.click(screen.getByLabelText('People'));
     fireEvent.click(screen.getByLabelText('AI agent'));
@@ -146,6 +165,7 @@ describe('AdsList desktop', () => {
       status: 'ALL',
       orgIds: null,
       madeBy: 'HUMAN',
+      range: '7d',
     });
   });
 
@@ -164,14 +184,51 @@ describe('AdsList desktop', () => {
     expect(push).toHaveBeenCalledWith('/ads/c3/edit');
   });
 
-  it('spend and ROAS read — and the Active variants tile counts approved variants', () => {
+  it('purchases and ROAS read — and the Active variants tile counts approved variants', () => {
     render(<AdsList />);
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(5);
     expect(
-      screen.getByText('Results appear once an ad account is connected')
+      screen.getByText('Purchases appear once a sales source is connected')
     ).toBeTruthy();
     expect(screen.getByTestId('tile-variants').textContent).toContain('2');
     expect(screen.getByText('$50')).toBeTruthy();
+  });
+
+  it('the Active tab counts and lists the ACTIVE campaigns', () => {
+    state.counts = counts({ ACTIVE: 4 });
+    state.total = state.counts;
+    render(<AdsList />);
+    const tab = screen.getByRole('button', { name: /^Active/ });
+    expect(tab.textContent).toBe('Active4');
+    fireEvent.click(tab);
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'ACTIVE',
+      orgIds: null,
+      madeBy: null,
+      range: '7d',
+    });
+  });
+
+  it('the Active variants tile counts active campaigns as approved ones', () => {
+    state.rows = [
+      ...state.rows,
+      campaign({
+        id: 'c4',
+        name: 'Running now',
+        status: 'ACTIVE',
+        variants: [
+          { id: 'v4', code: 'A', copyId: 'x', assetId: 'y' },
+          { id: 'v5', code: 'B', copyId: 'x', assetId: 'z' },
+          { id: 'v6', code: 'C', copyId: 'w', assetId: 'y' },
+        ],
+      }),
+    ];
+    render(<AdsList />);
+    expect(screen.getByTestId('tile-variants').textContent).toContain('5');
+    // the status reads Active in the table
+    expect(
+      screen.getByText('Running now').closest('button')?.textContent
+    ).toContain('Active');
   });
 
   it('no campaigns at all shows the empty state', () => {
@@ -206,6 +263,7 @@ describe('AdsList empty states', () => {
       status: 'ALL',
       orgIds: [],
       madeBy: null,
+      range: '7d',
     });
   });
 
@@ -243,6 +301,20 @@ describe('AdsList mobile', () => {
     expect(push).toHaveBeenCalledWith('/ads/c2');
   });
 
+  it('the mobile tabs have Active and its count', () => {
+    state.mobile = true;
+    state.counts = counts({ ACTIVE: 4 });
+    state.total = state.counts;
+    render(<AdsList />);
+    fireEvent.click(screen.getByText('Active 4'));
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'ACTIVE',
+      orgIds: null,
+      madeBy: null,
+      range: '7d',
+    });
+  });
+
   it('a DRAFTING card opens the form while the agent writes', () => {
     state.mobile = true;
     state.rows = [
@@ -251,5 +323,202 @@ describe('AdsList mobile', () => {
     render(<AdsList />);
     fireEvent.click(screen.getByText('Agent at work'));
     expect(push).toHaveBeenCalledWith('/ads/c3/edit');
+  });
+});
+
+describe('AdsList results and the spending limit', () => {
+  const gamelo = (over: any = {}) => ({
+    organization: { id: 'o2', name: 'Gamelo' },
+    currency: 'USD',
+    limitCents: 60000,
+    warnPercent: 80,
+    spentCents: 60320,
+    committedDailyCents: 0,
+    activeDailyCents: 0,
+    runningCount: 0,
+    daysLeft: 3,
+    resetsOn: '2027-01-01',
+    currencyLocked: true,
+    reached: {
+      at: dayjs().hour(14).minute(10).toISOString(),
+      limitCents: 60000,
+      offCount: 2,
+    },
+    ...over,
+  });
+  const text = (element: HTMLElement) =>
+    (element.textContent || '').replace(/\s/g, ' ');
+
+  it('the list shows the range spend per campaign', () => {
+    state.rows = [
+      campaign({
+        status: 'ACTIVE',
+        metrics: {
+          spendCents: 21240,
+          impressions: 9000,
+          clicks: 30,
+          cpcCents: 708,
+        },
+      }),
+      campaign({ id: 'c2', name: 'Spring teaser', metrics: null }),
+    ];
+    render(<AdsList />);
+    expect(
+      screen.getByText('Holiday Drop').closest('button')?.textContent
+    ).toContain('$212.40');
+    expect(useAdSummary).toHaveBeenLastCalledWith(null, '7d');
+    fireEvent.change(screen.getByLabelText('Range'), {
+      target: { value: '30d' },
+    });
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'ALL',
+      orgIds: null,
+      madeBy: null,
+      range: '30d',
+    });
+    expect(useAdSummary).toHaveBeenLastCalledWith(null, '30d');
+  });
+
+  it('the spend tile splits currencies', () => {
+    state.summary = {
+      spend: [
+        { currency: 'USD', cents: 4000 },
+        { currency: 'BRL', cents: 12000 },
+      ],
+    };
+    render(<AdsList />);
+    expect(text(screen.getByTestId('tile-spend'))).toContain(
+      '$40.00 · R$ 120,00'
+    );
+  });
+
+  it('the banner shows when an organization reached its limit', () => {
+    state.limits = [gamelo()];
+    state.off = [
+      campaign({
+        id: 'c5',
+        status: 'OFF_LIMIT',
+        organization: { id: 'o2', name: 'Gamelo' },
+        platforms: ['META', 'GOOGLE_ADS'],
+      }),
+    ];
+    render(<AdsList />);
+    const banner = screen.getByRole('alert');
+    expect(text(banner)).toContain('Gamelo reached its spending limit');
+    expect(text(banner)).toContain(
+      `$600.00 for ${dayjs().format(
+        'MMMM'
+      )} was reached today at 2:10 PM. Postiz turned off 2 campaigns on Meta and Google Ads. They come back on Jan 1 if their daily budget fits the monthly limit, or sooner if an admin raises the limit.`
+    );
+    // the rail card says when, and what went over
+    expect(
+      screen.getByText(
+        `Reached on ${dayjs().format(
+          'MMM D'
+        )} at 2:10 PM. $3.20 went over in the last hour before the cut.`
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'While Gamelo is at its limit, new campaigns and V2 proposals for it cannot be approved. Other organizations are not affected.'
+      )
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText('See what ran'));
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'OFF_LIMIT',
+      orgIds: null,
+      madeBy: null,
+      range: '7d',
+    });
+    fireEvent.click(screen.getByText('Raise the limit'));
+    expect(push).toHaveBeenCalledWith('/ads/limits');
+  });
+
+  it('the banner leaves the platforms out while it does not know them', () => {
+    state.limits = [gamelo()];
+    state.off = [];
+    render(<AdsList />);
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Postiz turned off 2 campaigns. They come back on Jan 1 if their daily budget fits the monthly limit, or sooner if an admin raises the limit.'
+    );
+    expect(text(screen.getByRole('alert'))).not.toContain(' on .');
+  });
+
+  it('the banner says 1 campaign in the singular', () => {
+    const reached = gamelo().reached;
+    state.limits = [gamelo({ reached: { ...reached, offCount: 1 } })];
+    state.off = [
+      campaign({
+        id: 'c5',
+        status: 'OFF_LIMIT',
+        organization: { id: 'o2', name: 'Gamelo' },
+        platforms: ['META'],
+      }),
+    ];
+    render(<AdsList />);
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Postiz turned off 1 campaign on Meta. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if an admin raises the limit.'
+    );
+  });
+
+  it('the banner says 1 campaign without platforms in the singular', () => {
+    const reached = gamelo().reached;
+    state.limits = [gamelo({ reached: { ...reached, offCount: 1 } })];
+    state.off = [];
+    render(<AdsList />);
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Postiz turned off 1 campaign. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if an admin raises the limit.'
+    );
+  });
+
+  it('no banner while no organization reached its limit', () => {
+    state.limits = [gamelo({ reached: null, spentCents: 1000 })];
+    render(<AdsList />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/is at its limit/)).toBeNull();
+  });
+
+  it('the off-limit tab lists OFF_LIMIT campaigns', () => {
+    state.counts = counts({ OFF_LIMIT: 2 });
+    state.total = state.counts;
+    render(<AdsList />);
+    const tab = screen.getByRole('button', { name: /^Off, limit reached/ });
+    expect(tab.textContent).toBe('Off, limit reached2');
+    fireEvent.click(tab);
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'OFF_LIMIT',
+      orgIds: null,
+      madeBy: null,
+      range: '7d',
+    });
+  });
+
+  it('mobile shows the spend of 7 days and the banner', () => {
+    state.mobile = true;
+    state.limits = [gamelo()];
+    state.rows = [
+      campaign({
+        metrics: {
+          spendCents: 13920,
+          impressions: 1,
+          clicks: 0,
+          cpcCents: null,
+        },
+      }),
+    ];
+    render(<AdsList />);
+    expect(screen.getByText('Spend, 7 days')).toBeTruthy();
+    expect(screen.getByText('$139.20')).toBeTruthy();
+    expect(useAdSummary).toHaveBeenLastCalledWith(null, '7d');
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Gamelo reached its spending limit'
+    );
+    fireEvent.click(screen.getByText('Off, limit reached 0'));
+    expect(useAdCampaigns).toHaveBeenLastCalledWith({
+      status: 'OFF_LIMIT',
+      orgIds: null,
+      madeBy: null,
+      range: '7d',
+    });
   });
 });

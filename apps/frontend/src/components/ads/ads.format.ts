@@ -1,6 +1,8 @@
 import type {
   AdAssetKind,
+  AdCampaignView,
   AdCurrency,
+  AdSummary,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
 const LOCALES: Record<AdCurrency, string> = {
@@ -21,6 +23,19 @@ export const formatAdMoney = (
     maximumFractionDigits: digits,
   }).format(cents / 100);
 };
+
+// C2-12: the spend of the list, one amount per currency ("$40.00 · R$
+// 120,00"); null before it loads
+export const summarySpend = (summary?: AdSummary) =>
+  summary?.spend.length
+    ? summary.spend
+        .map(({ currency, cents }) => formatAdMoney(cents, currency))
+        .join(' · ')
+    : null;
+
+// A count (impressions) written the way the currency's country writes numbers
+export const formatAdCount = (count: number, currency: AdCurrency) =>
+  new Intl.NumberFormat(LOCALES[currency]).format(count);
 
 // "25", "25.00", "$1,234.56", "R$ 1.234,56" -> cents, null when it is not an
 // amount. The currency says which separator is the decimal one: "." in USD, ","
@@ -87,3 +102,26 @@ export const serverMessage = (body: unknown) => {
     ? message
     : '';
 };
+
+// The platforms the sync has not reached yet: starting, or turning off after
+// a Pause or an End. One on an expired account is not synced, so it would
+// wait forever
+export const pendingDeployments = ({
+  deployments,
+}: Pick<AdCampaignView, 'deployments'>) =>
+  (deployments || []).filter(
+    ({ syncStatus, account }) =>
+      syncStatus === 'PENDING' && account.status === 'CONNECTED'
+  );
+
+// A paused, ended or off-limit campaign has its platforms turned off by the
+// sync
+export const turnsOff = (status: AdCampaignView['status']) =>
+  status === 'PAUSED' || status === 'ENDED' || status === 'OFF_LIMIT';
+
+// Same rule as maskExternalId of the backend AdsAccountsService, for the ids
+// of the accounts to choose from, which come whole
+export const maskAdAccountId = (externalId: string) =>
+  externalId.length > 12
+    ? `${externalId.slice(0, 8)} … ${externalId.slice(-4)}`
+    : externalId;

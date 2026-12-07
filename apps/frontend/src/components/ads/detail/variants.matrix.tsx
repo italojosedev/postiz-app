@@ -3,14 +3,35 @@
 import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
 import { FC } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-import type { AdCampaignView } from '@gitroom/frontend/components/ads/ads.hooks';
+import type {
+  AdCampaignView,
+  AdMetricsView,
+} from '@gitroom/frontend/components/ads/ads.hooks';
+import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
 
 type Copy = AdCampaignView['copies'][number];
 type Asset = AdCampaignView['assets'][number];
 
+// What a variant spent: the sum of its rows (one per platform that runs it as
+// its own ad), CPC over their clicks; null when nothing was measured
+const variantResults = (metrics: AdMetricsView | undefined, code: string) => {
+  const rows = (metrics?.byVariant || []).filter((row) => row.code === code);
+  if (!metrics || !rows.length) {
+    return null;
+  }
+  const spendCents = rows.reduce((sum, row) => sum + row.spendCents, 0);
+  const clicks = rows.reduce((sum, row) => sum + row.clicks, 0);
+  return {
+    spend: formatAdMoney(spendCents, metrics.currency),
+    cpc: clicks
+      ? formatAdMoney(Math.round(spendCents / clicks), metrics.currency)
+      : null,
+  };
+};
+
 // Codes are only shown once the campaign is approved; before that the pairing is
-// display-only, like in the form
-const useVariantCell = (campaign: AdCampaignView) => {
+// display-only, like in the form. Purchases and ROAS wait for a sales source
+const useVariantCell = (campaign: AdCampaignView, metrics?: AdMetricsView) => {
   const t = useT();
   const none = t('ads_none', '—');
   const approved = !['DRAFT', 'AWAITING_APPROVAL'].includes(campaign.status);
@@ -18,9 +39,11 @@ const useVariantCell = (campaign: AdCampaignView) => {
     const code = campaign.variants.find(
       (variant) => variant.copyId === copy.id && variant.assetId === asset.id
     )?.code;
+    const results = approved && code ? variantResults(metrics, code) : null;
     return {
       code: approved && code ? code : none,
       off: !copy.enabled || !asset.enabled,
+      results: results && { ...results, cpc: results.cpc || none },
     };
   };
 };
@@ -40,11 +63,13 @@ const AssetThumb: FC<{ asset: Asset }> = ({ asset }) => (
   </span>
 );
 
-export const VariantsMatrix: FC<{ campaign: AdCampaignView }> = ({
-  campaign,
-}) => {
+export const VariantsMatrix: FC<{
+  campaign: AdCampaignView;
+  metrics?: AdMetricsView;
+}> = ({ campaign, metrics }) => {
   const t = useT();
-  const cell = useVariantCell(campaign);
+  const none = t('ads_none', '—');
+  const cell = useVariantCell(campaign, metrics);
   const columns = {
     gridTemplateColumns: `minmax(0,1fr) repeat(${
       campaign.assets.length || 1
@@ -93,7 +118,7 @@ export const VariantsMatrix: FC<{ campaign: AdCampaignView }> = ({
             {copy.pending && <PendingMarker />}
           </div>
           {campaign.assets.map((asset) => {
-            const { code, off } = cell(copy, asset);
+            const { code, off, results } = cell(copy, asset);
             return (
               <div
                 key={asset.id}
@@ -113,9 +138,40 @@ export const VariantsMatrix: FC<{ campaign: AdCampaignView }> = ({
                     </span>
                   )}
                 </span>
-                <span className="text-[13px] text-textItemBlur">
-                  {t('ads_no_results', 'No results yet')}
-                </span>
+                {results ? (
+                  <>
+                    <span className="flex items-baseline gap-[6px]">
+                      <b className="text-[26px] font-semibold">{none}</b>
+                      <span className="text-[13px] text-textItemBlur">
+                        {t('ads_column_roas', 'ROAS')}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap gap-x-[14px] text-[13px] text-textItemBlur">
+                      <span>
+                        {t('ads_column_spend', 'Spend')}{' '}
+                        <b className="font-semibold text-newTextColor">
+                          {results.spend}
+                        </b>
+                      </span>
+                      <span>
+                        {t('ads_column_cpc', 'CPC')}{' '}
+                        <b className="font-semibold text-newTextColor">
+                          {results.cpc}
+                        </b>
+                      </span>
+                      <span>
+                        {t('ads_column_purchases', 'Purchases')}{' '}
+                        <b className="font-semibold text-newTextColor">
+                          {none}
+                        </b>
+                      </span>
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[13px] text-textItemBlur">
+                    {t('ads_no_results', 'No results yet')}
+                  </span>
+                )}
               </div>
             );
           })}
@@ -126,11 +182,13 @@ export const VariantsMatrix: FC<{ campaign: AdCampaignView }> = ({
 };
 
 // #28: one card per copy with its assets underneath
-export const VariantsByCopy: FC<{ campaign: AdCampaignView }> = ({
-  campaign,
-}) => {
+export const VariantsByCopy: FC<{
+  campaign: AdCampaignView;
+  metrics?: AdMetricsView;
+}> = ({ campaign, metrics }) => {
   const t = useT();
-  const cell = useVariantCell(campaign);
+  const none = t('ads_none', '—');
+  const cell = useVariantCell(campaign, metrics);
 
   return (
     <div className="flex flex-col gap-[12px]" data-testid="variants-by-copy">
@@ -149,7 +207,7 @@ export const VariantsByCopy: FC<{ campaign: AdCampaignView }> = ({
             {copy.pending && <PendingMarker />}
           </div>
           {campaign.assets.map((asset) => {
-            const { code, off } = cell(copy, asset);
+            const { code, off, results } = cell(copy, asset);
             return (
               <div
                 key={asset.id}
@@ -167,6 +225,11 @@ export const VariantsByCopy: FC<{ campaign: AdCampaignView }> = ({
                   <small className="text-[12px] text-textItemBlur">
                     {off
                       ? t('ads_paused', 'Paused')
+                      : results
+                      ? t('ads_cell_spend_cpc', '{{spend}} · CPC {{cpc}}', {
+                          spend: results.spend,
+                          cpc: results.cpc,
+                        })
                       : t('ads_no_results', 'No results yet')}
                   </small>
                   {asset.pending && <PendingMarker />}
@@ -174,6 +237,14 @@ export const VariantsByCopy: FC<{ campaign: AdCampaignView }> = ({
                 <code className="font-mono text-[12px] text-textItemBlur">
                   {code}
                 </code>
+                {results && (
+                  <b
+                    title={t('ads_column_roas', 'ROAS')}
+                    className="text-[20px] font-semibold"
+                  >
+                    {none}
+                  </b>
+                )}
               </div>
             );
           })}

@@ -226,6 +226,11 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
     landing,
     copies,
     assets,
+    // Known for the organization the campaign was saved in
+    connectedPlatforms:
+      campaign?.organization.id === organizationId
+        ? campaign.connectedPlatforms
+        : [],
   });
   const checks = serverChecks || liveChecks;
   const failedChecks = (serverChecks || []).filter(
@@ -1020,8 +1025,8 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
 };
 
 // /ads/[id]/edit: the form for a draft (also while the agent writes it) or a
-// campaign waiting for approval, the running-edit screen for an APPROVED or
-// PAUSED one
+// campaign waiting for approval, the running-edit screen for an APPROVED,
+// ACTIVE, PAUSED or OFF_LIMIT one
 export const AdsEditRoute: FC = () => {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
@@ -1052,7 +1057,12 @@ export const AdsEditRoute: FC = () => {
       />
     );
   }
-  if (campaign.status === 'APPROVED' || campaign.status === 'PAUSED') {
+  if (
+    campaign.status === 'APPROVED' ||
+    campaign.status === 'ACTIVE' ||
+    campaign.status === 'PAUSED' ||
+    campaign.status === 'OFF_LIMIT'
+  ) {
     return <RunningEdit campaign={campaign} />;
   }
   return <div />;

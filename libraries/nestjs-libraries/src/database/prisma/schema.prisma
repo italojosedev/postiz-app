@@ -54,6 +54,7 @@ model Organization {
   adsWarnPercent      Int                  @default(80)
   adsCurrency         AdCurrency           @default(USD)
   adCampaigns         AdCampaign[]
+  adAccounts          AdAccount[]
   campaigns           Campaign[]
   campaignRenderWorker CampaignRenderWorker?
   salesEnabled        Boolean              @default(false)
@@ -155,6 +156,7 @@ model User {
   campaignDecisions     Campaign[]           @relation("campaignDecidedBy")
   adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
   adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
+  adAccounts            AdAccount[]
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -2096,6 +2098,69 @@ enum AdCampaignStatus {
   ENDED
 }
 
+enum AdAccountStatus {
+  CONNECTED
+  EXPIRED
+}
+
+enum AdSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+}
+
+model AdAccount {
+  id             String          @id @default(uuid())
+  organizationId String
+  platform       AdPlatform
+  externalId     String
+  name           String
+  currency       AdCurrency
+  country        String
+  pageId         String?
+  pageName       String?
+  fundingOk      Boolean?
+  userName       String
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  status         AdAccountStatus @default(CONNECTED)
+  expiredAt      DateTime?
+  connectedById  String?
+  connectedAt    DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  connectedBy    User?           @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  deployments    AdDeployment[]
+
+  @@index([organizationId])
+  @@index([deletedAt])
+}
+
+model AdDeployment {
+  id               String       @id @default(uuid())
+  adCampaignId     String
+  adAccountId      String
+  platform         AdPlatform
+  dailyBudgetCents Int
+  nativeType       String       @default("")
+  externalIds      Json         @default("{}")
+  texts            Json         @default("[]")
+  interests        Json         @default("[]")
+  syncStatus       AdSyncStatus @default(PENDING)
+  syncError        String?
+  syncedAt         DateTime?
+  metricsPulledAt  DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  adCampaign       AdCampaign   @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  adAccount        AdAccount    @relation(fields: [adAccountId], references: [id])
+
+  @@unique([adCampaignId, platform])
+  @@index([adAccountId])
+}
+
 model AdCampaign {
   id                      String           @id @default(uuid())
   organizationId          String
@@ -2119,6 +2184,7 @@ model AdCampaign {
   approvedById            String?
   startedAt               DateTime?
   endedAt                 DateTime?
+  offLimitAt              DateTime?
   createdAt               DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
   deletedAt               DateTime?
@@ -2128,10 +2194,50 @@ model AdCampaign {
   copies                  AdCopy[]
   assets                  AdAsset[]
   variants                AdVariant[]
+  deployments             AdDeployment[]
+  metrics                 AdMetricHour[]
 
   @@index([organizationId])
   @@index([status])
   @@index([deletedAt])
+}
+
+enum AdAlertKind {
+  LIMIT_WARNING
+  LIMIT_REACHED
+  TURN_OFF_FAILED
+}
+
+model AdMetricHour {
+  id               String     @id @default(uuid())
+  organizationId   String
+  adCampaignId     String
+  platform         AdPlatform
+  // '' = the platform total (no variant)
+  variantCode      String
+  // start of the hour, UTC
+  hour             DateTime
+  spendCents       Int
+  impressions      Int
+  clicks           Int
+  claimedPurchases Int
+  updatedAt        DateTime   @updatedAt
+  adCampaign       AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@unique([adCampaignId, platform, variantCode, hour])
+  @@index([organizationId, hour])
+}
+
+model AdAlert {
+  id             String      @id @default(uuid())
+  organizationId String
+  adCampaignId   String?
+  kind           AdAlertKind
+  key            String      @unique
+  data           Json        @default("{}")
+  createdAt      DateTime    @default(now())
+
+  @@index([organizationId, kind, createdAt])
 }
 
 model AdCopy {

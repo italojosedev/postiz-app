@@ -388,14 +388,18 @@ describe('AdsRepository', () => {
     ).toEqual([human]);
   });
 
-  it('committedDailyCents sums APPROVED only', async () => {
+  it('committedDailyCents sums APPROVED and ACTIVE only', async () => {
     const approved = await ctx.seedCampaign(ctx.b.id, {
       status: AdCampaignStatus.APPROVED,
       dailyBudgetCents: 700,
     });
     await ctx.seedCampaign(ctx.b.id, {
-      status: AdCampaignStatus.APPROVED,
+      status: AdCampaignStatus.ACTIVE,
       dailyBudgetCents: 300,
+    });
+    await ctx.seedCampaign(ctx.b.id, {
+      status: AdCampaignStatus.PAUSED,
+      dailyBudgetCents: 8000,
     });
     await ctx.seedCampaign(ctx.b.id, {
       status: AdCampaignStatus.DRAFT,

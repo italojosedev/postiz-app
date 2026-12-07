@@ -19,6 +19,11 @@ export const ENCRYPTED_PREFIX = 'enc:v1:';
 // encrypted when they are written and decrypted when a channel is read, so
 // everything outside of the repositories only sees the plain tokens.
 export const integrationEncryptedFields = ['token', 'refreshToken'] as const;
+// The same for the tokens of an ad account
+export const adAccountEncryptedFields = [
+  'accessToken',
+  'refreshToken',
+] as const;
 const algorithm = 'aes-256-gcm';
 const ivLength = 12;
 const tagLength = 16;

@@ -45,6 +45,7 @@ import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/br
 import { CampaignsRepository } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.repository';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
@@ -58,6 +59,14 @@ import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sal
 import { SalesPrivacyRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.repository';
 import { SalesPrivacyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
+import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
+import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
+import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
+import { MetaAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/meta.ads.provider';
+import { GoogleAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/google.ads.provider';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
@@ -132,6 +141,15 @@ import { SalesChannelModule } from '@gitroom/nestjs-libraries/sales-channels/sal
     SalesReplyService,
     SalesPrivacyService,
     AdsDraftService,
+    AdsAccountsRepository,
+    AdsMetricsRepository,
+    AdsAccountsService,
+    AdsSyncService,
+    AdsMetricsService,
+    AdsLimitService,
+    AdsProviderManager,
+    MetaAdsProvider,
+    GoogleAdsProvider,
     BrandHubService,
     BrandContextService,
     MediaService,

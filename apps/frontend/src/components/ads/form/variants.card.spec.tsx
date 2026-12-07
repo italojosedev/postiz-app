@@ -109,6 +109,8 @@ const campaign = (over: any = {}): any => ({
   variants: [],
   brief: null,
   draft: null,
+  deployments: [],
+  connectedPlatforms: [],
   ...over,
 });
 

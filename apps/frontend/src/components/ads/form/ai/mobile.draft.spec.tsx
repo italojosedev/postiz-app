@@ -181,6 +181,8 @@ const campaign = (over: any = {}): any => ({
     lines: allLines(),
     failure: null,
   },
+  deployments: [],
+  connectedPlatforms: [],
   ...over,
 });
 

@@ -7,11 +7,15 @@ import {
   AdCampaignView,
   AdFilterStatus,
   AdMadeBy,
+  AdRange,
   useAdCampaigns,
   useAdCounts,
+  useAdLimits,
   useAdOrganizations,
+  useAdSummary,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
+import { summarySpend } from '@gitroom/frontend/components/ads/ads.format';
 import {
   AdsRail,
   adTabCount,
@@ -22,10 +26,17 @@ import {
   campaignHref,
 } from '@gitroom/frontend/components/ads/list/ads.table';
 import { MobileAdsList } from '@gitroom/frontend/components/ads/list/mobile.ads.list';
+import {
+  LimitReachedBanner,
+  LimitReachedFooter,
+} from '@gitroom/frontend/components/ads/list/limit.banner';
+import { AdRangeSelect } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
 
-// Active variants are the variants of the APPROVED campaigns
-const countApprovedVariants = (campaigns?: AdCampaignView[]) =>
-  (campaigns || []).reduce((sum, c) => sum + c.variants.length, 0);
+// Active variants are the variants of the APPROVED and ACTIVE campaigns
+const countApprovedVariants = (...lists: (AdCampaignView[] | undefined)[]) =>
+  lists
+    .flatMap((campaigns) => campaigns || [])
+    .reduce((sum, c) => sum + c.variants.length, 0);
 
 const Tile: FC<{
   label: string;
@@ -46,6 +57,7 @@ const DesktopAdsList: FC = () => {
   const router = useRouter();
   const labels = useAdTabLabels();
   const [tab, setTab] = useState<AdFilterStatus>('ALL');
+  const [range, setRange] = useState<AdRange>('7d');
   const [unchecked, setUnchecked] = useState<string[]>([]);
   const [uncheckedMadeBy, setUncheckedMadeBy] = useState<AdMadeBy[]>([]);
 
@@ -71,7 +83,21 @@ const DesktopAdsList: FC = () => {
     orgIds,
     madeBy,
   });
-  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy });
+  const { data: active } = useAdCampaigns({
+    status: 'ACTIVE',
+    orgIds,
+    madeBy,
+  });
+  const { data: summary } = useAdSummary(orgIds, range);
+  // C2-14: the organizations at their limit, and the platforms turned off
+  const { data: limits } = useAdLimits(orgIds);
+  const reached = (limits || []).filter((limit) => !!limit.reached);
+  const { data: off } = useAdCampaigns({
+    status: 'OFF_LIMIT',
+    orgIds: reached.map(({ organization }) => organization.id),
+    madeBy: null,
+  });
+  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy, range });
   const rows = nothing ? [] : data || [];
   const empty = !!total && adTabCount(total, 'ALL') === 0;
   const none = t('ads_none', '—');
@@ -98,6 +124,8 @@ const DesktopAdsList: FC = () => {
         uncheckedMadeBy={uncheckedMadeBy}
         onToggleMadeBy={toggleMadeBy}
         onLimits={() => router.push('/ads/limits')}
+        onConnections={() => router.push('/ads/connections')}
+        reached={reached}
       />
       <section className="flex-1 min-w-0 bg-newBgColorInner p-[20px] flex flex-col gap-[16px] overflow-y-auto text-newTextColor">
         <div className="flex items-start justify-between gap-[16px]">
@@ -112,14 +140,26 @@ const DesktopAdsList: FC = () => {
               )}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={create}
-            className="h-[44px] px-[20px] rounded-[8px] bg-btnPrimary text-white text-[14px] font-semibold"
-          >
-            {t('ads_new_campaign', 'New campaign')}
-          </button>
+          <div className="flex shrink-0 items-center gap-[12px]">
+            {!empty && <AdRangeSelect value={range} onChange={setRange} />}
+            <button
+              type="button"
+              onClick={create}
+              className="h-[44px] px-[20px] rounded-[8px] bg-btnPrimary text-white text-[14px] font-semibold"
+            >
+              {t('ads_new_campaign', 'New campaign')}
+            </button>
+          </div>
         </div>
+        {reached.map((limit) => (
+          <LimitReachedBanner
+            key={limit.organization.id}
+            limit={limit}
+            offCampaigns={off || []}
+            onSee={() => setTab('OFF_LIMIT')}
+            onRaise={() => router.push('/ads/limits')}
+          />
+        ))}
         {empty ? (
           <div className="flex flex-col items-start gap-[12px] py-[24px]">
             <b className="text-[16px] font-semibold">
@@ -136,19 +176,23 @@ const DesktopAdsList: FC = () => {
         ) : (
           <>
             <div className="grid grid-cols-4 gap-[12px]">
-              <Tile label={t('ads_tile_spend', 'Spend')} value={none} />
+              <Tile
+                testId="tile-spend"
+                label={t('ads_tile_spend', 'Spend')}
+                value={nothing ? none : summarySpend(summary) ?? none}
+              />
               <Tile label={t('ads_tile_purchases', 'Purchases')} value={none} />
               <Tile label={t('ads_tile_roas', 'ROAS')} value={none} />
               <Tile
                 testId="tile-variants"
                 label={t('ads_tile_variants', 'Active variants')}
-                value={nothing ? 0 : countApprovedVariants(approved)}
+                value={nothing ? 0 : countApprovedVariants(approved, active)}
               />
             </div>
             <span className="text-[12px] text-textItemBlur">
               {t(
-                'ads_results_caption',
-                'Results appear once an ad account is connected'
+                'ads_metrics_purchases_wait',
+                'Purchases appear once a sales source is connected'
               )}
             </span>
             {rows.length ? (
@@ -164,6 +208,13 @@ const DesktopAdsList: FC = () => {
               </span>
             )}
           </>
+        )}
+        {!!reached.length && (
+          <div className="mt-auto flex flex-col gap-[4px]">
+            {reached.map((limit) => (
+              <LimitReachedFooter key={limit.organization.id} limit={limit} />
+            ))}
+          </div>
         )}
       </section>
     </div>

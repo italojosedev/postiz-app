@@ -4,6 +4,8 @@ import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
+import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import {
   AdCopyWriteDto,
   AdDraftDto,
@@ -12,6 +14,7 @@ import {
   AdLimitsDto,
   AdListQueryDto,
   AdMediaQueryDto,
+  AdRangeQueryDto,
   AdRedraftDto,
   AdRunningEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
@@ -24,7 +27,9 @@ const orgIdsOf = (orgs?: string) => (orgs ? orgs.split(',') : undefined);
 export class AdsController {
   constructor(
     private _adsService: AdsService,
-    private _adsDraftService: AdsDraftService
+    private _adsDraftService: AdsDraftService,
+    private _adsLimitService: AdsLimitService,
+    private _adsMetricsService: AdsMetricsService
   ) {}
 
   @Get('/organizations')
@@ -51,7 +56,7 @@ export class AdsController {
     @GetUserFromRequest() user: User,
     @Body() body: AdLimitsDto
   ) {
-    return this._adsService.saveLimits(user.id, body);
+    return this._adsLimitService.saveLimits(user.id, body);
   }
 
   @Get('/media')
@@ -95,9 +100,32 @@ export class AdsController {
     return this._adsService.create(user.id, body);
   }
 
+  // Before /:id, or it takes "summary" for an id
+  @Get('/summary')
+  async summary(
+    @GetUserFromRequest() user: User,
+    @Query() query: AdRangeQueryDto,
+    @Query('orgs') orgs?: string
+  ) {
+    return this._adsMetricsService.summary(
+      user.id,
+      orgIdsOf(orgs),
+      query.range ?? '7d'
+    );
+  }
+
   @Get('/:id')
   async get(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsService.get(user.id, id);
+  }
+
+  @Get('/:id/metrics')
+  async metrics(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Query() query: AdRangeQueryDto
+  ) {
+    return this._adsMetricsService.campaign(user.id, id, query.range ?? '7d');
   }
 
   @Get('/:id/checks')
@@ -131,6 +159,12 @@ export class AdsController {
   @Post('/:id/approve')
   async approve(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsService.approve(user.id, id);
+  }
+
+  // Approved campaigns go out to their connected platforms
+  @Post('/:id/start')
+  async start(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsService.start(user.id, id);
   }
 
   @Post('/:id/back-to-draft')
