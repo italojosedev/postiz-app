@@ -30,6 +30,7 @@ import {
 import {
   AdsMetricsService,
   adRange,
+  adRoas,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
@@ -56,11 +57,13 @@ const providers = {
   [AdPlatform.META]: {
     platform: AdPlatform.META,
     name: 'Meta',
+    variantTracked: true,
     insights: vi.fn(),
   },
   [AdPlatform.GOOGLE_ADS]: {
     platform: AdPlatform.GOOGLE_ADS,
     name: 'Google Ads',
+    variantTracked: false,
     insights: vi.fn(),
   },
 };
@@ -740,6 +743,15 @@ describe('AdsMetricsService', () => {
       }
     });
 
+    it('adRoas floors to 2 decimals, so it is below 1 only below spend', () => {
+      expect(adRoas(996, 1000)).toBe(0.99);
+      expect(adRoas(999, 1000)).toBe(0.99);
+      expect(adRoas(1000, 1000)).toBe(1);
+      expect(adRoas(2, 3)).toBe(0.66);
+      expect(adRoas(0, 1000)).toBe(0);
+      expect(adRoas(500, 0)).toBeNull();
+    });
+
     it('adRange starts at local midnight', () => {
       const now = new Date(2026, 11, 15, 14, 30);
 
@@ -1002,13 +1014,17 @@ describe('AdsMetricsService', () => {
           revenueCents: 400,
           roas: 0.8,
         });
+        // Meta tracks variants: its '' row is spend no order can be
+        // credited to, unknown rather than a loss
         expect(row(AdPlatform.META, '')).toMatchObject({
-          purchases: 0,
-          revenueCents: 0,
-          roas: 0,
+          spendCents: 100,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
         });
         expect(view.byPlatform).toMatchObject([
-          { platform: AdPlatform.META, purchases: 1, roas: 0.55 },
+          // 600 / 1100 is 0.545..., floored
+          { platform: AdPlatform.META, purchases: 1, roas: 0.54 },
           { platform: AdPlatform.GOOGLE_ADS, purchases: 1, roas: 0.8 },
         ]);
         expect(view.totals).toMatchObject({

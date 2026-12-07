@@ -93,9 +93,11 @@ export const adRange = (range: AdRange, now = new Date()) => {
   return { from, to: now };
 };
 
-// C3-10: revenue over spend, to 2 decimals, none without spend
+// C3-10: revenue over spend, floored to 2 decimals, none without spend.
+// Floored on whole cents, so it is below 1 exactly when revenue is below
+// spend, the rule of the loss alert
 export const adRoas = (revenueCents: number, spendCents: number) =>
-  spendCents ? Math.round((revenueCents / spendCents) * 100) / 100 : null;
+  spendCents ? Math.floor((revenueCents * 100) / spendCents) / 100 : null;
 
 // C2-3: CPC is spend over link clicks, to the cent, none without clicks.
 // C3-10: the cost per lead likewise, none without leads
@@ -245,15 +247,17 @@ export class AdsMetricsService {
       ? await this._adsSalesRepository.leadsBreakdown(id, from, to)
       : [];
     // The numbers of this spend with the orders and leads kept
+    // sold is false where no order can ever be credited
     const numbersOf = (
       spent: AdCampaignTotals,
-      keep: (credit: AdCredit) => boolean
+      keep: (credit: AdCredit) => boolean,
+      sold = true
     ) => {
       const kept = orders.filter(keep);
 
       return adMetricsNumbers(
         spent,
-        confirms
+        confirms && sold
           ? {
               purchases: sum(kept, (row) => row.purchases),
               revenueCents: sum(kept, (row) => row.revenueCents),
@@ -308,12 +312,17 @@ export class AdsMetricsService {
             code: row.variantCode,
             copyName: (variant && copies.get(variant.copyId)) ?? null,
             assetLabel: (variant && assets.get(variant.assetId)) ?? null,
-            // a platform without variants credits its orders to its '' row
+            // a platform without variants credits its orders to its '' row.
+            // On a platform that tracks variants, the '' row is spend on ads
+            // Postiz does not know: no order can be credited to it, so its
+            // purchases and ROAS are unknown, not 0
             ...numbersOf(
               row,
               (credit) =>
                 credit.platform === row.platform &&
-                credit.variantCode === row.variantCode
+                credit.variantCode === row.variantCode,
+              row.variantCode !== '' ||
+                !this._adsProviderManager.get(row.platform).variantTracked
             ),
           };
         }),
