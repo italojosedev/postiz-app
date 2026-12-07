@@ -403,6 +403,25 @@ describe('SalesOutboxService', () => {
     });
   });
 
+  it('an approved message of a won deal is skipped at send', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const id = await approved(box.id, e);
+    await ctx.prisma.salesDeal.update({
+      where: { id: e.dealId },
+      data: { stage: 'WON' },
+    });
+    const send = delivered();
+
+    await service.send({ messageId: id }, NOW);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await row(id)).toMatchObject({
+      status: 'SKIPPED',
+      reason: 'Deal closed',
+    });
+  });
+
   it('the cap reached keeps the message approved with goes out tomorrow at 08:00', async () => {
     const box = await mailbox({ dailyCap: 1 });
     const e = await enrolled(box.id);

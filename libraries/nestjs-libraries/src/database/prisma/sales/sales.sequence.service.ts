@@ -16,7 +16,10 @@ import {
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
-import { isLive } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
+import {
+  DEAL_CLOSED,
+  isLive,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import {
   SalesOutreachRepository,
@@ -63,8 +66,9 @@ const EMAIL_ENDED: Partial<Record<SalesOutboxStatus, string>> = {
   BOUNCED: 'E-mail bounced',
   FAILED: 'E-mail failed',
 };
-// What a person writes on the deal that marks a TASK step as done
-const TASK_DONE_KINDS = ['NOTE', 'STAGE', 'WON', 'LOST'];
+// What a person writes on the deal that marks a TASK step as done. Winning
+// or losing the deal is not one: it stops the sequence instead
+const TASK_DONE_KINDS = ['NOTE', 'STAGE'];
 // The win-back stages a sequence moves on to IN_SEQUENCE
 const WIN_BACK_BEFORE_SEQUENCE: SalesWinBackStage[] = [
   'ELIGIBLE',
@@ -496,6 +500,15 @@ export class SalesSequenceService {
           orgId,
           enrollment.id,
           sequence ? DEAL_DELETED : SEQUENCE_DELETED
+        );
+        return { next: 'done' };
+      }
+      // Won or lost: nothing more goes to the contact
+      if (!isLive(deal)) {
+        await this._outreachRepository.stopEnrollment(
+          orgId,
+          enrollment.id,
+          DEAL_CLOSED
         );
         return { next: 'done' };
       }

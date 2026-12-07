@@ -168,6 +168,36 @@ describe('SalesService pipeline', () => {
     expect(await status(move(id, 'WON', 'NEW'))).toBe(409);
   });
 
+  it('moving a deal to WON stops its sequence and skips its unsent e-mails', async () => {
+    const dealId = await ctx.seedDeal(ctx.a.id);
+    const mailboxId = await ctx.seedMailbox(ctx.a.id, ctx.a.admin);
+    const sequenceId = await ctx.seedSequence(ctx.a.id, ctx.a.admin, 2);
+    const enrollmentId = await ctx.seedEnrollment(ctx.a.id, ctx.a.admin, {
+      dealId,
+      sequenceId,
+      mailboxId,
+    });
+    const messageId = await ctx.seedOutbox(ctx.a.id, {
+      enrollmentId,
+      dealId,
+      mailboxId,
+      status: 'APPROVED',
+    });
+
+    await move(dealId, 'NEW', 'WON');
+
+    expect(
+      await ctx.prisma.salesEnrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+      })
+    ).toMatchObject({ status: 'STOPPED', stoppedReason: 'Deal closed' });
+    expect(
+      await ctx.prisma.salesOutboxMessage.findUniqueOrThrow({
+        where: { id: messageId },
+      })
+    ).toMatchObject({ status: 'SKIPPED', reason: 'Deal closed' });
+  });
+
   it('a stage of the other pipeline is 400', async () => {
     const id = await ctx.seedDeal(ctx.a.id);
 

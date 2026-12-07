@@ -17,6 +17,10 @@ import {
 import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import {
+  DEAL_CLOSED,
+  isLive,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
+import {
   SalesMailboxService,
   SendSlot,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
@@ -637,6 +641,8 @@ export class SalesOutboxService {
       ? SEQUENCE_DELETED
       : !deal
       ? DEAL_DELETED
+      : !isLive(deal)
+      ? DEAL_CLOSED
       : !mailbox
       ? MAILBOX_REMOVED
       : message.problem

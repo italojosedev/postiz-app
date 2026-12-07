@@ -163,6 +163,9 @@ export const isLive = (deal: {
   winBackStage: SalesWinBackStage | null;
 }) => !CLOSED_STAGES.includes((deal.stage ?? deal.winBackStage)!);
 
+// Why the sequence of a won or lost deal stopped
+export const DEAL_CLOSED = 'Deal closed';
+
 @Injectable()
 export class SalesService {
   constructor(
@@ -469,6 +472,22 @@ export class SalesService {
       },
       byId: userId,
     });
+
+    // A closed deal gets no more e-mails: its sequence stops with what was
+    // waiting on it
+    if (CLOSED_STAGES.includes(dto.to)) {
+      const enrollments = await this._outreachRepository.listEnrollments(
+        orgId,
+        { status: 'ACTIVE', dealId: id }
+      );
+      for (const enrollment of enrollments) {
+        await this._outreachRepository.stopEnrollment(
+          orgId,
+          enrollment.id,
+          DEAL_CLOSED
+        );
+      }
+    }
 
     return { id };
   }

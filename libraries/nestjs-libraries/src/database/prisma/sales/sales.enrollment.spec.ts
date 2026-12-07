@@ -420,6 +420,48 @@ describe('Sales enrollment', () => {
     ).toBe('DONE');
   });
 
+  it('a won deal stops its enrollment and gets no more e-mails', async () => {
+    const { id, dealId } = await enrollment([D1, D5_REPLY]);
+    await service.advance({ enrollmentId: id }, T0);
+    const [d1] = await messages(id);
+    await sent(d1.id, T0);
+    await ctx.prisma.salesDeal.update({
+      where: { id: dealId },
+      data: { stage: 'WON' },
+    });
+
+    expect(await service.advance({ enrollmentId: id }, at(5))).toEqual({
+      next: 'done',
+    });
+    expect(
+      await ctx.prisma.salesEnrollment.findUniqueOrThrow({ where: { id } })
+    ).toMatchObject({ status: 'STOPPED', stoppedReason: 'Deal closed' });
+    expect(await messages(id)).toHaveLength(1);
+  });
+
+  it('losing a deal after a TASK step does not make the next e-mail due', async () => {
+    const { id, dealId } = await enrollment([D1, D3_TASK, D5_REPLY]);
+    await service.advance({ enrollmentId: id }, T0);
+    const [d1] = await messages(id);
+    await sent(d1.id, T0);
+    await service.advance({ enrollmentId: id }, at(2));
+    await ctx.prisma.salesDeal.update({
+      where: { id: dealId },
+      data: { stage: 'LOST', lostReason: 'NOT_ICP' },
+    });
+    await ctx.prisma.salesActivity.create({
+      data: { organizationId: ctx.a.id, dealId, kind: 'LOST', at: at(2, 1) },
+    });
+
+    expect(await service.advance({ enrollmentId: id }, at(4, 2))).toEqual({
+      next: 'done',
+    });
+    expect(
+      await ctx.prisma.salesEnrollment.findUniqueOrThrow({ where: { id } })
+    ).toMatchObject({ status: 'STOPPED', stoppedReason: 'Deal closed' });
+    expect(await messages(id)).toHaveLength(1);
+  });
+
   it('a FAILED previous e-mail stops the enrollment', async () => {
     const { id, dealId } = await enrollment([D1, D5_REPLY]);
     await service.advance({ enrollmentId: id }, T0);
