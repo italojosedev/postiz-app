@@ -87,7 +87,8 @@ export const CandidateSource: FC<{ source: SalesCandidateView['source'] }> = ({
   const t = useT();
   return (
     <SourceBadge
-      source={source}
+      // the scraper reads Google Maps too
+      source={source === 'scraper' ? 'google' : source}
       label={
         source === 'csv'
           ? t('sales_source_csv', 'CSV')

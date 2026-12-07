@@ -547,12 +547,20 @@ const SettingsForm: FC<{
           </Card>
         </div>
       </div>
-      <Link
-        href="/sales/settings/opt-outs"
-        className="text-[13px] underline self-start"
-      >
-        {t('sales_opt_out_link', 'Opt-out list')}
-      </Link>
+      <div className="flex gap-[16px]">
+        <Link
+          href="/sales/settings/mailboxes"
+          className="text-[13px] underline self-start"
+        >
+          {t('sales_mailboxes', 'Mailboxes')}
+        </Link>
+        <Link
+          href="/sales/settings/opt-outs"
+          className="text-[13px] underline self-start"
+        >
+          {t('sales_opt_out_link', 'Opt-out list')}
+        </Link>
+      </div>
     </>
   );
 };

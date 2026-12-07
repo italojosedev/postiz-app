@@ -27,7 +27,9 @@ export const UsageMeter: FC<{ meter: UsageMeterView }> = ({ meter }) => {
             meter.state === 'full' && 'text-[#f97066]'
           )}
         >
-          {`${number.format(meter.used)} / ${number.format(meter.hardLimit)}`}
+          {`${number.format(meter.used)} / ${number.format(
+            meter.hardLimit ?? 0
+          )}`}
         </b>
       </div>
       <div className="h-[6px] rounded-full bg-newBgColor overflow-hidden">
