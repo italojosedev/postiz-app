@@ -753,6 +753,27 @@ describe('SalesReplyService', () => {
     ).toBe(2);
   });
 
+  it('a database that cannot be reached reads the reply again on the next poll', async () => {
+    const box = await mailbox();
+    const first = incoming({ from: `first-${makeId(6)}@nowhere.test` });
+    vi.spyOn(ctx.outreach, 'createReply').mockRejectedValueOnce(
+      new Prisma.PrismaClientInitializationError(
+        "Can't reach database server",
+        'test'
+      )
+    );
+
+    await poll(box.id, [first]);
+
+    expect(
+      (
+        await ctx.prisma.salesMailbox.findUniqueOrThrow({
+          where: { id: box.id },
+        })
+      ).lastUid
+    ).toBe(first.uid - 1);
+  });
+
   it('undo is refused for a USER', async () => {
     const box = await mailbox();
     const e = await enrolled(box.id);

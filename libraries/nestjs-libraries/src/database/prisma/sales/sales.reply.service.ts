@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import dayjs from 'dayjs';
 import {
-  Prisma,
   SalesPipeline,
   SalesReplyKind,
   SalesStage,
@@ -252,12 +251,10 @@ const clean = (text: string) =>
 const snippetOf = (text: string) =>
   Array.from(clean(text)).slice(0, SNIPPET_LENGTH).join('');
 
-const isDuplicate = (err: unknown) =>
-  err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-
 // The database could not be reached or answered in time: the same message is
 // read again on the next poll. Any other failure is about that message, which
-// is skipped so it never holds the mailbox back
+// is skipped so it never holds the mailbox back. Told by the error's code or
+// name, like the P2002 checks
 const TRANSIENT_DB_CODES = [
   'P1001',
   'P1002',
@@ -266,11 +263,13 @@ const TRANSIENT_DB_CODES = [
   'P2024',
   'P2028',
 ];
-const isTransient = (err: unknown) =>
-  err instanceof Prisma.PrismaClientInitializationError ||
-  err instanceof Prisma.PrismaClientRustPanicError ||
-  (err instanceof Prisma.PrismaClientKnownRequestError &&
-    TRANSIENT_DB_CODES.includes(err.code)) ||
+const TRANSIENT_DB_ERRORS = [
+  'PrismaClientInitializationError',
+  'PrismaClientRustPanicError',
+];
+const isTransient = (err: any) =>
+  TRANSIENT_DB_ERRORS.includes(err?.name) ||
+  TRANSIENT_DB_CODES.includes(err?.code) ||
   (err instanceof SalesChannelError && !err.permanent);
 
 @Injectable()
@@ -721,8 +720,8 @@ export class SalesReplyService {
           reason: REPLY_OPT_OUT,
           reply,
         });
-      } catch (err) {
-        if (!isDuplicate(err)) {
+      } catch (err: any) {
+        if (err?.code !== 'P2002') {
           throw err;
         }
       }
@@ -735,8 +734,8 @@ export class SalesReplyService {
         orgId,
         reply
       ));
-    } catch (err) {
-      if (isDuplicate(err)) {
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
         return;
       }
       throw err;
