@@ -546,23 +546,26 @@ describe('SalesOutboxService', () => {
     });
   });
 
-  it('a 535 auth error marks the mailbox INVALID and the message FAILED', async () => {
+  it('a 535 auth error marks the mailbox INVALID and holds the message', async () => {
     const box = await mailbox();
     const e = await enrolled(box.id);
     const id = await approved(box.id, e);
-    const send = vi
-      .spyOn(channel, 'send')
-      .mockRejectedValue(
-        new SalesChannelError('535 Authentication failed', true)
-      );
+    const send = vi.spyOn(channel, 'send').mockRejectedValue(
+      new SalesChannelError('535 Authentication failed', true, false, {
+        auth: true,
+      })
+    );
 
     await service.send({ messageId: id }, NOW);
+    // the next tick finds the mailbox INVALID: nothing is retried in a loop
+    expect((await service.due(box.id, NOW)).messageIds).toEqual([]);
     await service.send({ messageId: id }, NOW);
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(await row(id)).toMatchObject({
-      status: 'FAILED',
-      reason: '535 Authentication failed',
+      status: 'APPROVED',
+      sendingAt: null,
+      reason: 'Mailbox paused',
     });
     expect(
       await ctx.prisma.salesMailbox.findUniqueOrThrow({
@@ -570,6 +573,68 @@ describe('SalesOutboxService', () => {
         select: { status: true, statusReason: true },
       })
     ).toEqual({ status: 'INVALID', statusReason: '535 Authentication failed' });
+    expect(
+      (
+        await ctx.prisma.salesEnrollment.findUniqueOrThrow({
+          where: { id: e.enrollmentId },
+        })
+      ).status
+    ).toBe('ACTIVE');
+    const view = await service.outbox(ctx.a.id, { mailboxId: box.id }, NOW);
+    expect(view.groups[0].items[0]).toMatchObject({
+      id,
+      state: 'held',
+      reason: 'Mailbox paused',
+    });
+  });
+
+  it('another permanent mailbox error fails the message and marks the mailbox INVALID', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const id = await approved(box.id, e);
+    vi.spyOn(channel, 'send').mockRejectedValue(
+      new SalesChannelError('554 Transaction failed', true)
+    );
+
+    await service.send({ messageId: id }, NOW);
+
+    expect(await row(id)).toMatchObject({
+      status: 'FAILED',
+      reason: '554 Transaction failed',
+    });
+    expect(
+      (
+        await ctx.prisma.salesMailbox.findUniqueOrThrow({
+          where: { id: box.id },
+        })
+      ).status
+    ).toBe('INVALID');
+  });
+
+  it('a timeout after DATA fails the message as not sure it was sent, never resent', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const id = await approved(box.id, e);
+    const send = vi
+      .spyOn(channel, 'send')
+      .mockRejectedValue(
+        new SalesChannelError('Timeout', true, false, { uncertain: true })
+      );
+
+    await service.send({ messageId: id }, NOW);
+    expect((await service.due(box.id, NOW)).messageIds).toEqual([]);
+    await service.send({ messageId: id }, NOW);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await row(id)).toMatchObject({ status: 'FAILED', reason: STALE });
+    // not the mailbox's fault
+    expect(
+      (
+        await ctx.prisma.salesMailbox.findUniqueOrThrow({
+          where: { id: box.id },
+        })
+      ).status
+    ).toBe('ACTIVE');
   });
 
   it('a refused recipient fails only the message, the mailbox stays active', async () => {
@@ -609,6 +674,51 @@ describe('SalesOutboxService', () => {
       status: 'APPROVED',
       sendingAt: null,
     });
+  });
+
+  it('a BLOCKED message is listed as blocked and can be skipped, not approved', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const id = await message(box.id, e, {
+      status: 'BLOCKED',
+      reason: 'On the opt-out list',
+    });
+
+    const view = await service.outbox(ctx.a.id, { mailboxId: box.id }, NOW);
+    expect(view.counts).toEqual({ ready: 0, held: 0, blocked: 1 });
+    expect(view.groups[0].items[0]).toMatchObject({
+      id,
+      status: 'BLOCKED',
+      state: 'blocked',
+      reason: 'On the opt-out list',
+    });
+    expect(
+      (
+        await service.outbox(ctx.a.id, { mailboxId: box.id, show: 'held' }, NOW)
+      ).groups[0].items.map((i) => i.id)
+    ).toEqual([id]);
+
+    expect(await service.approve(ctx.a.id, ctx.a.admin, [id], NOW)).toEqual({
+      approved: [],
+      blocked: [],
+      skipped: [id],
+    });
+    expect((await row(id)).status).toBe('BLOCKED');
+
+    expect(await service.skip(ctx.a.id, ctx.a.admin, [id])).toEqual({
+      skipped: [id],
+    });
+    expect((await row(id)).status).toBe('SKIPPED');
+    // the sequence never goes on after a blocked e-mail
+    expect(
+      await ctx.prisma.salesEnrollment.findUniqueOrThrow({
+        where: { id: e.enrollmentId },
+        select: { status: true, stoppedReason: true },
+      })
+    ).toEqual({ status: 'STOPPED', stoppedReason: 'On the opt-out list' });
+    expect(
+      (await service.outbox(ctx.a.id, { mailboxId: box.id }, NOW)).groups
+    ).toEqual([]);
   });
 
   it('a SENDING message older than 10 minutes becomes FAILED, never resent', async () => {

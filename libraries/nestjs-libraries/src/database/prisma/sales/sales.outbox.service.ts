@@ -116,8 +116,9 @@ export class SalesOutboxService {
     private _mailboxService: SalesMailboxService
   ) {}
 
-  // Messages waiting for approval and approved ones not sent yet, grouped by
-  // sequence, each with whether it can go out and why not
+  // Messages waiting for approval, approved ones not sent yet and blocked ones
+  // not skipped yet, grouped by sequence, each with whether it can go out and
+  // why not
   async outbox(orgId: string, filter: OutboxFilter = {}, now = new Date()) {
     const [rows, sequences, mailboxes, summary] = await Promise.all([
       this._outreachRepository.listOutboxView(orgId, filter),
@@ -336,9 +337,18 @@ export class SalesOutboxService {
     const skipped: string[] = [];
 
     for (const message of messages) {
+      // A blocked message ends its enrollment: once it is SKIPPED the
+      // sequence could otherwise go on to the next step
+      if (message.status === 'BLOCKED') {
+        await this._outreachRepository.stopEnrollment(
+          orgId,
+          message.enrollmentId,
+          message.reason ?? ON_OPT_OUT_LIST
+        );
+      }
       const moved = await this._outreachRepository.setStatus(
         message.id,
-        ['WAITING_APPROVAL', 'APPROVED'],
+        ['WAITING_APPROVAL', 'APPROVED', 'BLOCKED'],
         'SKIPPED',
         { reason: SKIPPED }
       );
@@ -452,7 +462,8 @@ export class SalesOutboxService {
 
   // ---- Private ----
 
-  // Blocked when the contact is on the opt-out list, held when a variable is
+  // Blocked when the contact is on the opt-out list (or the message was
+  // already blocked), held when a variable is
   // missing or when the approved message cannot leave its mailbox now
   private _state(
     row: ViewRow,
@@ -467,6 +478,9 @@ export class SalesOutboxService {
           'MMM D, YYYY'
         )}`,
       };
+    }
+    if (row.status === 'BLOCKED') {
+      return { state: 'blocked', reason: row.reason ?? ON_OPT_OUT_LIST };
     }
     if (row.problem) {
       return { state: 'held', reason: problemText(row.problem) };
@@ -595,8 +609,10 @@ export class SalesOutboxService {
     };
   }
 
-  // A refused address fails only the message; a refused mailbox fails the
-  // message and stops the mailbox; anything temporary waits for a later tick
+  // A message that may have left is never sent again. A refused login is the
+  // mailbox's problem: it stops and the message waits, held. A refused
+  // address fails only the message; another refusal fails the message and
+  // stops the mailbox; anything temporary waits for a later tick
   private async _failed(
     message: SalesOutboxMessage,
     mailbox: Mailbox,
@@ -608,6 +624,20 @@ export class SalesOutboxService {
         : new SalesChannelError(String((err as Error)?.message ?? err), false);
     this._logger.warn(`Message ${message.id} not sent: ${error.message}`);
 
+    if (error.uncertain) {
+      await this._release(message.id, 'FAILED', { reason: STALE_SENDING });
+      return;
+    }
+
+    if (error.auth) {
+      await this._invalidate(mailbox, error.message);
+      await this._release(message.id, 'APPROVED', {
+        sendingAt: null,
+        reason: MAILBOX_PAUSED,
+      });
+      return;
+    }
+
     if (!error.permanent) {
       await this._release(message.id, 'APPROVED', {
         sendingAt: null,
@@ -618,12 +648,16 @@ export class SalesOutboxService {
 
     await this._release(message.id, 'FAILED', { reason: error.message });
     if (!error.recipient) {
-      await this._outreachRepository.updateMailbox(
-        mailbox.organizationId,
-        mailbox.id,
-        { status: 'INVALID', statusReason: error.message }
-      );
+      await this._invalidate(mailbox, error.message);
     }
+  }
+
+  private async _invalidate(mailbox: Mailbox, reason: string) {
+    await this._outreachRepository.updateMailbox(
+      mailbox.organizationId,
+      mailbox.id,
+      { status: 'INVALID', statusReason: reason }
+    );
   }
 
   // Out of SENDING, guarded: a write that fails leaves it SENDING, which

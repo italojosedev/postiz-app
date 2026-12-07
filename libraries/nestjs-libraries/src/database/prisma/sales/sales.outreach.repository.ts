@@ -415,7 +415,8 @@ export class SalesOutreachRepository {
     });
   }
 
-  // What the outbox shows: waiting for approval, or approved and not sent
+  // What the outbox shows: waiting for approval, approved and not sent, or
+  // blocked and not skipped yet
   listOutboxView(
     orgId: string,
     where: { sequenceId?: string; mailboxId?: string } = {}
@@ -427,7 +428,7 @@ export class SalesOutreachRepository {
         enrollment: where.sequenceId
           ? { sequenceId: where.sequenceId }
           : undefined,
-        status: { in: ['WAITING_APPROVAL', 'APPROVED'] },
+        status: { in: ['WAITING_APPROVAL', 'APPROVED', 'BLOCKED'] },
       },
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       include: {

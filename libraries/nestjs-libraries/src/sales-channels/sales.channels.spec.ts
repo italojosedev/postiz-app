@@ -249,6 +249,8 @@ describe('SmtpImapChannel connections', () => {
     expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
       permanent: true,
       recipient: false,
+      auth: true,
+      uncertain: false,
     });
   });
 
@@ -257,6 +259,7 @@ describe('SmtpImapChannel connections', () => {
     fakeTransport(vi.fn().mockRejectedValue(smtpError({ code: 'ETIMEDOUT' })));
     expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
       permanent: false,
+      uncertain: false,
     });
 
     fakeTransport(
@@ -269,6 +272,84 @@ describe('SmtpImapChannel connections', () => {
       )
     );
     expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
+      permanent: false,
+    });
+  });
+});
+
+describe('SmtpImapChannel hand-over', () => {
+  const channel = new SmtpImapChannel();
+
+  // A transport that logs the commands it sends to the logger it was given,
+  // as nodemailer does with transactionLog, then fails with `error`
+  const failingAfter = (commands: string[], error: Error) =>
+    vi.spyOn(nodemailer, 'createTransport').mockImplementation(
+      (options: any) =>
+        ({
+          sendMail: vi.fn(async () => {
+            for (const command of commands) {
+              options.logger?.debug({ tnx: 'client' }, command);
+            }
+            throw error;
+          }),
+          close: vi.fn(),
+        } as any)
+    );
+
+  it('a timeout after DATA without an answer is uncertain', async () => {
+    publicHost();
+    const createTransport = failingAfter(
+      ['EHLO postiz', 'MAIL FROM:<ana@example.com>', 'DATA'],
+      smtpError({ code: 'ETIMEDOUT', command: 'CONN' })
+    );
+
+    expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
+      uncertain: true,
+      permanent: true,
+      recipient: false,
+      auth: false,
+    });
+    expect(createTransport.mock.calls[0][0]).toMatchObject({
+      transactionLog: true,
+    });
+  });
+
+  it('a connection closed after DATA without an answer is uncertain', async () => {
+    publicHost();
+    failingAfter(['DATA'], smtpError({ code: 'ECONNECTION', command: 'CONN' }));
+
+    expect((await channel.send(secret, mail).catch((e) => e)).uncertain).toBe(
+      true
+    );
+  });
+
+  it('a final answer after DATA is not uncertain', async () => {
+    publicHost();
+    failingAfter(
+      ['DATA'],
+      smtpError({
+        code: 'EMESSAGE',
+        command: 'DATA',
+        responseCode: 451,
+        response: '451 Later',
+      })
+    );
+
+    expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
+      uncertain: false,
+      permanent: false,
+    });
+  });
+
+  it('a timeout before DATA is temporary, not uncertain', async () => {
+    publicHost();
+    failingAfter(
+      ['EHLO postiz', 'MAIL FROM:<ana@example.com>'],
+      smtpError({ code: 'ETIMEDOUT', command: 'CONN' })
+    );
+
+    expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
+      uncertain: false,
       permanent: false,
     });
   });

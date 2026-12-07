@@ -43,6 +43,25 @@ const MAIL_TIMEOUTS = {
 
 const NOT_REACHABLE = 'This server is not reachable.';
 
+// nodemailer's transaction log names each command it sends. Once DATA is
+// sent the message may reach the server, so a failure without a final answer
+// after it is not safe to retry
+const watchData = (handover: { started: boolean }) => {
+  const quiet = (): void => undefined;
+  return {
+    trace: quiet,
+    info: quiet,
+    warn: quiet,
+    error: quiet,
+    fatal: quiet,
+    debug: (entry: { tnx?: string } | undefined, message?: string) => {
+      if (entry?.tnx === 'client' && message === 'DATA') {
+        handover.started = true;
+      }
+    },
+  };
+};
+
 // SNI and the certificate check need the name; a typed IP has none
 const servername = (host: string) => (net.isIP(host) ? undefined : host);
 
@@ -81,7 +100,10 @@ const headerText = (value?: HeaderValue): string => {
 export class SmtpImapChannel extends SalesChannelAbstract {
   private readonly _logger = new Logger(SmtpImapChannel.name);
 
-  private async _transport(secret: MailboxSecret) {
+  private async _transport(
+    secret: MailboxSecret,
+    handover?: { started: boolean }
+  ) {
     const ip = await resolveSafeHost(secret.smtpHost);
     return nodemailer.createTransport({
       host: ip,
@@ -92,6 +114,9 @@ export class SmtpImapChannel extends SalesChannelAbstract {
       auth: { user: secret.user, pass: secret.password },
       tls: { servername: servername(secret.smtpHost) },
       ...MAIL_TIMEOUTS,
+      ...(handover
+        ? { transactionLog: true, logger: watchData(handover) }
+        : {}),
     });
   }
 
@@ -116,15 +141,24 @@ export class SmtpImapChannel extends SalesChannelAbstract {
   }
 
   // A 5xx or a refused password will fail the same way next time
-  private _smtpError(err: any) {
+  private _smtpError(err: any, handover = { started: false }) {
     if (err instanceof SalesChannelError) {
       return err;
     }
-    if (err?.code === 'EAUTH') {
+    if (err?.code === 'EAUTH' || err?.responseCode === 535) {
       return new SalesChannelError(
         'The SMTP server refused the e-mail or the app password.',
-        true
+        true,
+        false,
+        { auth: true }
       );
+    }
+    // Handed over (or handing over) with no final answer from the server: a
+    // timeout or a dropped connection may come after the server took it
+    if ((handover.started || err?.command === 'DATA') && !err?.responseCode) {
+      return new SalesChannelError(err?.message || 'SMTP error', true, false, {
+        uncertain: true,
+      });
     }
     const message = err?.response || err?.message || 'SMTP error';
     const permanent = err?.responseCode >= 500;
@@ -145,7 +179,9 @@ export class SmtpImapChannel extends SalesChannelAbstract {
     if (err?.authenticationFailed) {
       return new SalesChannelError(
         'The IMAP server refused the e-mail or the app password.',
-        true
+        true,
+        false,
+        { auth: true }
       );
     }
     return new SalesChannelError(err?.message || 'IMAP error', false);
@@ -177,8 +213,9 @@ export class SmtpImapChannel extends SalesChannelAbstract {
   }
 
   async send(secret: MailboxSecret, mail: OutgoingMail) {
+    const handover = { started: false };
     try {
-      const transport = await this._transport(secret);
+      const transport = await this._transport(secret, handover);
       try {
         const info = await transport.sendMail({
           from: mail.from,
@@ -195,7 +232,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
         transport.close();
       }
     } catch (err) {
-      throw this._smtpError(err);
+      throw this._smtpError(err, handover);
     }
   }
 

@@ -48,14 +48,23 @@ export type SalesChannelKind = 'EMAIL';
 
 // A channel call that failed: `permanent` says whether trying again can work
 // (a timeout, a 4xx) or not (a 5xx, a refused password, a blocked host), and
-// `recipient` says the failure is about the address mailed, not the mailbox
+// `recipient` says the failure is about the address mailed, not the mailbox.
+// `uncertain`: the message was being handed over and no final answer came,
+// so it may have gone out. `auth`: the server refused the login, before
+// anything was sent
 export class SalesChannelError extends Error {
+  public uncertain: boolean;
+  public auth: boolean;
+
   constructor(
     message: string,
     public permanent: boolean,
-    public recipient = false
+    public recipient = false,
+    flags: { uncertain?: boolean; auth?: boolean } = {}
   ) {
     super(message);
+    this.uncertain = !!flags.uncertain;
+    this.auth = !!flags.auth;
   }
 }
 
