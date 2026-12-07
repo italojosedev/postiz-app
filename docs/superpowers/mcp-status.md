@@ -9,7 +9,7 @@ Last update: 2026-12-07
 
 | Stage | What | Status |
 |---|---|---|
-| 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | In progress (subagent-driven). Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
+| 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | All 6 tasks done; final whole-branch review running. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
 | 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Not started |
 | 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Not started |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
@@ -29,7 +29,7 @@ Last update: 2026-12-07
 | 3 | Content: Usar o Postiz | Done, review clean | `15ba6fc6` |
 | 4 | Content: Marca, agente e aprovações | Done, review clean | `2d89467f` |
 | 5 | Content: Ads e Vendas | Done, review clean | `7880506a` |
-| 6 | Content: Automações e configurações; final index | Not started | — |
+| 6 | Content: Automações e configurações; final index | Done, review clean | `dcc44ccc` |
 
 ## Decisions taken during the work (changes to the approved spec)
 
