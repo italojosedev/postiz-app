@@ -1674,6 +1674,79 @@ export class AdsRepository {
     return newest;
   }
 
+  // The newest LOSING_MONEY alert of each campaign
+  async losingMoneyAlerts(campaignIds: string[]) {
+    const rows = await this._alert.model.adAlert.findMany({
+      where: {
+        adCampaignId: { in: campaignIds },
+        kind: AdAlertKind.LOSING_MONEY,
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        adCampaignId: true,
+        createdAt: true,
+        data: true,
+        choice: true,
+        choiceAt: true,
+      },
+    });
+    const newest: Record<string, (typeof rows)[number]> = {};
+    for (const row of rows) {
+      if (!newest[row.adCampaignId!]) {
+        newest[row.adCampaignId!] = row;
+      }
+    }
+
+    return newest;
+  }
+
+  // C3-12: a choice is written once. false when somebody chose first
+  async chooseAlert(id: string, choice: string, userId: string) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, choice: null },
+      data: { choice, choiceById: userId, choiceAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  // C3-11: the organizations the hourly loss check reads: an ACTIVE Sales
+  // campaign and a connected sales source
+  async salesOrgs() {
+    const rows = await this._organization.model.organization.findMany({
+      where: {
+        deletedAt: null,
+        adCampaigns: {
+          some: {
+            deletedAt: null,
+            status: AdCampaignStatus.ACTIVE,
+            objective: AdObjective.SALES,
+          },
+        },
+        adSalesSources: { some: { deletedAt: null } },
+      },
+      select: { id: true },
+    });
+
+    return rows.map(({ id }) => id);
+  }
+
+  // C3-11: the ACTIVE Sales campaigns of an organization started by a date
+  salesCampaigns(orgId: string, startedBy: Date) {
+    return this._campaign.model.adCampaign.findMany({
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        status: AdCampaignStatus.ACTIVE,
+        objective: AdObjective.SALES,
+        startedAt: { lte: startedBy },
+      },
+      orderBy: { startedAt: 'asc' },
+      select: { id: true, organization: { select: { adsCurrency: true } } },
+    });
+  }
+
   // The organizations the hourly limit check reads: a limit and a campaign
   // that was started, or a campaign off for the limit
   async limitOrgs() {

@@ -295,6 +295,15 @@ export class AdLimitsDto {
   rows: AdLimitRowDto[];
 }
 
+// C3-12: "Keep running" or "Turn off only"
+export const AD_LOSING_MONEY_CHOICES = ['KEEP', 'TURN_OFF'] as const;
+export type AdLosingMoneyChoice = (typeof AD_LOSING_MONEY_CHOICES)[number];
+
+export class AdLosingMoneyChoiceDto {
+  @IsIn(AD_LOSING_MONEY_CHOICES)
+  choice: AdLosingMoneyChoice;
+}
+
 export const AD_BRIEF_MAX = 2000;
 
 // What the agent drafts from

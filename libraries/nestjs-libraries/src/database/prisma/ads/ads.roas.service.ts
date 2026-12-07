@@ -1,0 +1,120 @@
+import { Injectable } from '@nestjs/common';
+import { AdAlertKind, AdCampaignStatus } from '@prisma/client';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
+import { AdsSalesRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sales.repository';
+import { adRoas } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdLosingMoneyChoice } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+
+// C3-11: what the loss alert watches, and how long a choice silences it
+const WINDOW = 48 * 60 * 60 * 1000;
+
+export type AdLosingMoneyResult =
+  | { ok: true }
+  | { ok: false; reason: 'NO_ALERT' };
+
+// The ROAS of the running Sales campaigns: checked every hour after the
+// spending limit, it raises the LOSING_MONEY alert and records what a person
+// chose about it. Alerts are delivered in C4
+@Injectable()
+export class AdsRoasService {
+  constructor(
+    private _adsService: AdsService,
+    private _adsRepository: AdsRepository,
+    private _adsMetricsRepository: AdsMetricsRepository,
+    private _adsSalesRepository: AdsSalesRepository
+  ) {}
+
+  // The organizations checked this hour
+  orgs() {
+    return this._adsRepository.salesOrgs();
+  }
+
+  // C3-11: every ACTIVE Sales campaign started 48 hours ago or more whose
+  // revenue over the last 48 hours is below what it spent in them
+  async check(orgId: string): Promise<{ alerted: string[] }> {
+    const alerted: string[] = [];
+    // C3-15: a disconnected source stops the alert
+    if (!(await this._adsSalesRepository.activeSource(orgId))) {
+      return { alerted };
+    }
+
+    const now = new Date();
+    const from = new Date(now.getTime() - WINDOW);
+    const campaigns = await this._adsRepository.salesCampaigns(orgId, from);
+    if (!campaigns.length) {
+      return { alerted };
+    }
+
+    const ids = campaigns.map(({ id }) => id);
+    const spent = await this._adsMetricsRepository.campaignTotals(
+      ids,
+      from,
+      now
+    );
+    const confirmed = await this._adsSalesRepository.confirmed(ids, from, now);
+    const alerts = await this._adsRepository.losingMoneyAlerts(ids);
+    for (const campaign of campaigns) {
+      // none while the last one waits for a choice or was chosen less than
+      // 48 hours ago
+      const last = alerts[campaign.id];
+      if (last && (!last.choiceAt || last.choiceAt > from)) {
+        continue;
+      }
+
+      const spentCents = spent[campaign.id]?.spendCents ?? 0;
+      const revenueCents = confirmed[campaign.id]?.revenueCents ?? 0;
+      if (!spentCents || revenueCents >= spentCents) {
+        continue;
+      }
+
+      // the key says the hour, so a check run again writes nothing
+      const saved = await this._adsRepository.saveAlert({
+        organizationId: orgId,
+        adCampaignId: campaign.id,
+        kind: AdAlertKind.LOSING_MONEY,
+        key: `losing-money:${campaign.id}:${now.toISOString().slice(0, 13)}`,
+        data: {
+          roas: adRoas(revenueCents, spentCents),
+          spentCents,
+          revenueCents,
+          currency: campaign.organization.adsCurrency,
+        },
+      });
+      if (saved) {
+        alerted.push(campaign.id);
+      }
+    }
+
+    return { alerted };
+  }
+
+  // C3-12: the choice is recorded with the person and the time; "Turn off
+  // only" is the Pause button
+  async choose(
+    userId: string,
+    campaignId: string,
+    choice: AdLosingMoneyChoice
+  ): Promise<AdLosingMoneyResult> {
+    // not found unless the user administers its organization
+    const view = await this._adsService.get(userId, campaignId);
+    const alert = (await this._adsRepository.losingMoneyAlerts([campaignId]))[
+      campaignId
+    ];
+    if (
+      view.status !== AdCampaignStatus.ACTIVE ||
+      !alert ||
+      alert.choice ||
+      !(await this._adsRepository.chooseAlert(alert.id, choice, userId))
+    ) {
+      return { ok: false, reason: 'NO_ALERT' };
+    }
+
+    if (choice === 'TURN_OFF') {
+      await this._adsService.pause(userId, campaignId);
+    }
+
+    return { ok: true };
+  }
+}

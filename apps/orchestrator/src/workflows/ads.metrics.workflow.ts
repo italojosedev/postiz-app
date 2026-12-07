@@ -1,5 +1,6 @@
 import {
   continueAsNew,
+  patched,
   proxyActivities,
   sleep,
   workflowInfo,
@@ -16,6 +17,15 @@ const { adMetricsTargets, adLimitOrgs, adLimitCheck } =
       maximumAttempts: 3,
     },
   });
+
+// C3-11: a read, and a loss check whose alerts are written once
+const { adSalesOrgs, adLosingMoneyCheck } = proxyActivities<AdsActivity>({
+  startToCloseTimeout: '1 minute',
+  taskQueue: 'main',
+  retry: {
+    maximumAttempts: 3,
+  },
+});
 
 // Asking for a sync again is harmless: a running one only runs once more
 const { adReconcile } = proxyActivities<AdsActivity>({
@@ -75,6 +85,18 @@ const hour = async () => {
     await adReconcile();
   } catch (err) {
     // asked again next hour
+  }
+
+  // C3-11: the ROAS of the Sales campaigns, against what was just pulled.
+  // Patched, so the runs already going replay their history
+  if (patched('ads-losing-money')) {
+    let sales: string[] = [];
+    try {
+      sales = await adSalesOrgs();
+    } catch (err) {
+      // checked next hour
+    }
+    await Promise.allSettled(sales.map((orgId) => adLosingMoneyCheck(orgId)));
   }
 };
 

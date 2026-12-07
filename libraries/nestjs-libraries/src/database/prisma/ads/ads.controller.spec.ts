@@ -56,6 +56,7 @@ describe('AdsController', () => {
     ['stopDraft', RequestMethod.POST, '/:id/draft/stop'],
     ['retryDraft', RequestMethod.POST, '/:id/draft/retry'],
     ['draftAgain', RequestMethod.POST, '/:id/draft/again'],
+    ['losingMoney', RequestMethod.POST, '/:id/losing-money'],
   ];
 
   it('routes and methods match the table above', () => {
@@ -101,6 +102,14 @@ describe('AdsController', () => {
     expect(message).toContain(
       'Use a comma separated list of campaign statuses.'
     );
+  });
+
+  it('the losing money choice is KEEP or TURN_OFF', async () => {
+    const pipe = pipeFor('losingMoney', 2, 'body');
+    expect((await messagesOf(pipe({ choice: 'TURN_OFF_V2' }))).length).toBe(1);
+    expect((await messagesOf(pipe({}))).length).toBe(1);
+    expect((await pipe({ choice: 'KEEP' })).choice).toBe('KEEP');
+    expect((await pipe({ choice: 'TURN_OFF' })).choice).toBe('TURN_OFF');
   });
 
   it('saveLimits rejects warnPercent 75', async () => {

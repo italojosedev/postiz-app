@@ -146,6 +146,16 @@ export interface AdCampaignView {
   deployments: AdDeploymentView[];
   // The platforms the organization has a CONNECTED account on
   connectedPlatforms: AdPlatform[];
+  // C3-12: the newest LOSING_MONEY alert while it waits for a choice and the
+  // campaign is ACTIVE
+  losingMoney: AdLosingMoneyView | null;
+}
+
+export interface AdLosingMoneyView {
+  at: string;
+  roas: number;
+  spentCents: number;
+  revenueCents: number;
 }
 
 export interface AdCheck {
@@ -1498,6 +1508,9 @@ export class AdsService {
       ? await this._adsRepository.userNames(userIds)
       : [];
     const names = new Map(users.map(({ id, name }) => [id, name ?? '']));
+    const losing = rows.length
+      ? await this._adsRepository.losingMoneyAlerts(rows.map(({ id }) => id))
+      : {};
 
     return rows.map((row) => {
       const locked = new Set(row.variants.map(({ copyId }) => copyId));
@@ -1586,8 +1599,26 @@ export class AdsService {
         connectedPlatforms: row.organization.adAccounts
           .filter(({ currency }) => currency === row.organization.adsCurrency)
           .map(({ platform }) => platform),
+        losingMoney: this._losingMoneyView(row.status, losing[row.id]),
       };
     });
+  }
+
+  private _losingMoneyView(
+    status: AdCampaignStatus,
+    alert?: { createdAt: Date; data: Prisma.JsonValue; choice: string | null }
+  ): AdLosingMoneyView | null {
+    if (status !== AdCampaignStatus.ACTIVE || !alert || alert.choice) {
+      return null;
+    }
+    const data = alert.data as unknown as AdLosingMoneyView;
+
+    return {
+      at: alert.createdAt.toISOString(),
+      roas: data.roas,
+      spentCents: data.spentCents,
+      revenueCents: data.revenueCents,
+    };
   }
 
   // A copy line takes its text and author from the copy row: that is where a

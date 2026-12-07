@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { AdPlatform } from '@prisma/client';
 import {
@@ -9,19 +9,23 @@ import {
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
+import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 
 // The agent that drafts an ad campaign, one line per call, the sync of a
 // started campaign with its platforms, one platform per call, the hourly
 // pull of what they spent, one deployment per call, and the spending limit
-// checked after it, one organization per call
+// and the loss alert checked after it, one organization per call
 @Injectable()
 @Activity()
 export class AdsActivity {
+  private readonly _logger = new Logger(AdsActivity.name);
+
   constructor(
     private _adsDraftService: AdsDraftService,
     private _adsSyncService: AdsSyncService,
     private _adsMetricsService: AdsMetricsService,
-    private _adsLimitService: AdsLimitService
+    private _adsLimitService: AdsLimitService,
+    private _adsRoasService: AdsRoasService
   ) {}
 
   @ActivityMethod()
@@ -89,5 +93,20 @@ export class AdsActivity {
   @ActivityMethod()
   async adReconcile() {
     return this._adsLimitService.reconcile();
+  }
+
+  @ActivityMethod()
+  async adSalesOrgs() {
+    return this._adsRoasService.orgs();
+  }
+
+  // C3-11: a check that fails is run again next hour
+  @ActivityMethod()
+  async adLosingMoneyCheck(orgId: string) {
+    try {
+      await this._adsRoasService.check(orgId);
+    } catch (err) {
+      this._logger.error(`Ad losing money check of ${orgId} failed: ${err}`);
+    }
   }
 }

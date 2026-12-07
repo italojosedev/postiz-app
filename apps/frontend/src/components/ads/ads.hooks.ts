@@ -192,6 +192,13 @@ export interface AdCampaignView {
   connectedPlatforms: AdPlatform[];
   // The results of the range (in the list only); null without a deployment
   metrics: AdMetricsNumbers | null;
+  // The loss alert waiting for a choice, while the campaign is active
+  losingMoney: {
+    at: string;
+    roas: number;
+    spentCents: number;
+    revenueCents: number;
+  } | null;
 }
 
 export interface AdCheck {

@@ -28,7 +28,7 @@ Last update: 2026-12-07
 | 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Done, review pending | |
 | 5 | Sales and lead sources API, orders without tracking | Done, review pending | |
 | 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Done, review pending | |
-| 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Not started | |
+| 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Done, review pending | |
 | 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Not started | |
 | 9 | Purchases, ROAS and the loss alert on screen (frontend) | Not started | |
 | — | Final review of the whole branch, full test suite | Not started | |
@@ -136,6 +136,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C2: watch a real organization reach its limit: campaigns turn off before it and come back after raising it
 - [ ] C2: compare frames #4, #18, #23 and the list KPIs of #1/#17 in a browser with the Doop design
 - [ ] C2: time the hourly pull phase with a few deployments that fail permanently
+- [ ] C3: run the orchestrator with RUN_CRON and confirm the losing money check runs after the limit check (real Temporal run)
 
 ## Known open items (accepted, can wait)
 
