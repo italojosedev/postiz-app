@@ -111,6 +111,7 @@ export class SalesOutboxService {
     private _outreachRepository: SalesOutreachRepository,
     private _salesRepository: SalesRepository,
     private _prospectService: ProspectService,
+    @Inject(forwardRef(() => SalesSequenceService))
     private _sequenceService: SalesSequenceService,
     @Inject(forwardRef(() => SalesMailboxService))
     private _mailboxService: SalesMailboxService

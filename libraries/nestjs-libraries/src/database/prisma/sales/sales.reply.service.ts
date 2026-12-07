@@ -138,7 +138,7 @@ export const engagementAfter = (
 const plain = (text: string) =>
   ` ${text
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()} `;
@@ -154,6 +154,9 @@ const wordsIn = (words: string[], text: string) => {
 };
 
 const quoteHeader = (text: string) => /(wrote|escreveu):$/i.test(text.trim());
+
+// A subject that answers or forwards another ("Re:", "RES:", "AW:", "Enc:"…)
+const REPLY_PREFIX = /^\s*((re|res|aw|sv|fw|fwd|enc|tr|wg)\s*:\s*)+/i;
 
 // The text the person wrote: lines quoted with ">" are left out, and so is
 // everything from the quoted original's header down ("On … wrote:", "Em …
@@ -192,44 +195,80 @@ const ownText = (text: string) => {
   return own.join('\n').trim();
 };
 
-// What a reply is, from the strongest signal down. A subject counts as an
+// What a reply is, from the strongest signal down: a bounce, an
+// Auto-Submitted header, opt-out words, out-of-office words, else a reply.
+// Opt-out wins over out-of-office words, since a reply's subject repeats the
+// one Postiz wrote ("Re: Promoção de férias"). So the subject counts for an
 // opt-out only when it is one of the words and nothing else (the
-// "mailto:…?subject=unsubscribe" of the List-Unsubscribe header), since a
-// reply's subject repeats the one Postiz wrote
+// "mailto:…?subject=unsubscribe" of the List-Unsubscribe header), and for
+// out-of-office only when it does not answer another subject
 const classify = (
   mail: IncomingMail
 ): { kind: SalesReplyKind; detected: string | null } => {
   if (mail.isBounce) {
     return { kind: 'BOUNCE', detected: null };
   }
-
-  const own = ownText(mail.text);
-  if (
-    mail.autoSubmitted ||
-    wordsIn(OUT_OF_OFFICE_WORDS, `${mail.subject}\n${own}`).length
-  ) {
+  if (mail.autoSubmitted) {
     return { kind: 'OUT_OF_OFFICE', detected: null };
   }
 
-  const subject = plain(
-    mail.subject.replace(/^\s*((re|res|fw|fwd|enc)\s*:\s*)+/i, '')
-  );
+  const own = ownText(mail.text);
+  const subject = plain(mail.subject.replace(REPLY_PREFIX, ''));
   const words = [
     ...new Set([
       ...wordsIn(OPT_OUT_WORDS, own),
       ...OPT_OUT_WORDS.filter((word) => plain(word) === subject),
     ]),
   ];
-  return words.length
-    ? { kind: 'OPT_OUT', detected: words.join(', ') }
-    : { kind: 'NEW', detected: null };
+  if (words.length) {
+    return { kind: 'OPT_OUT', detected: words.join(', ') };
+  }
+
+  const answers = REPLY_PREFIX.test(mail.subject);
+  if (
+    wordsIn(OUT_OF_OFFICE_WORDS, answers ? own : `${mail.subject}\n${own}`)
+      .length
+  ) {
+    return { kind: 'OUT_OF_OFFICE', detected: null };
+  }
+
+  return { kind: 'NEW', detected: null };
 };
 
-// Postgres text cannot hold a NUL
-const clean = (text: string) => text.replace(/\u0000/g, '');
+// Postgres text cannot hold a NUL, and Prisma refuses half of a surrogate
+// pair (an emoji cut in two)
+const clean = (text: string) =>
+  text
+    .replace(/\u0000/g, '')
+    .replace(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+      ''
+    );
+
+// The first characters, never cutting an emoji in two
+const snippetOf = (text: string) =>
+  Array.from(clean(text)).slice(0, SNIPPET_LENGTH).join('');
 
 const isDuplicate = (err: unknown) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+
+// The database could not be reached or answered in time: the same message is
+// read again on the next poll. Any other failure is about that message, which
+// is skipped so it never holds the mailbox back
+const TRANSIENT_DB_CODES = [
+  'P1001',
+  'P1002',
+  'P1008',
+  'P1017',
+  'P2024',
+  'P2028',
+];
+const isTransient = (err: unknown) =>
+  err instanceof Prisma.PrismaClientInitializationError ||
+  err instanceof Prisma.PrismaClientRustPanicError ||
+  (err instanceof Prisma.PrismaClientKnownRequestError &&
+    TRANSIENT_DB_CODES.includes(err.code)) ||
+  (err instanceof SalesChannelError && !err.permanent);
 
 @Injectable()
 export class SalesReplyService {
@@ -239,6 +278,7 @@ export class SalesReplyService {
     private _outreachRepository: SalesOutreachRepository,
     private _salesRepository: SalesRepository,
     private _prospectService: ProspectService,
+    @Inject(forwardRef(() => SalesSequenceService))
     private _sequenceService: SalesSequenceService,
     @Inject(forwardRef(() => SalesMailboxService))
     private _mailboxService: SalesMailboxService
@@ -290,12 +330,14 @@ export class SalesReplyService {
       try {
         await this._save(mailbox, mail, now);
       } catch (err) {
-        // read again on the next poll, from this message on
         this._logger.error(
           `Reply ${mail.uid} of ${mailboxId} not saved: ${err}`
         );
-        lastUid = mail.uid - 1;
-        break;
+        if (isTransient(err)) {
+          // read again on the next poll, from this message on
+          lastUid = mail.uid - 1;
+          break;
+        }
       }
     }
 
@@ -613,9 +655,9 @@ export class SalesReplyService {
       ...match,
       mailboxId: mailbox.id,
       messageId: mail.messageId,
-      fromEmail: mail.from,
+      fromEmail: clean(mail.from),
       subject: clean(mail.subject),
-      snippet: clean(mail.text).slice(0, SNIPPET_LENGTH),
+      snippet: snippetOf(mail.text),
       kind,
       detected,
       receivedAt: mail.receivedAt,

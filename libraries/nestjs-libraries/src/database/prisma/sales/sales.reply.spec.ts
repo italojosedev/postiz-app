@@ -11,6 +11,7 @@ import {
 import dayjs from 'dayjs';
 import { ModuleRef } from '@nestjs/core';
 import { TemporalService } from 'nestjs-temporal-core';
+import { Prisma } from '@prisma/client';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import {
   SalesOrgs,
@@ -592,6 +593,162 @@ describe('SalesReplyService', () => {
     expect(
       (await service.replies(ctx.b.id, { days: 30 })).map((r) => r.id)
     ).not.toContain(reply.id);
+  });
+
+  it('an opt-out blocks an APPROVED next message and leaves a SENDING one as it is', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    await ctx.prisma.salesOutboxMessage.update({
+      where: { id: e.d5 },
+      data: { status: 'APPROVED', approvedById: ctx.a.admin },
+    });
+    const sending = await ctx.seedOutbox(ctx.a.id, {
+      enrollmentId: e.enrollmentId,
+      dealId: e.dealId,
+      mailboxId: box.id,
+      toEmail: e.email,
+      position: 2,
+      status: 'SENDING',
+      approvedById: ctx.a.admin,
+      sendingAt: NOW,
+    });
+    const mail = incoming({ from: e.email, text: 'sair' });
+
+    await poll(box.id, [mail]);
+
+    expect((await replyOf(box.id, mail.messageId)).kind).toBe('OPT_OUT');
+    expect(await message(e.d5)).toMatchObject({
+      status: 'BLOCKED',
+      reason: 'On the opt-out list',
+    });
+    expect((await message(sending)).status).toBe('SENDING');
+  });
+
+  it('"SAIR" in answer to a subject about férias is an opt-out', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const mail = incoming({
+      from: e.email,
+      subject: 'Re: Promoção de férias para a Acme',
+      text: 'SAIR',
+    });
+
+    await poll(box.id, [mail]);
+
+    expect(await replyOf(box.id, mail.messageId)).toMatchObject({
+      kind: 'OPT_OUT',
+      detected: 'sair',
+    });
+    expect((await deal(e.dealId)).stage).toBe('LOST');
+  });
+
+  it('out-of-office words in the text without the header are an auto-reply', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const mail = incoming({
+      from: e.email,
+      subject: 'Re: An idea for Acme',
+      text: 'Estive de férias, podemos falar?',
+    });
+
+    await poll(box.id, [mail]);
+
+    expect((await replyOf(box.id, mail.messageId)).kind).toBe('OUT_OF_OFFICE');
+    expect((await enrollment(e.enrollmentId)).status).toBe('ACTIVE');
+  });
+
+  it('a plain reply to a subject about férias is a reply', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const mail = incoming({
+      from: e.email,
+      subject: 'RES: Promoção de férias para a Acme',
+      text: 'Tenho interesse, me liga amanhã.',
+    });
+
+    await poll(box.id, [mail]);
+
+    expect((await replyOf(box.id, mail.messageId)).kind).toBe('NEW');
+    expect((await deal(e.dealId)).stage).toBe('REPLIED');
+  });
+
+  it('a snippet never cuts an emoji in two', async () => {
+    const box = await mailbox();
+    const mail = incoming({
+      from: `emoji-${makeId(6)}@nowhere.test`,
+      text: `${'a'.repeat(499)}😀 and more`,
+    });
+
+    await poll(box.id, [mail]);
+
+    expect((await replyOf(box.id, mail.messageId)).snippet).toBe(
+      `${'a'.repeat(499)}😀`
+    );
+    expect(
+      (
+        await ctx.prisma.salesMailbox.findUniqueOrThrow({
+          where: { id: box.id },
+        })
+      ).lastUid
+    ).toBe(mail.uid);
+  });
+
+  it('a reply that cannot be saved does not hold back the next one', async () => {
+    const box = await mailbox();
+    const bad = incoming({ from: `bad-${makeId(6)}@nowhere.test` });
+    const good = incoming({ from: `good-${makeId(6)}@nowhere.test` });
+    vi.spyOn(ctx.outreach, 'createReply').mockRejectedValueOnce(
+      new Error('This row cannot be written')
+    );
+
+    await poll(box.id, [bad, good]);
+
+    expect(
+      await ctx.prisma.salesReply.findMany({
+        where: { mailboxId: box.id },
+        select: { messageId: true },
+      })
+    ).toEqual([{ messageId: good.messageId }]);
+    expect(
+      (
+        await ctx.prisma.salesMailbox.findUniqueOrThrow({
+          where: { id: box.id },
+        })
+      ).lastUid
+    ).toBe(good.uid);
+  });
+
+  it('a lost database connection reads the reply again on the next poll', async () => {
+    const box = await mailbox();
+    const first = incoming({ from: `first-${makeId(6)}@nowhere.test` });
+    const second = incoming({ from: `second-${makeId(6)}@nowhere.test` });
+    vi.spyOn(ctx.outreach, 'createReply').mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError(
+        'Server has closed the connection.',
+        {
+          code: 'P1017',
+          clientVersion: 'test',
+        }
+      )
+    );
+
+    await poll(box.id, [first, second]);
+
+    expect(
+      await ctx.prisma.salesReply.count({ where: { mailboxId: box.id } })
+    ).toBe(0);
+    expect(
+      (
+        await ctx.prisma.salesMailbox.findUniqueOrThrow({
+          where: { id: box.id },
+        })
+      ).lastUid
+    ).toBe(first.uid - 1);
+
+    await poll(box.id, [first, second]);
+    expect(
+      await ctx.prisma.salesReply.count({ where: { mailboxId: box.id } })
+    ).toBe(2);
   });
 
   it('engagement 60 decays to 36 after 30 days', () => {
