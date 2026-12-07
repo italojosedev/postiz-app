@@ -3,11 +3,14 @@
 import { FC, ReactNode, useId, useState } from 'react';
 import dayjs from 'dayjs';
 import copy from 'copy-to-clipboard';
+import { useSWRConfig } from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import {
+  AD_LEAD_SOURCES_KEY,
+  AD_SALES_SOURCES_KEY,
   adSourceActions,
   AdLeadSourceView,
   AdSalesGateway,
@@ -254,6 +257,7 @@ export const ConnectSourceDialog: FC<{
   const t = useT();
   const fetch = useFetch();
   const toaster = useToaster();
+  const { mutate } = useSWRConfig();
   const help = useTrackingHelp();
   const copyOf = useGatewayCopy()[gateway.gateway];
   const id = useId();
@@ -296,6 +300,7 @@ export const ConnectSourceDialog: FC<{
       const answer = result.data;
       if ('source' in answer) {
         setConnected(answer.source);
+        await mutate(AD_SALES_SOURCES_KEY);
         return;
       }
       const { reason, message } = answer;
@@ -519,6 +524,7 @@ export const ConnectLeadDialog: FC<{
   const t = useT();
   const fetch = useFetch();
   const toaster = useToaster();
+  const { mutate } = useSWRConfig();
   const id = useId();
   const { data: organizations } = useAdOrganizations();
   const [orgId, setOrgId] = useState(organizationId || '');
@@ -552,6 +558,7 @@ export const ConnectLeadDialog: FC<{
       }
       if ('source' in result.data) {
         setConnected(result.data.source);
+        await mutate(AD_LEAD_SOURCES_KEY);
         return;
       }
       setError(

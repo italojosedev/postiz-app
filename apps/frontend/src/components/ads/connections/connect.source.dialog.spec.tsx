@@ -19,6 +19,7 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
 const toast = vi.hoisted(() => vi.fn());
 const copy = vi.hoisted(() => vi.fn());
 const openModal = vi.hoisted(() => vi.fn());
+const swrMutate = vi.hoisted(() => vi.fn());
 const useAdSalesSources = vi.hoisted(() => vi.fn());
 const useAdLeadSources = vi.hoisted(() => vi.fn());
 const actions = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('copy-to-clipboard', () => ({ default: copy }));
+vi.mock('swr', () => ({ useSWRConfig: () => ({ mutate: swrMutate }) }));
 vi.mock('@gitroom/react/toaster/toaster', () => ({
   useToaster: () => ({ show: toast }),
 }));
@@ -52,6 +54,8 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useAdSalesSources,
   useAdLeadSources,
   adSourceActions: () => actions,
+  AD_SALES_SOURCES_KEY: 'ads-sales-sources',
+  AD_LEAD_SOURCES_KEY: 'ads-lead-sources',
 }));
 
 import type { AdSalesGatewayView } from '@gitroom/frontend/components/ads/ads.hooks';
@@ -151,6 +155,8 @@ describe('ConnectSourceDialog', () => {
       })
     );
     await screen.findByText('Key accepted');
+    // Connections, #10 and the form checks read the new source at once
+    expect(swrMutate).toHaveBeenCalledWith('ads-sales-sources');
     expect(screen.getByText('Gamelo Inc. · acct_1N … 4Xq2 · USD')).toBeTruthy();
     expect(screen.getByText('Webhook created')).toBeTruthy();
     expect(
@@ -190,6 +196,8 @@ describe('ConnectSourceDialog', () => {
       (screen.getByLabelText('Restricted key') as HTMLInputElement).value
     ).toBe('');
     expect(screen.queryByText('Key accepted')).toBeNull();
+    // Nothing changed, so the lists are not read again
+    expect(swrMutate).not.toHaveBeenCalled();
   });
 
   it('a refused key shows the server message, or the gateway line without one', async () => {
@@ -385,6 +393,7 @@ describe('ConnectLeadDialog', () => {
     }
     expect(screen.getByText('Address created for ALYA')).toBeTruthy();
     expect(screen.getByText('Waiting for the first lead')).toBeTruthy();
+    expect(swrMutate).toHaveBeenCalledWith('ads-lead-sources');
     fireEvent.click(screen.getByText('Copy'));
     expect(copy).toHaveBeenCalledWith(
       'https://api.example.com/ads-hooks/leads/abc'
@@ -406,5 +415,7 @@ describe('ConnectLeadDialog', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'ALYA already has a lead source. Disconnect it first.'
     );
+    // Nothing changed, so the lists are not read again
+    expect(swrMutate).not.toHaveBeenCalled();
   });
 });

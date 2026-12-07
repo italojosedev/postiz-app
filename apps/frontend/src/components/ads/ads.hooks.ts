@@ -740,6 +740,11 @@ export const useAdSalesGateways = () => {
   return useSWR<AdSalesGatewayView[]>('ads-sales-gateways', load);
 };
 
+// Connections, #10 and the form checks all read these; a connect dialog
+// revalidates them with SWR `mutate`
+export const AD_SALES_SOURCES_KEY = 'ads-sales-sources';
+export const AD_LEAD_SOURCES_KEY = 'ads-lead-sources';
+
 // refresh: read again every that many ms, while a connect dialog waits for
 // the first order
 export const useAdSalesSources = (refresh?: number) => {
@@ -747,7 +752,7 @@ export const useAdSalesSources = (refresh?: number) => {
   const load = useCallback(async () => {
     return adsAccountsList(await fetch('/ads/sales-sources'));
   }, []);
-  return useSWR<AdSalesSourceView[]>('ads-sales-sources', load, {
+  return useSWR<AdSalesSourceView[]>(AD_SALES_SOURCES_KEY, load, {
     refreshInterval: refresh || 0,
   });
 };
@@ -757,7 +762,7 @@ export const useAdLeadSources = (refresh?: number) => {
   const load = useCallback(async () => {
     return adsAccountsList(await fetch('/ads/lead-sources'));
   }, []);
-  return useSWR<AdLeadSourceView[]>('ads-lead-sources', load, {
+  return useSWR<AdLeadSourceView[]>(AD_LEAD_SOURCES_KEY, load, {
     refreshInterval: refresh || 0,
   });
 };
