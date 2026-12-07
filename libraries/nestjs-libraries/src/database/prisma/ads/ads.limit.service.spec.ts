@@ -382,7 +382,8 @@ describe('AdsLimitService', () => {
         select: { id: true },
       });
 
-    expect(await limit.check(ctx.a.id)).toBe('ok');
+    // the first check also writes the LIMIT_REACHED this cut never got
+    expect(await limit.check(ctx.a.id)).toBe('cut');
     expect(await limit.check(ctx.a.id)).toBe('ok');
 
     expect(await alerts(AdAlertKind.TURN_OFF_FAILED)).toEqual([
@@ -518,5 +519,57 @@ describe('AdsLimitService', () => {
     // B has no limit, but a campaign off for one
     await ctx.seedCampaign(ctx.b.id, { status: AdCampaignStatus.OFF_LIMIT });
     expect(await limit.orgs()).toContain(ctx.b.id);
+  });
+
+  it('a release that lost the race to another one counts what the other brought back', async () => {
+    // 17 days left: 300.00 holds one 10.00 a day campaign, not two
+    await setLimit(30000);
+    const older = await seed(AdCampaignStatus.OFF_LIMIT, {
+      startedAt: new Date(2026, 10, 1),
+      offLimitAt: new Date(2026, 11, 14),
+    });
+    const newer = await seed(AdCampaignStatus.OFF_LIMIT, {
+      startedAt: new Date(2026, 10, 20),
+      offLimitAt: new Date(2026, 11, 14),
+    });
+    // another release (the hourly check, an admin saving the limits) brings
+    // the older one back first, so this one's guarded write finds nothing
+    const real = ctx.repository.release.bind(ctx.repository);
+    vi.spyOn(ctx.repository, 'release').mockImplementationOnce(
+      async (id: string) => {
+        await real(id);
+
+        return false;
+      }
+    );
+
+    expect(await limit.release(ctx.a.id)).toBe(0);
+
+    expect((await campaign(older)).status).toBe(AdCampaignStatus.APPROVED);
+    expect((await campaign(newer)).status).toBe(AdCampaignStatus.OFF_LIMIT);
+    expect(requested).toEqual([]);
+  });
+
+  it('a check after a cut whose alert was lost writes the alert, not a warning', async () => {
+    await setLimit(10000);
+    // the attempt that cut stopped before its alert: OFF_LIMIT since this
+    // hour, nothing written
+    const id = await seed(AdCampaignStatus.OFF_LIMIT, {
+      dailyBudgetCents: 12000,
+      offLimitAt: new Date(2026, 11, 15, 11, 30),
+    });
+    await spend(id, new Date(2026, 11, 14), 9000);
+
+    expect(await limit.check(ctx.a.id)).toBe('cut');
+    expect(await limit.check(ctx.a.id)).toBe('ok');
+
+    expect(await alerts(AdAlertKind.LIMIT_REACHED)).toEqual([
+      {
+        key: `limit-reached:${ctx.a.id}:2026-12:10000`,
+        adCampaignId: null,
+        data: { limitCents: 10000, spentCents: 9000, campaigns: 1 },
+      },
+    ]);
+    expect(await alerts(AdAlertKind.LIMIT_WARNING)).toEqual([]);
   });
 });

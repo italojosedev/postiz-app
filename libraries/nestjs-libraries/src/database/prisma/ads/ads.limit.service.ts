@@ -57,11 +57,13 @@ export class AdsLimitService {
   }
 
   // C2-6: the OFF_LIMIT campaigns come back one by one, the oldest started
-  // first, while each still fits; the others stay off. The number back
+  // first, while each still fits; the others stay off. The limit is read
+  // again for each one, so what another release brought back meanwhile
+  // counts. The number back
   async release(orgId: string) {
     let released = 0;
-    let view = await this._adsService.limitView(orgId);
     for (const campaign of await this._adsRepository.offLimit(orgId)) {
+      const view = await this._adsService.limitView(orgId);
       if (!this._adsService.fits(view, campaign.dailyBudgetCents).fits) {
         continue;
       }
@@ -72,7 +74,6 @@ export class AdsLimitService {
       // a sync that cannot be asked for now is asked again by reconcile
       await this._adsSyncService.request(campaign.id);
       released++;
-      view = await this._adsService.limitView(orgId);
     }
 
     return released;
@@ -123,29 +124,44 @@ export class AdsLimitService {
     }
 
     const month = monthOf(now);
+    const reached = (campaigns: number) =>
+      this._adsRepository.saveAlert({
+        organizationId: orgId,
+        kind: AdAlertKind.LIMIT_REACHED,
+        key: `limit-reached:${orgId}:${month}:${view.limitCents}`,
+        data: {
+          limitCents: view.limitCents,
+          spentCents: view.spentCents,
+          campaigns,
+        },
+      });
     if (
       view.spentCents + (MARGIN_HOURS * view.activeDailyCents) / 24 >=
       view.limitCents
     ) {
       const ids = await this._adsRepository.cutForLimit(orgId, now);
       if (ids.length) {
+        // before the syncs, so an attempt that stops after the cut still
+        // has its alert
+        await reached(ids.length);
         for (const id of ids) {
           // a sync that cannot be asked for now is asked again by reconcile
           await this._adsSyncService.request(id);
         }
-        await this._adsRepository.saveAlert({
-          organizationId: orgId,
-          kind: AdAlertKind.LIMIT_REACHED,
-          key: `limit-reached:${orgId}:${month}:${view.limitCents}`,
-          data: {
-            limitCents: view.limitCents,
-            spentCents: view.spentCents,
-            campaigns: ids.length,
-          },
-        });
 
         return 'cut';
       }
+    }
+
+    // a cut of this month without its alert (the attempt stopped in
+    // between): the next check writes it, and no warning
+    const cutThisMonth = off.filter(
+      ({ offLimitAt }) => offLimitAt && offLimitAt >= monthStart
+    ).length;
+    if (!view.reached && cutThisMonth) {
+      await reached(cutThisMonth);
+
+      return 'cut';
     }
 
     // no warning once the limit was reached this month
