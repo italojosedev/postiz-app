@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
+import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
 
 // Named apart from the SalesActivity model (the deal timeline). An activity
 // on main can never change its parameters, so every one takes a single object
@@ -11,7 +12,8 @@ import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sa
 export class SalesTasksActivity {
   constructor(
     private _prospectService: ProspectService,
-    private _salesService: SalesService
+    private _salesService: SalesService,
+    private _salesMailboxService: SalesMailboxService
   ) {}
 
   @ActivityMethod()
@@ -46,5 +48,21 @@ export class SalesTasksActivity {
   @ActivityMethod()
   async sweepSalesWinBack(_: Record<string, never>) {
     return this._salesService.sweepWinBack();
+  }
+
+  // The mailbox workflow's tick: what to send now, and how long to wait
+  @ActivityMethod()
+  async dueSalesMessages({ mailboxId }: { mailboxId: string }) {
+    return this._salesMailboxService.due(mailboxId);
+  }
+
+  @ActivityMethod()
+  async sendSalesMessage({ messageId }: { messageId: string }) {
+    return this._salesMailboxService.send({ messageId });
+  }
+
+  @ActivityMethod()
+  async pollSalesReplies({ mailboxId }: { mailboxId: string }) {
+    return this._salesMailboxService.poll({ mailboxId });
   }
 }

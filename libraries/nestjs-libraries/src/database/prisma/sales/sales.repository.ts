@@ -428,6 +428,16 @@ export class SalesRepository {
     });
   }
 
+  // The member's own time zone, null when they never set one
+  async memberTimezone(orgId: string, userId: string) {
+    const row = await this._userOrganization.model.userOrganization.findFirst({
+      where: { organizationId: orgId, userId, disabled: false },
+      select: { user: { select: { timezoneName: true } } },
+    });
+
+    return row?.user.timezoneName ?? null;
+  }
+
   // Enabled members of the organization
   async members(orgId: string) {
     const rows = await this._userOrganization.model.userOrganization.findMany({

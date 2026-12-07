@@ -70,6 +70,14 @@ export class SalesOutreachRepository {
     });
   }
 
+  // By id only, for the mailbox workflow: the caller has no organization
+  findMailbox(id: string) {
+    return this._mailbox.model.salesMailbox.findFirst({
+      where: { id, deletedAt: null },
+      select: MAILBOX_VIEW,
+    });
+  }
+
   // The only read that returns the encrypted credentials; services only
   async getMailboxSecret(id: string) {
     const row = await this._mailbox.model.salesMailbox.findFirst({
@@ -196,7 +204,11 @@ export class SalesOutreachRepository {
 
   listEnrollments(
     orgId: string,
-    where: { status?: SalesEnrollmentStatus; contactId?: string } = {}
+    where: {
+      status?: SalesEnrollmentStatus;
+      contactId?: string;
+      mailboxId?: string;
+    } = {}
   ) {
     return this._enrollment.model.salesEnrollment.findMany({
       where: { ...where, organizationId: orgId },
@@ -259,6 +271,40 @@ export class SalesOutreachRepository {
     });
   }
 
+  // Messages not sent yet of these enrollments: they will never go out
+  async skipUnsent(orgId: string, enrollmentIds: string[], reason: string) {
+    const { count } = await this._outbox.model.salesOutboxMessage.updateMany({
+      where: {
+        organizationId: orgId,
+        enrollmentId: { in: enrollmentIds },
+        status: { in: ['WAITING_APPROVAL', 'APPROVED'] },
+      },
+      data: { status: 'SKIPPED', reason },
+    });
+
+    return count;
+  }
+
+  // What left the mailbox since a time: a bounced message was sent too
+  async countSent(mailboxId: string, since: Date) {
+    const rows = await this._outbox.model.salesOutboxMessage.groupBy({
+      by: ['status'],
+      where: {
+        mailboxId,
+        status: { in: ['SENT', 'BOUNCED'] },
+        sentAt: { gte: since },
+      },
+      _count: { _all: true },
+    });
+    const bounced =
+      rows.find((row) => row.status === 'BOUNCED')?._count._all ?? 0;
+
+    return {
+      sent: rows.reduce((sum, row) => sum + row._count._all, 0),
+      bounced,
+    };
+  }
+
   // The claim before the SMTP call: only one caller gets a 1
   async claimForSending(id: string) {
     const { count } = await this._outbox.model.salesOutboxMessage.updateMany({
@@ -308,6 +354,12 @@ export class SalesOutreachRepository {
       where: { organizationId: orgId },
       orderBy: { receivedAt: 'desc' },
       take,
+    });
+  }
+
+  countReplies(mailboxId: string, since: Date) {
+    return this._reply.model.salesReply.count({
+      where: { mailboxId, receivedAt: { gte: since } },
     });
   }
 
