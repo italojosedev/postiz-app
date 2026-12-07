@@ -159,6 +159,8 @@ describe('Sales repositories', () => {
     for (const row of rows) {
       expect(Object.keys(row).sort()).toEqual([
         'provider',
+        'scraperOptInAt',
+        'scraperOptInById',
         'status',
         'updatedAt',
       ]);

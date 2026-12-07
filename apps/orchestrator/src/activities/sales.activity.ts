@@ -47,6 +47,22 @@ export class SalesTasksActivity {
     return this._prospectService.failSearch({ searchId, reason, customer });
   }
 
+  // The free scraper's search: a job that is started, checked and collected
+  @ActivityMethod()
+  async startScraperSearch({ searchId }: { searchId: string }) {
+    return this._prospectService.startScraper({ searchId });
+  }
+
+  @ActivityMethod()
+  async checkScraperSearch({ searchId }: { searchId: string }) {
+    return this._prospectService.checkScraper({ searchId });
+  }
+
+  @ActivityMethod()
+  async collectScraperSearch({ searchId }: { searchId: string }) {
+    return this._prospectService.collectScraper({ searchId });
+  }
+
   @ActivityMethod()
   async sweepSalesWinBack(_: Record<string, never>) {
     return this._salesService.sweepWinBack();

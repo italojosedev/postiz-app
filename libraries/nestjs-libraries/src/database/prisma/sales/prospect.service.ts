@@ -109,6 +109,7 @@ export const WIN_BACK_DAYS: Record<SalesLostReason, number | null> = {
 
 const NEAR_RATIO = 0.8;
 const KEY_ROLE = 'search';
+const SCRAPER_ROLE = 'scraper';
 const CNPJ_ROLE = 'cnpj';
 // thrown as non retryable: a retry would bill the source again for nothing
 const STOP = 'prospect_search_stop';
@@ -135,6 +136,12 @@ export type SalesSourcesView = {
     updatedAt: string | null;
   };
   usage: UsageMeterView[];
+  scraper: {
+    available: boolean;
+    on: boolean;
+    optInAt: string | null;
+    optInBy: string | null;
+  };
 };
 
 export type ProspectEstimate = {
@@ -324,11 +331,22 @@ export class ProspectService {
     return this._prospectSourceManager.byRole(KEY_ROLE)!;
   }
 
+  // The provider that searches with a job, the free scraper
+  private _scraperSource() {
+    return this._prospectSourceManager.byRole(SCRAPER_ROLE);
+  }
+
   async sources(orgId: string): Promise<SalesSourcesView> {
     const { identifier } = this._searchSource();
-    const account = (await this._prospectRepository.accounts(orgId)).find(
-      (a) => a.provider === identifier
-    );
+    const accounts = await this._prospectRepository.accounts(orgId);
+    const account = accounts.find((a) => a.provider === identifier);
+    const scraper = this._scraperSource();
+    const optIn = accounts.find((a) => a.provider === scraper?.identifier);
+    const optInBy = optIn?.scraperOptInById
+      ? (await this._salesRepository.members(orgId)).find(
+          (member) => member.id === optIn.scraperOptInById
+        )?.name
+      : null;
 
     return {
       google: {
@@ -337,7 +355,45 @@ export class ProspectService {
         updatedAt: account?.updatedAt.toISOString() ?? null,
       },
       usage: await this._meters(orgId),
+      scraper: {
+        available: !!scraper?.instance.isAvailable?.(),
+        on: !!optIn,
+        optInAt: optIn?.scraperOptInAt?.toISOString() ?? null,
+        optInBy: optInBy ?? null,
+      },
     };
+  }
+
+  // Admin only: the organization chooses to use the scraper, and who and
+  // when is kept
+  async setScraper(orgId: string, userId: string, on: boolean) {
+    const role = await this._salesRepository.memberRole(orgId, userId);
+    if (!role || !['ADMIN', 'SUPERADMIN'].includes(role)) {
+      throw new HttpException(
+        'Only an admin of this organization can do this.',
+        403
+      );
+    }
+
+    const scraper = this._scraperSource();
+    if (on && !scraper?.instance.isAvailable?.()) {
+      throw new HttpException('The free scraper is not available', 400);
+    }
+
+    if (on) {
+      await this._prospectRepository.saveScraperOptIn(
+        orgId,
+        scraper!.identifier,
+        userId
+      );
+    } else if (scraper) {
+      await this._prospectRepository.softDeleteAccount(
+        orgId,
+        scraper.identifier
+      );
+    }
+
+    return this.sources(orgId);
   }
 
   async saveGoogleKey(orgId: string, apiKey: string) {
@@ -473,7 +529,21 @@ export class ProspectService {
     body: ProspectSearchDto
   ): Promise<StartSearchResult> {
     const estimate = await this.estimate(orgId, body.limit);
-    const reason = estimate.noKey
+    // the free scraper takes over when there is no key or the free quota is used
+    const useScraper =
+      body.confirm === 'use_scraper' && (estimate.noKey || estimate.passesFree);
+    const scraper = useScraper ? this._scraperSource() : undefined;
+    if (
+      useScraper &&
+      (!scraper?.instance.isAvailable?.() ||
+        !(await this._prospectRepository.getAccount(orgId, scraper.identifier)))
+    ) {
+      throw new HttpException('Turn on the free scraper in Sources first', 400);
+    }
+
+    const reason = useScraper
+      ? null
+      : estimate.noKey
       ? 'NO_KEY'
       : estimate.passesFree && body.confirm !== 'continue_on_key'
       ? 'PASSES_FREE'
@@ -498,7 +568,7 @@ export class ProspectService {
 
     const { id } = await this._prospectRepository.createSearch(orgId, userId, {
       planId: body.planId,
-      provider: this._searchSource().identifier,
+      provider: (scraper ?? this._searchSource()).identifier,
       query: {
         text: body.text,
         city: body.city,
@@ -510,17 +580,20 @@ export class ProspectService {
     });
 
     try {
-      await client.workflow.start('salesProspectSearchWorkflow', {
-        workflowId: `sales_search_${id}`,
-        taskQueue: 'main',
-        args: [{ searchId: id }],
-        typedSearchAttributes: new TypedSearchAttributes([
-          {
-            key: organizationId,
-            value: orgId,
-          },
-        ]),
-      });
+      await client.workflow.start(
+        scraper ? 'salesScraperSearchWorkflow' : 'salesProspectSearchWorkflow',
+        {
+          workflowId: `sales_search_${id}`,
+          taskQueue: 'main',
+          args: [{ searchId: id }],
+          typedSearchAttributes: new TypedSearchAttributes([
+            {
+              key: organizationId,
+              value: orgId,
+            },
+          ]),
+        }
+      );
     } catch (err) {
       // no workflow means nothing will ever finish the search
       console.error(`Prospect search ${id} could not start:`, err);
@@ -650,6 +723,16 @@ export class ProspectService {
       return this._stopSearch(searchId, err.message);
     }
 
+    return this._saveCandidates(orgId, searchId, found);
+  }
+
+  // The same rules for every source: one candidate per new place, none for a
+  // place discarded before, a retried step keeps the ones already created
+  private async _saveCandidates(
+    orgId: string,
+    searchId: string,
+    found: RawCandidate[]
+  ) {
     const places = [
       ...new Map(found.map((place) => [place.sourceRef, place])).values(),
     ];
@@ -682,6 +765,102 @@ export class ProspectService {
     });
 
     return { candidateIds };
+  }
+
+  // Workflow step of a job source: starts the job and keeps its id on the search
+  async startScraper({ searchId }: { searchId: string }) {
+    const search = await this._prospectRepository.getSearchById(searchId);
+    if (!search) {
+      return { jobId: null };
+    }
+
+    const query = search.query as ProspectSearchQuery;
+    if (query.jobId) {
+      // a retried step does not start a second job
+      return { jobId: query.jobId };
+    }
+
+    const source = await this._jobSource(search.organizationId, search);
+    try {
+      const { jobId } = await source.instance.startJob!(source.apiKey, query);
+      await this._prospectRepository.updateSearch(searchId, {
+        query: { ...query, jobId } as Prisma.InputJsonValue,
+      });
+
+      return { jobId };
+    } catch (err) {
+      if (!(err instanceof ProspectSourceError)) {
+        throw err;
+      }
+
+      return this._stopSearch(searchId, err.message);
+    }
+  }
+
+  // Workflow step: where the job is. A failed job ends the search
+  async checkScraper({ searchId }: { searchId: string }) {
+    const search = await this._prospectRepository.getSearchById(searchId);
+    const jobId = (search?.query as ProspectSearchQuery | undefined)?.jobId;
+    if (!search || !jobId) {
+      return { status: 'failed' as const };
+    }
+
+    const source = await this._jobSource(search.organizationId, search);
+    const status = await source.instance.jobStatus!(source.apiKey, jobId);
+    if (status === 'failed') {
+      return this._stopSearch(searchId, 'The scraper did not finish');
+    }
+
+    return { status };
+  }
+
+  // Workflow step: the rows of the finished job become candidates, with the
+  // rules of runSearch
+  async collectScraper({ searchId }: { searchId: string }) {
+    const search = await this._prospectRepository.getSearchById(searchId);
+    const query = search?.query as ProspectSearchQuery | undefined;
+    if (!search || !query?.jobId) {
+      return { candidateIds: [] as string[] };
+    }
+
+    const orgId = search.organizationId;
+    const existing = await this._prospectRepository.candidates(
+      orgId,
+      searchId,
+      'all'
+    );
+    if (existing.length) {
+      // the job is deleted once read: a retried step keeps what it created
+      return { candidateIds: existing.map((candidate) => candidate.id) };
+    }
+
+    const source = await this._jobSource(orgId, search);
+    let found: RawCandidate[];
+    try {
+      found = await source.instance.jobResults!(source.apiKey, query.jobId);
+    } catch (err) {
+      if (!(err instanceof ProspectSourceError)) {
+        throw err;
+      }
+
+      return this._stopSearch(searchId, err.message);
+    }
+
+    return this._saveCandidates(orgId, searchId, found.slice(0, query.limit));
+  }
+
+  // The source of a job search, or the search ends: it was turned off or the
+  // instance lost its URL since the search started
+  private async _jobSource(orgId: string, search: ProspectSearch) {
+    const source = await this._connected(orgId, search.provider);
+    if (!source?.instance.startJob || !source.instance.isAvailable?.()) {
+      return this._stopSearch(
+        search.id,
+        'The source of this search is not connected'
+      );
+    }
+
+    return source;
   }
 
   // Workflow step: details, website, CNPJ, dedupe and Fit of one candidate
@@ -741,6 +920,11 @@ export class ProspectService {
       }
       company = fillMissing(company, details.candidates[0]);
     }
+
+    // an e-mail the source found with the place (the scraper reads it from the site)
+    company = fillMissing(company, {
+      email: (company.extra as { emails?: string[] } | undefined)?.emails?.[0],
+    });
 
     const enriched = await this.enrichCompanyData(company);
     company = enriched.company;
@@ -1107,7 +1291,12 @@ export class ProspectService {
     };
     const isGoogle = search.provider !== 'csv';
     const source = {
-      source: search.provider,
+      // a scraper search makes a company of "scraper", whichever its provider
+      source: this._prospectSourceManager
+        .get(search.provider)
+        ?.roles.includes(SCRAPER_ROLE)
+        ? SCRAPER_ROLE
+        : search.provider,
       sourceRef: isGoogle ? candidate.sourceRef : query.origin,
       sourceFetchedAt: new Date(),
       legalBasis: query.legalBasis || 'LEGITIMATE_INTEREST',

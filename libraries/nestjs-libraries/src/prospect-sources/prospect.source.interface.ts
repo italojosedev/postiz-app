@@ -31,7 +31,7 @@ export interface ProspectQuery {
   limit: number;
 }
 
-export type ProspectSourceRole = 'search' | 'cnpj';
+export type ProspectSourceRole = 'search' | 'cnpj' | 'scraper';
 
 // A source call that failed after billable calls were already made: `usage`
 // is what was spent, so the caller can still record it, and `message` is the
@@ -62,6 +62,15 @@ export abstract class ProspectSourceAbstract {
     apiKey: string,
     refs: string[]
   ): Promise<{ candidates: RawCandidate[]; usage: UsageLine[] }>;
+  // A source that answers with a job: start it, poll it, read its rows
+  startJob?(apiKey: string, query: ProspectQuery): Promise<{ jobId: string }>;
+  jobStatus?(
+    apiKey: string,
+    jobId: string
+  ): Promise<'running' | 'done' | 'failed'>;
+  jobResults?(apiKey: string, jobId: string): Promise<RawCandidate[]>;
+  // False when the instance lacks what the source needs (default: available)
+  isAvailable?(): boolean;
   // The billable calls a search for `limit` businesses makes, per SKU
   callsNeeded?(limit: number): UsageLine[];
   // The billable calls `details` makes for `count` refs, per SKU

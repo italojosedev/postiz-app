@@ -58,6 +58,6 @@ export class ProspectSearchDto extends ProspectEstimateDto {
   planId?: string;
 
   @IsOptional()
-  @IsIn(['continue_on_key'])
-  confirm?: 'continue_on_key';
+  @IsIn(['continue_on_key', 'use_scraper'])
+  confirm?: 'continue_on_key' | 'use_scraper';
 }

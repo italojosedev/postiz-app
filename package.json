@@ -149,6 +149,7 @@
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "copy-to-clipboard": "^3.3.3",
+    "csv-parse": "^7.0.3",
     "dayjs": "1.11.19",
     "dotenv": "^16.5.0",
     "dotenv-cli": "^8.0.0",
