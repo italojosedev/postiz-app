@@ -7,6 +7,7 @@ import {
 import { TemporalService } from 'nestjs-temporal-core';
 import {
   SalesEnrollment,
+  SalesOutboxStatus,
   SalesPipeline,
   SalesSequenceStep,
   SalesStage,
@@ -51,6 +52,12 @@ const DEAL_DELETED = 'Deal deleted';
 const COULD_NOT_START = 'Could not start';
 const ON_OPT_OUT_LIST = 'On the opt-out list';
 const NO_EMAIL = 'The contact has no e-mail';
+// An e-mail in one of these is never resent, so its enrollment stops
+const EMAIL_ENDED: Partial<Record<SalesOutboxStatus, string>> = {
+  BLOCKED: 'E-mail blocked',
+  BOUNCED: 'E-mail bounced',
+  FAILED: 'E-mail failed',
+};
 // What a person writes on the deal that marks a TASK step as done
 const TASK_DONE_KINDS = ['NOTE', 'STAGE', 'WON', 'LOST'];
 // The win-back stages a sequence moves on to IN_SEQUENCE
@@ -497,6 +504,9 @@ export class SalesSequenceService {
       const completed = previous
         ? await this._completedAt(enrollment, previous, now)
         : enrollment.startedAt;
+      if (completed === null) {
+        return { next: 'done' };
+      }
       if (typeof completed === 'number') {
         return { next: 'wait', ms: completed };
       }
@@ -672,12 +682,13 @@ export class SalesSequenceService {
 
   // When the step started last was completed, or how long to wait for it:
   // an e-mail sent or skipped, a task followed by a note or a stage change
-  // (or taken as done after TASK_DONE_AFTER_DAYS)
+  // (or taken as done after TASK_DONE_AFTER_DAYS). null when its e-mail can
+  // no longer go out, which stops the enrollment
   private async _completedAt(
     enrollment: SalesEnrollment,
     step: SalesSequenceStep,
     now: Date
-  ): Promise<Date | number> {
+  ): Promise<Date | number | null> {
     const recheck = ENROLLMENT_RECHECK_HOURS * 3_600_000;
     const startedAt = enrollment.lastStepAt ?? enrollment.startedAt;
 
@@ -710,7 +721,21 @@ export class SalesSequenceService {
     if (message.status === 'SENT') {
       return message.sentAt!;
     }
-    return message.status === 'SKIPPED' ? message.updatedAt : recheck;
+    if (message.status === 'SKIPPED') {
+      return message.updatedAt;
+    }
+
+    // Never resent: the sequence cannot go on after it
+    const reason = EMAIL_ENDED[message.status];
+    if (reason) {
+      await this._outreachRepository.stopEnrollment(
+        enrollment.organizationId,
+        enrollment.id,
+        reason
+      );
+      return null;
+    }
+    return recheck;
   }
 
   // The message waits for a person to approve it. It is created at most once

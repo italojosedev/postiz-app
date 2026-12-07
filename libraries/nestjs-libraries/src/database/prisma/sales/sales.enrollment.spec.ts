@@ -419,4 +419,32 @@ describe('Sales enrollment', () => {
         .status
     ).toBe('DONE');
   });
+
+  it('a FAILED previous e-mail stops the enrollment', async () => {
+    const { id, dealId } = await enrollment([D1, D5_REPLY]);
+    await service.advance({ enrollmentId: id }, T0);
+    const [d1] = await messages(id);
+    await ctx.prisma.salesOutboxMessage.update({
+      where: { id: d1.id },
+      data: { status: 'FAILED' },
+    });
+    const waiting = await ctx.seedOutbox(ctx.a.id, {
+      enrollmentId: id,
+      dealId,
+      mailboxId,
+    });
+
+    expect(await service.advance({ enrollmentId: id }, at(10))).toEqual({
+      next: 'done',
+    });
+    expect(
+      await ctx.prisma.salesEnrollment.findUniqueOrThrow({ where: { id } })
+    ).toMatchObject({ status: 'STOPPED', stoppedReason: 'E-mail failed' });
+    expect(
+      await ctx.prisma.salesOutboxMessage.findUniqueOrThrow({
+        where: { id: waiting },
+      })
+    ).toMatchObject({ status: 'SKIPPED', reason: 'E-mail failed' });
+    expect(await messages(id)).toHaveLength(2);
+  });
 });
