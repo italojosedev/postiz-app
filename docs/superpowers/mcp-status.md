@@ -28,7 +28,7 @@ Last update: 2026-12-07
 | 2 | MCP pages (intro, connect, actions, examples) and the tools sync check | Done, 1 fix round | `b93a9ab2`, `925b18aa` |
 | 3 | Content: Usar o Postiz | Done, review clean | `15ba6fc6` |
 | 4 | Content: Marca, agente e aprovações | Done, review clean | `2d89467f` |
-| 5 | Content: Ads e Vendas | Not started | — |
+| 5 | Content: Ads e Vendas | Done, review clean | `7880506a` |
 | 6 | Content: Automações e configurações; final index | Not started | — |
 
 ## Decisions taken during the work (changes to the approved spec)
@@ -42,6 +42,8 @@ Last update: 2026-12-07
 
 - Approvals campaigns are only created through the API (`POST /campaigns`); nothing in the app or the agent creates them today. Stage 3 adds the MCP path.
 - Approving a campaign schedules posts only; its Meta Ads budget creates no ad.
+- Sales group B is not in `dev`: merge `5dbf8a2f` brought only its plan doc. The help documents it as Em breve.
+- Ads and Sales screens have no pt translation keys (they show in English); ad spend is 0 on `dev` until C2, so the hard stop is not active yet.
 - Clipping has no screen; it runs through the Agent, the MCP or the public API on installs with the video services.
 
 ## Small items for the final review
