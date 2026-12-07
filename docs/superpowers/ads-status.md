@@ -12,7 +12,7 @@ Last update: 2026-12-07
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
-| C2 | Hourly metrics, hard spending limit, monthly reset | Tasks 1-8 done and reviewed; final review done with 1 fix wave, on `feat/ads-c2-metrics`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
+| C2 | Hourly metrics, hard spending limit, monthly reset | Done on `feat/ads-c2-metrics` (final review: 3 important fixed, re-review clean; suite 84 files / 1483 tests). Waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
@@ -30,7 +30,7 @@ Last update: 2026-12-07
 | 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review clean | `bfffafea` |
 | 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review clean | `57c9bf73` |
 | 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review clean | `6c6f56cd` |
-| — | Final review of the whole branch, full test suite | Done, 1 fix wave | `56140795` |
+| — | Final review of the whole branch, full test suite | Done: 3 important fixed, re-review clean, suite 84 / 1483 | `56140795`, `3442c39f` |
 
 ## C1 tasks (branch `feat/ads-c1-platforms`, merged)
 
