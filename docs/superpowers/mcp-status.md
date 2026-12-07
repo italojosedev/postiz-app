@@ -26,7 +26,7 @@ Last update: 2026-12-07
 | 0 | Workspace (`pnpm install`) and this status file | Done | `799fd543` |
 | 1 | Help infrastructure: renderer, registry, page, routes, menu | Done, review clean | `df8c414b` |
 | 2 | MCP pages (intro, connect, actions, examples) and the tools sync check | Done, 1 fix round | `b93a9ab2`, `925b18aa` |
-| 3 | Content: Usar o Postiz | Not started | — |
+| 3 | Content: Usar o Postiz | Done, review clean | `15ba6fc6` |
 | 4 | Content: Marca, agente e aprovações | Not started | — |
 | 5 | Content: Ads e Vendas | Not started | — |
 | 6 | Content: Automações e configurações; final index | Not started | — |
@@ -42,4 +42,5 @@ Last update: 2026-12-07
 
 - Help renderer: `escapeHtml` duplicated from the Brand Hub editor; literal combining-mark range in the slug regex; links can be double-escaped (`&`); callout built by slicing `<p>`.
 - MCP sync test: does not assert code tools are `Disponível`; reads only the first `name = '…'` per file; parse pipeline duplicated. McpSection help link spacing; Desktop step 3 wording.
+- Usar o Postiz pages: search placeholder quoted in pt but shown in English; English-only UI strings not flagged; role names line unverified.
 - In-browser checks of `/help` (menu for ADMIN and USER, redirect, 404, mobile select) go to the PR QA steps.
