@@ -61,6 +61,10 @@ import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/a
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import { MetaAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/meta.ads.provider';
 import { GoogleAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/google.ads.provider';
+import { AdsSalesProviderManager } from '@gitroom/nestjs-libraries/ads/sales/ads.sales.provider.manager';
+import { StripeSalesProvider } from '@gitroom/nestjs-libraries/ads/sales/stripe.sales.provider';
+import { PagarmeSalesProvider } from '@gitroom/nestjs-libraries/ads/sales/pagarme.sales.provider';
+import { MercadoPagoSalesProvider } from '@gitroom/nestjs-libraries/ads/sales/mercadopago.sales.provider';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
@@ -137,6 +141,10 @@ import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources
     AdsProviderManager,
     MetaAdsProvider,
     GoogleAdsProvider,
+    AdsSalesProviderManager,
+    StripeSalesProvider,
+    PagarmeSalesProvider,
+    MercadoPagoSalesProvider,
     BrandHubService,
     BrandContextService,
     MediaService,

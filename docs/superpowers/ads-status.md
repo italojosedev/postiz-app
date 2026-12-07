@@ -24,7 +24,7 @@ Last update: 2026-12-07
 |---|---|---|---|
 | 1 | Data model (sales sources, orders, lead sources, leads), gateway contract, sales repository | Done, review pending | |
 | 2 | Stripe: restricted key, webhook created by Postiz, paid and refunded orders | Done, review pending | |
-| 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Not started | |
+| 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Done, review pending | |
 | 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Not started | |
 | 5 | Sales and lead sources API, orders without tracking | Not started | |
 | 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Not started | |
