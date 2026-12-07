@@ -57,6 +57,18 @@ model Organization {
   adAccounts          AdAccount[]
   campaigns           Campaign[]
   campaignRenderWorker CampaignRenderWorker?
+  salesEnabled        Boolean              @default(false)
+  prospectSourceAccounts ProspectSourceAccount[]
+  prospectUsage       ProspectUsage[]
+  prospectSearches    ProspectSearch[]
+  prospectCandidates  ProspectCandidate[]
+  salesCompanies      SalesCompany[]
+  salesContacts       SalesContact[]
+  salesDeals          SalesDeal[]
+  salesActivities     SalesActivity[]
+  salesSuppressions   SalesSuppression[]
+  salesPlans          SalesPlan[]
+  salesSettings       SalesSettings?
 
   @@index([apiKey])
   @@index([streakSince])
@@ -2235,4 +2247,305 @@ model AdVariant {
   @@unique([adCampaignId, code])
   @@index([copyId])
   @@index([assetId])
+}
+
+enum SalesStage {
+  NEW
+  IN_SEQUENCE
+  REPLIED
+  MEETING
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum SalesWinBackStage {
+  ELIGIBLE
+  REQUALIFY
+  NEW_OFFER
+  IN_SEQUENCE
+  REENGAGED
+  REOPENED
+  CLOSED
+}
+
+enum SalesPipeline {
+  NEW_BUSINESS
+  WIN_BACK
+}
+
+enum SalesReview {
+  PENDING
+  ACCEPTED
+  DISCARDED
+}
+
+enum SalesSuppressionKind {
+  EMAIL
+  PHONE
+  DOMAIN
+}
+
+enum SalesLostReason {
+  PRICE
+  TIMING
+  NO_ANSWER
+  COMPETITOR
+  NOT_ICP
+  OTHER
+}
+
+enum ProspectSearchStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum ProspectSourceStatus {
+  CONNECTED
+  INVALID
+}
+
+model ProspectSourceAccount {
+  id              String               @id @default(uuid())
+  organizationId  String
+  provider        String
+  credentials     String
+  status          ProspectSourceStatus
+  scraperOptInAt  DateTime?
+  scraperOptInById String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deletedAt       DateTime?
+  organization    Organization         @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, provider])
+}
+
+model ProspectUsage {
+  id             String       @id @default(uuid())
+  organizationId String
+  provider       String
+  sku            String
+  month          String
+  count          Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, provider, sku, month])
+}
+
+model ProspectSearch {
+  id             String               @id @default(uuid())
+  organizationId String
+  planId         String?
+  provider       String
+  query          Json
+  status         ProspectSearchStatus @default(RUNNING)
+  found          Int                  @default(0)
+  failure        String?
+  createdById    String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  finishedAt     DateTime?
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+  candidates     ProspectCandidate[]
+
+  @@index([organizationId, createdAt])
+}
+
+model ProspectCandidate {
+  id                String         @id @default(uuid())
+  searchId          String
+  organizationId    String
+  sourceRef         String
+  companyId         String?
+  duplicateOfDealId String?
+  raw               Json
+  fitScore          Int            @default(0)
+  fitParts          Json?
+  review            SalesReview    @default(PENDING)
+  reviewedById      String?
+  reviewedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  organization      Organization   @relation(fields: [organizationId], references: [id])
+  search            ProspectSearch @relation(fields: [searchId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, searchId, review])
+  @@index([organizationId, sourceRef])
+}
+
+model SalesCompany {
+  id              String       @id @default(uuid())
+  organizationId  String
+  name            String
+  legalName       String?
+  cnpj            String?
+  placeId         String?
+  address         String?
+  city            String?
+  lat             Float?
+  lng             Float?
+  phone           String?
+  phoneKey        String?
+  website         String?
+  domainKey       String?
+  rating          Float?
+  reviewsCount    Int?
+  categories      String[]
+  cnae            String?
+  openedAt        DateTime?
+  signals         Json         @default("{}")
+  source          String
+  sourceRef       String?
+  sourceFetchedAt DateTime     @default(now())
+  legalBasis      String
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  deletedAt       DateTime?
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  contacts        SalesContact[]
+  deals           SalesDeal[]
+
+  @@unique([organizationId, placeId])
+  @@unique([organizationId, cnpj])
+  @@index([organizationId, phoneKey])
+  @@index([organizationId, domainKey])
+}
+
+model SalesContact {
+  id                  String        @id @default(uuid())
+  organizationId      String
+  companyId           String?
+  name                String?
+  role                String?
+  email               String?
+  emailKey            String?
+  emailStatus         String?
+  phone               String?
+  phoneKey            String?
+  whatsappOptInAt     DateTime?
+  whatsappOptInSource String?
+  source              String
+  legalBasis          String
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  deletedAt           DateTime?
+  organization        Organization  @relation(fields: [organizationId], references: [id])
+  company             SalesCompany? @relation(fields: [companyId], references: [id])
+  deals               SalesDeal[]
+  activities          SalesActivity[]
+
+  @@index([organizationId, companyId])
+}
+
+model SalesDeal {
+  id             String             @id @default(uuid())
+  organizationId String
+  companyId      String
+  contactId      String?
+  planId         String?
+  pipeline       SalesPipeline
+  stage          SalesStage?
+  furthestStage  SalesStage         @default(NEW)
+  winBackStage   SalesWinBackStage?
+  valueCents     Int?
+  currency       String             @default("BRL")
+  ownerId        String
+  nextActionAt   DateTime?
+  nextAction     String?
+  stageChangedAt DateTime           @default(now())
+  lostReason     SalesLostReason?
+  lostNote       String?
+  reopenedFromId String?
+  winBackOfId    String?            @unique
+  fitScore       Int                @default(0)
+  fitParts       Json?
+  engagement     Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deletedAt      DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  company        SalesCompany       @relation(fields: [companyId], references: [id])
+  contact        SalesContact?      @relation(fields: [contactId], references: [id])
+  plan           SalesPlan?         @relation(fields: [planId], references: [id])
+  winBackOf      SalesDeal?         @relation("salesWinBack", fields: [winBackOfId], references: [id])
+  winBack        SalesDeal?         @relation("salesWinBack")
+  activities     SalesActivity[]
+
+  @@index([organizationId, pipeline, stage])
+  @@index([organizationId, planId])
+  @@index([organizationId, companyId])
+}
+
+model SalesActivity {
+  id             String        @id @default(uuid())
+  organizationId String
+  dealId         String?
+  contactId      String?
+  kind           String
+  body           String?
+  meta           Json?
+  byId           String?
+  at             DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  deal           SalesDeal?    @relation(fields: [dealId], references: [id])
+  contact        SalesContact? @relation(fields: [contactId], references: [id])
+
+  @@index([organizationId, dealId, at])
+}
+
+model SalesSuppression {
+  id             String               @id @default(uuid())
+  organizationId String
+  kind           SalesSuppressionKind
+  valueHash      String
+  valueHint      String
+  reason         String
+  byId           String?
+  at             DateTime             @default(now())
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, kind, valueHash])
+}
+
+model SalesPlan {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  preset         String?
+  goalCents      Int?
+  currency       String       @default("BRL")
+  period         String
+  ticketCents    Int?
+  cycleDays      Int?
+  rates          Json
+  icp            Json
+  markdown       String       @default("")
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  deals          SalesDeal[]
+
+  @@index([organizationId, deletedAt])
+}
+
+model SalesSettings {
+  id              String       @id @default(uuid())
+  organizationId  String       @unique
+  currency        String       @default("BRL")
+  readyFit        Int          @default(70)
+  readyEngagement Int          @default(60)
+  staleDays       Json         @default("{}")
+  winBackDays     Json         @default("{}")
+  skuLimits       Json         @default("{}")
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  organization    Organization @relation(fields: [organizationId], references: [id])
 }

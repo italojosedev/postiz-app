@@ -46,6 +46,10 @@ import { CampaignsRepository } from '@gitroom/nestjs-libraries/database/prisma/c
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
+import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
+import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
@@ -74,10 +78,11 @@ import { ErrorsRepository } from '@gitroom/nestjs-libraries/database/prisma/erro
 import { ErrorsService } from '@gitroom/nestjs-libraries/database/prisma/errors/errors.service';
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
+import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.module';
 
 @Global()
 @Module({
-  imports: [],
+  imports: [ProspectSourceModule],
   controllers: [],
   providers: [
     PrismaService,
@@ -113,6 +118,10 @@ import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/adm
     CampaignsService,
     AdsRepository,
     AdsService,
+    ProspectRepository,
+    SalesRepository,
+    ProspectService,
+    SalesService,
     AdsDraftService,
     AdsAccountsRepository,
     AdsAccountsService,
@@ -155,7 +164,7 @@ import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/adm
     AdminStatsService,
   ],
   get exports() {
-    return this.providers;
+    return [...this.providers, ProspectSourceModule];
   },
 })
 export class DatabaseModule {}

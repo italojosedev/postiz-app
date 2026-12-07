@@ -247,6 +247,20 @@ export class OrganizationRepository {
     });
   }
 
+  setSalesEnabled(orgId: string, salesEnabled: boolean) {
+    return this._organization.model.organization.update({
+      where: {
+        id: orgId,
+      },
+      data: {
+        salesEnabled,
+      },
+      select: {
+        id: true,
+      },
+    });
+  }
+
   async getOrgsByUserId(userId: string) {
     return this._organization.model.organization.findMany({
       where: {

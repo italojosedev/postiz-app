@@ -88,6 +88,10 @@ export class OrganizationService {
     return this._organizationRepository.updateApiKey(orgId);
   }
 
+  setSalesEnabled(orgId: string, enabled: boolean) {
+    return this._organizationRepository.setSalesEnabled(orgId, enabled);
+  }
+
   getTeam(orgId: string) {
     return this._organizationRepository.getTeam(orgId);
   }

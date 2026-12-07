@@ -19,6 +19,7 @@ interface MenuItemInterface {
 
 export const useMenuItem = () => {
   const { isGeneral } = useVariables();
+  const user = useUser();
   const t = useT();
 
   const firstMenu = [
@@ -130,6 +131,30 @@ export const useMenuItem = () => {
       ),
       path: '/ads',
       role: ['ADMIN', 'SUPERADMIN'],
+    },
+    {
+      name: t('sales', 'Sales'),
+      title: t('sales', 'Sales'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M3.5 4.5h17l-6.5 7.5v6l-4 2v-8L3.5 4.5Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/sales',
+      role: ['ADMIN', 'USER', 'SUPERADMIN'],
+      // a superadmin still sees it while it is off, to turn it on
+      hide: !user?.salesEnabled && !user?.isSuperAdmin,
     },
     {
       name: t('approvals', 'Approvals'),
