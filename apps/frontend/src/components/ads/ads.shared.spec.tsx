@@ -20,6 +20,7 @@ vi.mock('next/link', () => ({
 import {
   assetLabel,
   formatAdMoney,
+  formatAdRoas,
   parseAdMoney,
   variantCount,
 } from '@gitroom/frontend/components/ads/ads.format';
@@ -79,6 +80,14 @@ describe('ads money', () => {
     expect(parseAdMoney('-5', 'USD')).toBeNull();
     expect(parseAdMoney('abc', 'USD')).toBeNull();
     expect(parseAdMoney('', 'USD')).toBeNull();
+  });
+
+  it('ROAS is floored to one decimal and flagged below 1.0', () => {
+    // 0.996 never reads 1.0 while it is flagged below break-even
+    expect(formatAdRoas(0.996)).toEqual({ text: '0.9', below: true });
+    expect(formatAdRoas(1.04)).toEqual({ text: '1.0', below: false });
+    expect(formatAdRoas(0)).toEqual({ text: '0.0', below: true });
+    expect(formatAdRoas(2.36)).toEqual({ text: '2.3', below: false });
   });
 
   it('counts variants and labels assets', () => {
@@ -146,6 +155,19 @@ describe('MadeBy and AdStatus', () => {
   it('AdStatus labels the approved campaign as not live', () => {
     render(<AdStatus status="APPROVED" hasPendingChanges={false} />);
     expect(screen.getByText('Approved · not live')).toBeTruthy();
+  });
+
+  it('AdStatus reads Losing money in red for an active campaign losing money', () => {
+    const { unmount } = render(
+      <AdStatus status="ACTIVE" hasPendingChanges={false} losingMoney />
+    );
+    expect(screen.getByText('Losing money').className).toContain(
+      'text-[#f97066]'
+    );
+    expect(screen.queryByText('Active')).toBeNull();
+    unmount();
+    render(<AdStatus status="PAUSED" hasPendingChanges={false} losingMoney />);
+    expect(screen.getByText('Paused')).toBeTruthy();
   });
 
   it('AdStatus flags changes waiting for approval', () => {

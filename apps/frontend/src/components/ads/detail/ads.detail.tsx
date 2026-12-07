@@ -52,6 +52,7 @@ import {
   TelemetryNote,
   TelemetryTab,
 } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
+import { LosingMoneyBanner } from '@gitroom/frontend/components/ads/detail/losing.money.banner';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 
 const buttons = {
@@ -345,6 +346,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         <AdStatus
           status={status}
           hasPendingChanges={campaign.hasPendingChanges}
+          losingMoney={!!campaign.losingMoney}
         />
       </div>
       {status === 'APPROVED' && (
@@ -509,6 +511,13 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
                   }
                 ),
                 started ? t('ads_variants_last_7_days', 'Last 7 days.') : '',
+                campaign.objective === 'SALES' && metrics?.gateway
+                  ? t(
+                      'ads_variants_purchases_from',
+                      'Purchases are the paid orders {{gateway}} confirmed.',
+                      { gateway: metrics.gateway }
+                    )
+                  : '',
               ]
                 .filter(Boolean)
                 .join(' ')
@@ -531,10 +540,14 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     />
   );
 
+  // C3-12: shown on every tab while the loss alert waits for a choice
+  const losingMoney = <LosingMoneyBanner campaign={campaign} mobile={mobile} />;
+
   if (mobile) {
     return (
       <MobileAdsDetail
         header={header}
+        alert={losingMoney}
         banner={banner}
         summary={summary}
         limit={limit}
@@ -561,6 +574,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         {header}
         <div className="flex shrink-0 gap-[8px]">{actionButtons}</div>
       </div>
+      {losingMoney}
       {banner}
       {summary}
       {tabs}

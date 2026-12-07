@@ -1,6 +1,7 @@
 'use client';
 
 import { FC } from 'react';
+import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type {
@@ -8,7 +9,10 @@ import type {
   AdObjective,
   AdPlatform,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  formatAdMoney,
+  formatAdRoas,
+} from '@gitroom/frontend/components/ads/ads.format';
 import { MadeBy } from '@gitroom/frontend/components/ads/made.by';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
 
@@ -111,6 +115,47 @@ export const CampaignMadeBy: FC<{
   );
 };
 
+// A row is outlined in red while its campaign is off for the limit or
+// losing money (#1 / #17)
+export const alarmed = (campaign: AdCampaignView) =>
+  campaign.status === 'OFF_LIMIT' || !!campaign.losingMoney;
+
+// C3-20: the ROAS of the range, n/a outside Sales, a dash until a sales
+// source confirms one, red below 1.0
+export const CampaignRoas: FC<{
+  campaign: AdCampaignView;
+  className: string;
+}> = ({ campaign, className }) => {
+  const t = useT();
+  if (campaign.objective !== 'SALES') {
+    return (
+      <span className={clsx(className, 'text-textItemBlur')}>
+        {t('ads_na', 'n/a')}
+      </span>
+    );
+  }
+  const roas = campaign.metrics?.roas;
+  if (roas === null || roas === undefined) {
+    return (
+      <span className={clsx(className, 'text-textItemBlur')}>
+        {t('ads_none', '—')}
+      </span>
+    );
+  }
+  const { text, below } = formatAdRoas(roas);
+  return (
+    <b
+      className={clsx(
+        className,
+        'font-semibold',
+        below ? 'text-[#f97066]' : 'text-newTextColor'
+      )}
+    >
+      {text}
+    </b>
+  );
+};
+
 export const AdsTable: FC<{
   rows: AdCampaignView[];
   onSelect: (campaign: AdCampaignView) => void;
@@ -137,9 +182,7 @@ export const AdsTable: FC<{
           type="button"
           onClick={() => onSelect(campaign)}
           className={`${columns} p-[16px] rounded-[12px] border bg-newBgColorInner text-newTextColor text-start ${
-            campaign.status === 'OFF_LIMIT'
-              ? 'border-[#f97066]'
-              : 'border-newTableBorder'
+            alarmed(campaign) ? 'border-[#f97066]' : 'border-newTableBorder'
           }`}
         >
           <span className="min-w-0 flex flex-col">
@@ -175,10 +218,11 @@ export const AdsTable: FC<{
           ) : (
             <span className="text-textItemBlur text-end">{none}</span>
           )}
-          <span className="text-textItemBlur text-end">{none}</span>
+          <CampaignRoas campaign={campaign} className="text-[15px] text-end" />
           <AdStatus
             status={campaign.status}
             hasPendingChanges={campaign.hasPendingChanges}
+            losingMoney={!!campaign.losingMoney}
           />
         </button>
       ))}

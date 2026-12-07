@@ -32,6 +32,7 @@ const actions = vi.hoisted(() => ({
   end: vi.fn(),
   approveChanges: vi.fn(),
   discardChanges: vi.fn(),
+  losingMoney: vi.fn(),
 }));
 const state = vi.hoisted(() => ({
   mobile: false,
@@ -537,6 +538,112 @@ describe('AdsDetail', () => {
     expect(screen.getByText('Approve changes')).toBeTruthy();
   });
 
+  it('the loss banner offers keep running and turn off only', async () => {
+    const losing = {
+      ...approved(),
+      status: 'ACTIVE',
+      platforms: ['META', 'GOOGLE_ADS'],
+      losingMoney: {
+        at: '2026-12-07T15:00:00.000Z',
+        roas: 0.7,
+        spentCents: 21240,
+        revenueCents: 14870,
+      },
+    };
+    actions.losingMoney.mockResolvedValue({ ok: true, data: { ok: true } });
+    render(<AdsDetail campaign={losing} />);
+    const banner = screen.getByTestId('losing-money-banner');
+    expect(banner.textContent).toContain('This campaign is losing money');
+    expect(banner.textContent).toContain(
+      'ROAS has been below 1.0 for the last 48 hours: $212.40 spent, $148.70 back. Turn it off on Meta and Google Ads?'
+    );
+    // C5 proposes the version 2
+    expect(screen.queryByText('Turn off and propose V2')).toBeNull();
+    // the header status says it too
+    expect(screen.getByText('Losing money')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Keep running'));
+    await waitFor(() =>
+      expect(actions.losingMoney).toHaveBeenCalledWith('c1', 'KEEP')
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        (screen.getByText('Turn off only') as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+
+    fireEvent.click(screen.getByText('Turn off only'));
+    await waitFor(() =>
+      expect(actions.losingMoney).toHaveBeenLastCalledWith('c1', 'TURN_OFF')
+    );
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith('Campaign paused', 'success')
+    );
+  });
+
+  it('a loss choice that fails shows a toast', async () => {
+    actions.losingMoney.mockResolvedValue({ ok: false, status: 0 });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'ACTIVE',
+          losingMoney: {
+            at: '2026-12-07T15:00:00.000Z',
+            roas: 0.7,
+            spentCents: 21240,
+            revenueCents: 14870,
+          },
+        }}
+      />
+    );
+    fireEvent.click(screen.getByText('Turn off only'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Could not update the campaign.',
+        'warning'
+      )
+    );
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('a loss already answered asks to open the campaign again', async () => {
+    actions.losingMoney.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'NO_ALERT' },
+    });
+    state.mobile = true;
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'ACTIVE',
+          losingMoney: {
+            at: '2026-12-07T15:00:00.000Z',
+            roas: 0.7,
+            spentCents: 21240,
+            revenueCents: 14870,
+          },
+        }}
+      />
+    );
+    fireEvent.click(screen.getByText('Keep running'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'The campaign changed, open it again.',
+        'warning'
+      )
+    );
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('no loss banner without a loss alert', () => {
+    render(<AdsDetail campaign={{ ...approved(), status: 'ACTIVE' }} />);
+    expect(screen.queryByTestId('losing-money-banner')).toBeNull();
+    expect(screen.queryByText('Losing money')).toBeNull();
+  });
+
   it('the Platforms tab replaces the variants', () => {
     render(<AdsDetail campaign={approved()} />);
     expect(screen.getAllByTestId('variant-cell').length).toBeGreaterThan(0);
@@ -556,15 +663,24 @@ describe('AdsDetail', () => {
       currency: 'USD',
       range: { from: '', to: '' },
       pulledAt: null as any,
+      objective: 'SALES',
+      gateway: null as any,
       platforms: ['META'],
       totals: {
         spendCents: 0,
         impressions: 0,
         clicks: 0,
         cpcCents: null as any,
+        purchases: null as any,
+        revenueCents: null as any,
+        roas: null as any,
+        leads: null as any,
+        cplCents: null as any,
       },
       byPlatform: [] as any[],
       byVariant: [] as any[],
+      claims: [] as any[],
+      roasHours: [] as any[],
     };
     metricsHook.mockReturnValue({ data: metrics });
     render(

@@ -63,6 +63,20 @@ describe('useAdActions', () => {
     expect(fetch).toHaveBeenCalledWith('/ads/c1/start', { method: 'POST' });
   });
 
+  it('losingMoney posts the choice', async () => {
+    fetch.mockResolvedValue(answer({ ok: true }));
+    const { result } = renderHook(() => useAdActions());
+
+    expect(await result.current.losingMoney('c1', 'TURN_OFF')).toEqual({
+      ok: true,
+      data: { ok: true },
+    });
+    expect(fetch).toHaveBeenCalledWith('/ads/c1/losing-money', {
+      method: 'POST',
+      body: JSON.stringify({ choice: 'TURN_OFF' }),
+    });
+  });
+
   it('the draft actions call their routes', async () => {
     fetch.mockResolvedValue(answer({ id: 'c1' }));
     const { result } = renderHook(() => useAdActions());

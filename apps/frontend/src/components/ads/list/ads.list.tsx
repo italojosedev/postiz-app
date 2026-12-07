@@ -17,7 +17,10 @@ import {
   useAdSummary,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { summarySpend } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  summaryRoas,
+  summarySpend,
+} from '@gitroom/frontend/components/ads/ads.format';
 import {
   AdsRail,
   adTabCount,
@@ -193,20 +196,30 @@ const DesktopAdsList: FC = () => {
                 label={t('ads_tile_spend', 'Spend')}
                 value={nothing ? none : summarySpend(summary) ?? none}
               />
-              <Tile label={t('ads_tile_purchases', 'Purchases')} value={none} />
-              <Tile label={t('ads_tile_roas', 'ROAS')} value={none} />
+              <Tile
+                testId="tile-purchases"
+                label={t('ads_tile_purchases', 'Purchases')}
+                value={nothing ? none : summary?.purchases ?? none}
+              />
+              <Tile
+                testId="tile-roas"
+                label={t('ads_tile_roas', 'ROAS')}
+                value={nothing ? none : summaryRoas(summary) ?? none}
+              />
               <Tile
                 testId="tile-variants"
                 label={t('ads_tile_variants', 'Active variants')}
                 value={nothing ? 0 : countApprovedVariants(approved, active)}
               />
             </div>
-            <span className="text-[12px] text-textItemBlur">
-              {t(
-                'ads_metrics_purchases_wait',
-                'Purchases appear once a sales source is connected'
-              )}
-            </span>
+            {summary?.purchases === null && (
+              <span className="text-[12px] text-textItemBlur">
+                {t(
+                  'ads_metrics_purchases_wait',
+                  'Purchases appear once a sales source is connected'
+                )}
+              </span>
+            )}
             {rows.length ? (
               <AdsTable
                 rows={rows}

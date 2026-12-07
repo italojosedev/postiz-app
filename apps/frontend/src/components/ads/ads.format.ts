@@ -33,6 +33,28 @@ export const summarySpend = (summary?: AdSummary) =>
         .join(' · ')
     : null;
 
+// C3-10: ROAS reads one decimal, floored, so a ROAS under 1 never reads
+// "1.0"; below is the "Below 1.0" flag, taken from the same raw value
+export const formatAdRoas = (roas: number) => ({
+  text: (Math.floor(roas * 10) / 10).toFixed(1),
+  below: roas < 1,
+});
+
+// C3-20: the ROAS of the list, one per currency that has one ("2.3", or
+// "2.3 USD · 0.8 BRL"); null when none has
+export const summaryRoas = (summary?: AdSummary) => {
+  const known = (summary?.roas || []).filter(({ roas }) => roas !== null);
+  return known.length
+    ? known
+        .map(({ currency, roas }) =>
+          known.length > 1
+            ? `${formatAdRoas(roas as number).text} ${currency}`
+            : formatAdRoas(roas as number).text
+        )
+        .join(' · ')
+    : null;
+};
+
 // A count (impressions) written the way the currency's country writes numbers
 export const formatAdCount = (count: number, currency: AdCurrency) =>
   new Intl.NumberFormat(LOCALES[currency]).format(count);

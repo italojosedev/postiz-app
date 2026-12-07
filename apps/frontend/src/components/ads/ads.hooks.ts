@@ -192,14 +192,27 @@ export interface AdCampaignView {
   connectedPlatforms: AdPlatform[];
   // The results of the range (in the list only); null without a deployment
   metrics: AdMetricsNumbers | null;
-  // The loss alert waiting for a choice, while the campaign is active
-  losingMoney: {
-    at: string;
-    roas: number;
-    spentCents: number;
-    revenueCents: number;
-  } | null;
+  // C3-12: the loss alert waiting for a choice, while the campaign is active
+  losingMoney: AdLosingMoneyView | null;
 }
+
+// Mirrors AdLosingMoneyView of the backend AdsService: what the newest
+// LOSING_MONEY alert measured over its 48 hours
+export interface AdLosingMoneyView {
+  at: string;
+  roas: number;
+  spentCents: number;
+  revenueCents: number;
+}
+
+// Mirrors AD_LOSING_MONEY_CHOICES of the backend ad.campaign.dto
+export type AdLosingMoneyChoice = 'KEEP' | 'TURN_OFF';
+
+// Mirrors AdLosingMoneyResult of the backend AdsRoasService: NO_ALERT when
+// the alert was already answered or the campaign is no longer active
+export type AdLosingMoneyResult =
+  | { ok: true }
+  | { ok: false; reason: 'NO_ALERT' };
 
 export interface AdCheck {
   key:
@@ -829,6 +842,8 @@ export const useAdActions = () => {
     pause: (id: string) => call<AdCampaignView>(`/ads/${id}/pause`, 'POST'),
     resume: (id: string) => call<AdDecision>(`/ads/${id}/resume`, 'POST'),
     end: (id: string) => call<AdCampaignView>(`/ads/${id}/end`, 'POST'),
+    losingMoney: (id: string, choice: AdLosingMoneyChoice) =>
+      call<AdLosingMoneyResult>(`/ads/${id}/losing-money`, 'POST', { choice }),
     saveRunning: (id: string, body: AdRunningBody) =>
       call<AdRunningResult>(`/ads/${id}/running`, 'PUT', body),
     approveChanges: (id: string) =>

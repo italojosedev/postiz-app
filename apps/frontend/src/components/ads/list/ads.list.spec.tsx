@@ -157,7 +157,11 @@ beforeEach(() => {
   ];
   state.counts = counts();
   state.off = [];
-  state.summary = { spend: [{ currency: 'USD', cents: 0 }] };
+  state.summary = {
+    spend: [{ currency: 'USD', cents: 0 }],
+    purchases: null,
+    roas: [{ currency: 'USD', roas: null }],
+  };
   state.limits = [];
   useAdCampaigns.mockImplementation((filter: any) => ({
     data:
@@ -497,6 +501,118 @@ describe('AdsList results and the spending limit', () => {
       range: '30d',
     });
     expect(useAdSummary).toHaveBeenLastCalledWith(null, '30d');
+  });
+
+  const results = (over: any = {}) => ({
+    spendCents: 21240,
+    impressions: 9000,
+    clicks: 30,
+    cpcCents: 708,
+    purchases: null,
+    revenueCents: null,
+    roas: null,
+    leads: null,
+    cplCents: null,
+    ...over,
+  });
+  const losing = () => ({
+    at: '2026-12-07T15:00:00.000Z',
+    roas: 0.7,
+    spentCents: 21240,
+    revenueCents: 14870,
+  });
+
+  it('the list shows purchases, ROAS and losing money', () => {
+    state.summary = {
+      spend: [{ currency: 'USD', cents: 128460 }],
+      purchases: 212,
+      roas: [{ currency: 'USD', roas: 2.3 }],
+    };
+    state.rows = [
+      campaign({
+        status: 'ACTIVE',
+        name: 'Engine 2.0 launch',
+        metrics: results({ purchases: 6, revenueCents: 14870, roas: 0.7 }),
+        losingMoney: losing(),
+      }),
+      campaign({
+        id: 'c2',
+        status: 'ACTIVE',
+        metrics: results({ purchases: 9, revenueCents: 72215, roas: 3.4 }),
+        losingMoney: null,
+      }),
+    ];
+    const { unmount } = render(<AdsList />);
+    expect(text(screen.getByTestId('tile-purchases'))).toContain('212');
+    expect(text(screen.getByTestId('tile-roas'))).toContain('2.3');
+    expect(
+      screen.queryByText('Purchases appear once a sales source is connected')
+    ).toBeNull();
+    const engine = screen.getByText('Engine 2.0 launch').closest('button')!;
+    expect(text(engine)).toContain('0.7');
+    expect(text(engine)).toContain('Losing money');
+    const holiday = screen.getByText('Holiday Drop').closest('button')!;
+    expect(text(holiday)).toContain('3.4');
+    expect(text(holiday)).not.toContain('Losing money');
+    unmount();
+
+    // #17
+    state.mobile = true;
+    render(<AdsList />);
+    expect(screen.getByText('212')).toBeTruthy();
+    expect(screen.getByText('2.3')).toBeTruthy();
+    const card = screen.getByText('Engine 2.0 launch').closest('button')!;
+    expect(text(card)).toContain('0.7');
+    expect(text(card)).toContain('Losing money');
+  });
+
+  it('ROAS is n/a outside Sales', () => {
+    state.rows = [
+      campaign({
+        status: 'ACTIVE',
+        objective: 'AWARENESS',
+        metrics: results(),
+      }),
+      campaign({
+        id: 'c2',
+        name: 'Spring teaser',
+        status: 'ACTIVE',
+        metrics: results(),
+      }),
+    ];
+    const { unmount } = render(<AdsList />);
+    expect(text(screen.getByText('Holiday Drop').closest('button')!)).toContain(
+      'n/a'
+    );
+    // a Sales campaign without a confirmed ROAS is a dash
+    const sales = text(screen.getByText('Spring teaser').closest('button')!);
+    expect(sales).not.toContain('n/a');
+    expect(sales).toContain('—');
+    unmount();
+
+    state.mobile = true;
+    render(<AdsList />);
+    expect(text(screen.getByText('Holiday Drop').closest('button')!)).toContain(
+      'n/a'
+    );
+  });
+
+  it('the ROAS tile names the currency of each ROAS', () => {
+    state.summary = {
+      spend: [
+        { currency: 'USD', cents: 4000 },
+        { currency: 'BRL', cents: 12000 },
+      ],
+      purchases: 3,
+      roas: [
+        { currency: 'USD', roas: 2.36 },
+        { currency: 'BRL', roas: 0.8 },
+      ],
+    };
+    render(<AdsList />);
+    expect(text(screen.getByTestId('tile-roas'))).toContain(
+      '2.3 USD · 0.8 BRL'
+    );
   });
 
   it('the spend tile splits currencies', () => {

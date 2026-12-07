@@ -16,6 +16,7 @@ import {
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
   formatAdMoney,
+  summaryRoas,
   summarySpend,
 } from '@gitroom/frontend/components/ads/ads.format';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
@@ -25,8 +26,10 @@ import {
   useAdTabLabels,
 } from '@gitroom/frontend/components/ads/list/ads.rail';
 import {
+  alarmed,
   CampaignMadeBy,
   campaignHref,
+  CampaignRoas,
   PlatformIcons,
   VersionChip,
 } from '@gitroom/frontend/components/ads/list/ads.table';
@@ -175,8 +178,11 @@ export const MobileAdsList: FC = () => {
       }),
       value: summarySpend(summary) ?? none,
     },
-    { label: t('ads_tile_roas', 'ROAS'), value: none },
-    { label: t('ads_tile_purchases', 'Purchases'), value: none },
+    { label: t('ads_tile_roas', 'ROAS'), value: summaryRoas(summary) ?? none },
+    {
+      label: t('ads_tile_purchases', 'Purchases'),
+      value: summary?.purchases ?? none,
+    },
     { label: t('ads_tile_variants', 'Active variants'), value: variants },
   ];
 
@@ -221,12 +227,14 @@ export const MobileAdsList: FC = () => {
           </div>
         ))}
       </div>
-      <span className="text-[12px] text-textItemBlur">
-        {t(
-          'ads_metrics_purchases_wait',
-          'Purchases appear once a sales source is connected'
-        )}
-      </span>
+      {summary?.purchases === null && (
+        <span className="text-[12px] text-textItemBlur">
+          {t(
+            'ads_metrics_purchases_wait',
+            'Purchases appear once a sales source is connected'
+          )}
+        </span>
+      )}
       <div className="flex gap-[4px] overflow-x-auto rounded-full border border-newTableBorder bg-newBgColorInner p-[4px]">
         {adTabs.map((status) => (
           <button
@@ -266,9 +274,7 @@ export const MobileAdsList: FC = () => {
             onClick={() => router.push(campaignHref(campaign))}
             className={clsx(
               'rounded-[14px] border bg-newBgColorInner p-[14px] flex flex-col gap-[10px] text-start',
-              campaign.status === 'OFF_LIMIT'
-                ? 'border-[#f97066]'
-                : 'border-newTableBorder'
+              alarmed(campaign) ? 'border-[#f97066]' : 'border-newTableBorder'
             )}
           >
             <span className="flex items-center justify-between gap-[8px]">
@@ -281,6 +287,7 @@ export const MobileAdsList: FC = () => {
               <AdStatus
                 status={campaign.status}
                 hasPendingChanges={campaign.hasPendingChanges}
+                losingMoney={!!campaign.losingMoney}
               />
             </span>
             <span className="flex items-center justify-between gap-[8px]">
@@ -312,7 +319,7 @@ export const MobileAdsList: FC = () => {
               </span>
               <span className="flex flex-col">
                 {t('ads_column_roas', 'ROAS')}
-                <b className="text-[15px] text-newTextColor">{none}</b>
+                <CampaignRoas campaign={campaign} className="text-[15px]" />
               </span>
             </span>
           </button>

@@ -13,7 +13,7 @@ Last update: 2026-12-07
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
-| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | In progress (tasks 1-8 done), on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | In progress (tasks 1-8 done, task 9 in review), on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
@@ -30,7 +30,7 @@ Last update: 2026-12-07
 | 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Done, review clean | `1c43b61f` |
 | 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Done, 1 fix round | `fa56d5b7`, `a15fa74e` |
 | 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Done, 1 fix round | `ccc0b581`, `06fd3774`, `cd404b56` |
-| 9 | Purchases, ROAS and the loss alert on screen (frontend) | Not started | |
+| 9 | Purchases, ROAS and the loss alert on screen (frontend) | Done, review pending | |
 | — | Final review of the whole branch, full test suite | Not started | |
 
 ## C2 tasks (branch `feat/ads-c2-metrics`, merged)
@@ -138,6 +138,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C2: time the hourly pull phase with a few deployments that fail permanently
 - [ ] C3: run the orchestrator with RUN_CRON and confirm the losing money check runs after the limit check (real Temporal run)
 - [ ] C3: compare frames #10, #12, #21, #24, #27, #32 in a browser with the Doop design
+- [ ] C3: compare frames #1, #2, #4, #17, #18, #28 in a browser with the Doop design (the ROAS chart is only drawn in a real browser: the specs mock chart.js)
 - [ ] C3: connect a real Stripe (restricted key), Pagar.me and Mercado Pago account and receive a test order (needs the credentials)
 
 ## Known open items (accepted, can wait)
