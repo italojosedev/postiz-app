@@ -14,6 +14,11 @@ import {
   marcaPage,
 } from '@gitroom/frontend/components/help/content/marca';
 import {
+  adsConexoesPage,
+  adsPage,
+  vendasPage,
+} from '@gitroom/frontend/components/help/content/ads';
+import {
   mcpActionsPage,
   mcpConnectPage,
   mcpExamplesPage,
@@ -47,6 +52,10 @@ export const helpSections: HelpSection[] = [
   {
     title: 'Marca e conteúdo',
     pages: [marcaPage, agentePage, aprovacoesPage, clippingPage],
+  },
+  {
+    title: 'Ads e Vendas',
+    pages: [adsPage, adsConexoesPage, vendasPage],
   },
   {
     title: 'MCP e Claude',
