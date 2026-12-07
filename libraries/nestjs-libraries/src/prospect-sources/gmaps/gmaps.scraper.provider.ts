@@ -6,7 +6,6 @@ import {
   ProspectSourceError,
   RawCandidate,
 } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
-import { getSsrfSafeFetch } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
 const TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -39,13 +38,15 @@ export class GmapsScraperProvider extends ProspectSourceAbstract {
     return !!this._url();
   }
 
-  // The URL is the admin's, but the SSRF guard still applies
+  // A plain fetch, not getSsrfSafeFetch: the host comes only from the
+  // operator's GMAPS_SCRAPER_URL (never from an organization or a user) and a
+  // scraper on a private address must work; the SSRF guard is for user hosts
   fetch(
     path: string,
     init: RequestInit = {},
     timeout = TIMEOUT_MS
   ): Promise<Response> {
-    return getSsrfSafeFetch()(`${this._url()}${path}`, {
+    return fetch(`${this._url()}${path}`, {
       ...init,
       signal: AbortSignal.timeout(timeout),
     });
