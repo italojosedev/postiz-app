@@ -927,7 +927,6 @@ const SettingsForm: FC<{
 // S#9 and mobile 26: the Google key, usage and limits, and the pipeline rules
 export const SourcesSettings: FC = () => {
   const t = useT();
-  const mobile = useIsMobile();
   const user = useUser();
   const admin = user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
   const sources = useSalesSources();
@@ -951,7 +950,12 @@ export const SourcesSettings: FC = () => {
 
   return (
     <SalesLayout active="settings">
-      {mobile ? <div className="flex flex-col gap-[14px]">{body}</div> : body}
+      <div className="flex flex-col gap-[14px]">
+        {body}
+        <Link href="/sales/privacy" className="text-[13px] text-textItemBlur">
+          {t('sales_privacy_link', 'Privacy and data erasure (LGPD)')}
+        </Link>
+      </div>
     </SalesLayout>
   );
 };

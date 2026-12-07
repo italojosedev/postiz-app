@@ -170,6 +170,14 @@ describe('sources and settings', () => {
     vi.clearAllMocks();
   });
 
+  it('settings links to the privacy page', () => {
+    render(<SourcesSettings />);
+    const link = screen
+      .getByText('Privacy and data erasure (LGPD)')
+      .closest('a')!;
+    expect(link.getAttribute('href')).toBe('/sales/privacy');
+  });
+
   it('Connect with a bad key shows the reason', async () => {
     saveGoogleKey.mockResolvedValue({
       ok: true,

@@ -868,9 +868,22 @@ export const useIbgeCnaes = (q: string) => {
   );
 };
 
+// Polls while an erasure is RUNNING, so the history stops once it is done
 export const useErasures = () => {
   const load = useSalesLoad();
-  return useSWR<SalesErasureView[]>('/sales/privacy/erasures', load);
+  return useSWR<SalesErasureView[]>('/sales/privacy/erasures', load, {
+    refreshInterval: (data) =>
+      data?.some((erasure) => erasure.status === 'RUNNING') ? 5000 : 0,
+  });
+};
+
+// The organizations of the user, the same list the organization selector reads
+export const useOrganizations = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return (await fetch('/user/organizations')).json();
+  }, []);
+  return useSWR<{ id: string; name: string }[]>('organizations', load);
 };
 
 export const useSalesActions = () => {
