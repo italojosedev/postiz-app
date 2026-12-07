@@ -37,6 +37,7 @@ import { SignatureController } from '@gitroom/backend/api/routes/signature.contr
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import { CampaignsController } from '@gitroom/backend/api/routes/campaigns.controller';
 import { AdsAccountsController } from '@gitroom/backend/api/routes/ads.accounts.controller';
+import { AdsSourcesController } from '@gitroom/backend/api/routes/ads.sources.controller';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { SalesController } from '@gitroom/backend/api/routes/sales.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
@@ -79,8 +80,10 @@ const authenticatedController = [
   SignatureController,
   BrandHubController,
   CampaignsController,
-  // before AdsController: its /ads/:id would capture /ads/accounts
+  // before AdsController: its /ads/:id would capture /ads/accounts and
+  // /ads/sales-sources
   AdsAccountsController,
+  AdsSourcesController,
   AdsController,
   SalesController,
   AutopostController,

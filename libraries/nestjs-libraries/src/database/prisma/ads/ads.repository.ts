@@ -1056,6 +1056,14 @@ export class AdsRepository {
     });
   }
 
+  // The names of the campaigns an order or a lead was credited to
+  campaignNames(ids: string[]) {
+    return this._campaign.model.adCampaign.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+  }
+
   // The names behind authorId and editedByIds
   userNames(ids: string[]) {
     return this._user.model.user.findMany({

@@ -26,7 +26,7 @@ Last update: 2026-12-07
 | 2 | Stripe: restricted key, webhook created by Postiz, paid and refunded orders | Done, review pending | |
 | 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Done, review pending | |
 | 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Done, review pending | |
-| 5 | Sales and lead sources API, orders without tracking | Not started | |
+| 5 | Sales and lead sources API, orders without tracking | Done, review pending | |
 | 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Not started | |
 | 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Not started | |
 | 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Not started | |

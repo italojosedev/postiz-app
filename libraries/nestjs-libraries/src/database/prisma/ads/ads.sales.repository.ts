@@ -104,6 +104,14 @@ export class AdsSalesRepository {
     });
   }
 
+  // Retired ones too: their orders stay in the view
+  sourceOf(id: string) {
+    return this._source.model.adSalesSource.findUnique({
+      where: { id },
+      select: sourceSelect,
+    });
+  }
+
   sourceByToken(hookToken: string) {
     return this._source.model.adSalesSource.findFirst({
       where: { hookToken, deletedAt: null },
@@ -266,6 +274,20 @@ export class AdsSalesRepository {
     }
 
     return result;
+  }
+
+  // What is not credited to an ad, by the reason it is not
+  async unmatchedTotals(sourceId: string, from: Date, to: Date) {
+    return this._order.model.adOrder.groupBy({
+      by: ['match'],
+      where: {
+        salesSourceId: sourceId,
+        paidAt: { gte: from, lt: to },
+        match: { not: AdMatch.MATCHED },
+      },
+      _count: { _all: true },
+      _sum: { amountCents: true, refundedCents: true },
+    });
   }
 
   // Of the newest orders, how many carry a campaign or a variant in the link

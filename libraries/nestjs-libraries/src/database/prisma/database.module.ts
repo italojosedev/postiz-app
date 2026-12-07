@@ -59,6 +59,7 @@ import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ad
 import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import { AdsOrdersService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.orders.service';
+import { AdsSourcesService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sources.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import { MetaAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/meta.ads.provider';
 import { GoogleAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/google.ads.provider';
@@ -140,6 +141,7 @@ import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources
     AdsMetricsService,
     AdsLimitService,
     AdsOrdersService,
+    AdsSourcesService,
     AdsProviderManager,
     MetaAdsProvider,
     GoogleAdsProvider,
