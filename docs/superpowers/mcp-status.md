@@ -25,7 +25,7 @@ Last update: 2026-12-07
 |---|---|---|---|
 | 0 | Workspace (`pnpm install`) and this status file | Done | `799fd543` |
 | 1 | Help infrastructure: renderer, registry, page, routes, menu | Done, review clean | `df8c414b` |
-| 2 | MCP pages (intro, connect, actions, examples) and the tools sync check | Not started | — |
+| 2 | MCP pages (intro, connect, actions, examples) and the tools sync check | Done, 1 fix round | `b93a9ab2`, `925b18aa` |
 | 3 | Content: Usar o Postiz | Not started | — |
 | 4 | Content: Marca, agente e aprovações | Not started | — |
 | 5 | Content: Ads e Vendas | Not started | — |
@@ -35,9 +35,11 @@ Last update: 2026-12-07
 
 - Stage 1: pages are markdown strings in TS modules (Next 16 has no markdown loader configured; avoids a
   build config change). Spec said "markdown files"; the content is still plain markdown.
+- Stage 1: Claude Desktop is documented through Configurações > Conectores (custom connector), not `claude_desktop_config.json` (that file only takes local stdio servers).
 - Stage 1: per-task browser checks replaced by specs + tsc (no DB/env for subagents); browser checks move to the QA steps.
 
 ## Small items for the final review
 
 - Help renderer: `escapeHtml` duplicated from the Brand Hub editor; literal combining-mark range in the slug regex; links can be double-escaped (`&`); callout built by slicing `<p>`.
+- MCP sync test: does not assert code tools are `Disponível`; reads only the first `name = '…'` per file; parse pipeline duplicated. McpSection help link spacing; Desktop step 3 wording.
 - In-browser checks of `/help` (menu for ADMIN and USER, redirect, 404, mobile select) go to the PR QA steps.
