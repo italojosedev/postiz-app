@@ -5,7 +5,7 @@ export const mcpIntroPage: HelpPage = {
   title: 'MCP e Claude',
   body: `# MCP e Claude
 
-Conecte o Claude ao Postiz para consultar e organizar sua organização conversando.
+Conecte o Claude ao Postiz para consultar e organizar seu conteúdo conversando.
 
 ## O que é o MCP
 
@@ -38,12 +38,12 @@ A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/hel
 
 ## Permissões
 
-A tabela abaixo mostra o que cada tipo de conexão poderá fazer quando os recursos chegarem. O que já existe hoje não muda por causa dela.
+A tabela abaixo mostra o que cada tipo de conexão poderá fazer quando os recursos chegarem. Hoje o Claude agenda e publica direto; quando a aprovação chegar (Em breve), agendar e publicar pelo MCP passarão a seguir esta tabela.
 
 | Ação pelo MCP | Conexão OAuth, administrador | Conexão OAuth, outro membro | Conexão por chave de API |
 |---|---|---|---|
 | Ler status da configuração, marca, canais, mídia, posts e métricas (Em breve para o status da configuração) | Sim | Sim | Sim |
-| Criar rascunhos, gerar arte e enviar um post para a fila de Aprovações (Em breve) | Sim | Sim | Sim |
+| Criar rascunhos (disponível hoje); gerar arte e enviar um post para a fila de Aprovações (Em breve) | Sim | Sim | Sim |
 | Aprovar um post na conversa ou aprovar um post em espera (Em breve) | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
 | Editar a Central da Marca (Em breve) | Conforme a permissão de editor da marca, como no app | Conforme a permissão de editor da marca | Não |
 | Ads: listar, ver resultados, criar rascunho e pausar (Em breve) | Sim, a pausa com confirmação dupla | Não: o Claude avisa que é preciso um administrador | Não |
@@ -75,8 +75,8 @@ Os endereços abaixo já mostram o MCP da sua instância do Postiz.
 3. Cole a URL \`{{MCP_URL}}/mcp-oauth-dynamic\`.
 4. Entre no Postiz quando a janela de login abrir e escolha a organização que o Claude vai usar.
 
-> [!TIP]
-> Quando a tela de Configurações, na seção MCP do Postiz, mostrar a opção de um clique "Claude" do diretório de conectores, você também pode usá-la no lugar dos passos acima.
+> [!NOTE]
+> A opção de um clique "Claude" do diretório de conectores não equivale aos passos acima. Ela passa pelo Postiz Cloud (em instalações próprias, o Postiz repassa o pedido usando a chave de API da instância), então funciona como uma conexão por chave de API: tem os limites das chaves de API e não mostra as ferramentas de IA e de clipping. Prefira o conector personalizado (OAuth) descrito acima.
 
 ## 2. Claude Desktop
 
@@ -98,7 +98,7 @@ Na primeira vez, use o comando \`/mcp\` no Claude Code para entrar no Postiz.
 
 ## 4. Chave de API
 
-Use este jeito apenas se o seu cliente não aceitar login por OAuth. A chave fica em [Configurações]({{APP_URL}}/settings).
+Use este jeito apenas se o seu cliente não aceitar login por OAuth. A chave fica em [Configurações > Agentes / Dev](/settings?tab=agents).
 
 - URL com a chave: \`{{MCP_URL}}/mcp/SUA_API_KEY\`
 - Ou, em clientes que aceitam cabeçalhos, a URL \`{{MCP_URL}}/mcp\` com o cabeçalho \`Authorization: Bearer SUA_API_KEY\`.
@@ -110,7 +110,7 @@ claude mcp add --transport http postiz {{MCP_URL}}/mcp --header "Authorization: 
 \`\`\`
 
 > [!WARNING]
-> Conexões por chave de API não aprovam posts, não editam a marca e não mexem em ads (recursos Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
+> Hoje as conexões por chave de API publicam direto; quando a aprovação chegar, elas não aprovarão posts, não editarão a marca e não mexerão em ads (recursos Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
 
 ## Teste a conexão
 
@@ -164,7 +164,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
 |---|---|---|---|---|
 | Listar a biblioteca de mídia | "Mostre as últimas imagens da biblioteca" | \`mediaListTool\` | Disponível | — |
-| Enviar uma imagem ou vídeo a partir de uma URL pública | "Suba esta imagem: https://exemplo.com/foto.png" | \`uploadFromUrlTool\` | Disponível | — |
+| Enviar uma imagem ou vídeo a partir de uma URL pública | "Suba esta imagem: \`https://exemplo.com/foto.png\`" | \`uploadFromUrlTool\` | Disponível | — |
 | Abrir o widget para enviar arquivos do seu computador | "Quero enviar uma foto do meu computador" | \`uploadWidgetTool\` | Disponível | — |
 | Ver os arquivos enviados pelo widget | "Já terminei de enviar" | \`uploadWidgetStatusTool\` | Disponível | — |
 | Verificar se uma mídia terminou de ser ajustada | "A mídia já está pronta?" | \`mediaStatusTool\` | Disponível | — |
@@ -208,7 +208,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Buscar dados extras de um tipo de vídeo, como a voz | "Quais vozes posso usar?" | \`videoFunctionTool\` | Disponível | — |
 | Gerar um vídeo com IA | "Gere um vídeo curto do nosso produto" | \`generateVideoTool\` | Disponível | — |
 | Acompanhar a geração do vídeo | "O vídeo já ficou pronto?" | \`videoStatusTool\` | Disponível | — |
-| Transformar um vídeo longo do YouTube em cortes curtos com legenda | "Faça cortes deste vídeo: https://youtu.be/exemplo" | \`clippingTool\` | Disponível | — |
+| Transformar um vídeo longo do YouTube em cortes curtos com legenda | "Faça cortes deste vídeo: \`https://youtu.be/exemplo\`" | \`clippingTool\` | Disponível | — |
 | Acompanhar o clipping e pegar os cortes | "Como está o clipping?" | \`clippingStatusTool\` | Disponível | — |
 
 Hoje o Claude cria o post e o agenda ou publica na hora que você pedir. A confirmação dupla e a fila de Aprovações pelo MCP chegam com os recursos marcados como Em breve. Saiba mais em [MCP e Claude](/help/mcp).
@@ -258,7 +258,7 @@ Hoje você pode gerar uma imagem com IA (\`generateImageTool\`) ou enviar a sua 
 >
 > **Claude:** Agendado.
 
-Só administradores aprovam na conversa, e só em conexões por OAuth. Para os demais, o post vai para a fila de Aprovações como em espera.
+Hoje o Claude agenda direto, sem esse resumo. Só administradores aprovam na conversa, e só em conexões por OAuth. Para os demais, o post vai para a fila de Aprovações como em espera.
 
 ## 5. Enviar um post para a fila (Em breve)
 
@@ -290,7 +290,7 @@ Só administradores pausam, por OAuth, e com confirmação dupla. Aprovar, inici
 
 ## 8. Transformar um vídeo em cortes
 
-> **Você:** Faça cortes deste vídeo do YouTube para o TikTok: https://youtu.be/exemplo
+> **Você:** Faça cortes deste vídeo do YouTube para o TikTok: \`https://youtu.be/exemplo\`
 >
 > **Claude:** Antes de começar: você prefere que o vídeo horizontal preencha o corte com desfoque ao fundo ou cortando as laterais?
 

@@ -89,7 +89,7 @@ Uma assinatura é um texto fixo, como um fecho, um link ou hashtags da marca, qu
 3. Escreva o texto e, em **Adicionar assinatura automaticamente?**, escolha **Sim** ou **Não**.
 4. Clique em **Salvar**.
 
-A lista mostra o início do texto, **Adicionar automaticamente?**, **Editar** e **Excluir**. Só uma assinatura pode ser automática: ao marcar **Sim** em uma, as outras voltam para **Não**.
+A lista mostra o início do texto, **Adicionar automaticamente?** (com **Yes** ou **No**, em inglês), **Editar** e **Excluir**. Só uma assinatura pode ser automática: ao marcar **Sim** em uma, as outras voltam para **Não**.
 
 - **Automática**: entra sozinha no texto quando você cria um post novo (sem escolher um conjunto).
 - **Manual**: no editor de posts, clique no ícone de assinatura (a dica diz **Add Signature**, em inglês) e use o botão **Usar assinatura** da assinatura desejada. Ela é inserida no fim do texto.
@@ -194,11 +194,7 @@ Só administradores veem este cartão. Por padrão o agente da organização usa
 
 A aba **Equipes** (título **Membros da equipe**) aparece para **Administrador** e **Super Administrador**, em planos que incluem equipe. Quem tem a função **Usuário** não vê esta aba.
 
-| Função | O que pode |
-|---|---|
-| **Usuário** | Usa o Postiz no dia a dia. Não gerencia a equipe nem a cobrança |
-| **Administrador** | Tudo do Usuário, mais convidar e remover membros e a cobrança |
-| **Super Administrador** | Tudo do Administrador. Só um Super Administrador remove outro Administrador |
+As funções e o que cada uma pode fazer estão na tabela de [Conceitos](/help/conceitos).
 
 Para convidar:
 

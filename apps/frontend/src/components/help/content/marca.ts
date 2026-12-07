@@ -90,7 +90,7 @@ Os produtos que a organização vende, para que a IA ofereça só o que vocês r
 
 Tudo o que está na Central da Marca (Voz da Marca, Posicionamento, Identidade Visual e produtos ativos) reunido em um único arquivo Markdown, o brand-context.md, gerado na hora.
 
-- **Endpoint**: um endereço GET (terminando em /public/v1/context/export) que devolve o arquivo. Use **Copiar URL** ou **Copiar curl**. Envie sua chave de API como token Bearer; ela fica em Configurações > Agents / Dev.
+- **Endpoint**: um endereço GET (terminando em /public/v1/context/export) que devolve o arquivo. Use **Copiar URL** ou **Copiar curl**. Envie sua chave de API como token Bearer; ela fica em Configurações > Agentes / Dev.
 - **Incluído**: mostra o que já entra no arquivo e quantas palavras, valores ou produtos cada parte tem. O que estiver vazio traz um atalho: **Escrever**, **Configurar** ou **Gerenciar produtos**.
 - **Pré-visualização**: o arquivo completo, com **Copiar Markdown** e **Baixar .md**.
 
@@ -161,6 +161,8 @@ Algumas ações, as que criam ou alteram dados (agendar um post, alterar configu
 - Os botões **Recusar** e **Aprovar**.
 
 Se você recusar, o agente avisa que a ação foi cancelada e não tenta de novo, a menos que você peça. Apenas o clique no botão aprova a ação: escrever "sim" na conversa não basta.
+
+O cartão **Aprovar esta ação?** existe só no agente do app. Pelo Claude conectado ao MCP, essas ações rodam sem esse cartão.
 
 ## Configurar a chave e o modelo
 
@@ -257,7 +259,7 @@ O vídeo das campanhas é renderizado por um worker local. Se ele não avisou qu
 
 ## Pelo Claude
 
-Aprovar um post pela conversa com o Claude, com confirmação dupla, é **Em breve** e seguirá a mesma regra de quem pode aprovar. Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de uso](/help/mcp-exemplos).
+Aprovar um post pela conversa com o Claude, com confirmação dupla, é **Em breve** e seguirá a mesma regra de quem pode aprovar. Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
 `,
 };
 
@@ -274,7 +276,7 @@ O Postiz escolhe automaticamente as melhores partes do vídeo, corta cada trecho
 
 O clipping não tem uma tela própria no app. Você o pede de duas formas:
 
-- Pelo [Agente de IA](/help/agente) do app ou pelo Claude conectado ao MCP: "Faça cortes deste vídeo: https://youtu.be/exemplo".
+- Pelo [Agente de IA](/help/agente) do app ou pelo Claude conectado ao MCP: "Faça cortes deste vídeo: \`https://youtu.be/exemplo\`".
 - Pela API pública, com a chave de API da organização.
 
 > [!NOTE]

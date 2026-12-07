@@ -52,7 +52,7 @@ Uma **tag** é uma etiqueta colorida do post. A cor da primeira tag pinta o topo
 
 ## Conjunto e assinatura
 
-Um **conjunto** (em Configurações, aba **Conjuntos**) guarda uma seleção de canais com as configurações deles. Uma **assinatura** (aba **Assinaturas**) é um trecho de texto que você insere nos posts. Uma assinatura marcada como automática entra sozinha em todo post novo.
+Um **conjunto** (em Configurações, aba **Conjuntos**) guarda um modelo de post: o texto, os canais e as configurações que você quer reaproveitar. Uma **assinatura** (aba **Assinaturas**) é um trecho de texto que você insere nos posts. Uma assinatura marcada como automática entra sozinha em todo post novo.
 
 ## Funções
 
@@ -60,10 +60,10 @@ Cada pessoa tem uma função na organização. As funções que o app mostra sã
 
 | Área do menu | Usuário | Administrador | Super Administrador |
 |---|---|---|---|
-| Calendário, Agent, Análises, Mídia, Marca | Sim | Sim | Sim |
-| Vendas (quando ativado para a organização) | Sim | Sim | Sim |
+| Calendário, Agent (Agente), Análises, Mídia, Marca | Sim | Sim | Sim |
+| Sales (Vendas), quando ativado para a organização | Sim | Sim | Sim |
 | Ads | Não | Sim | Sim |
-| Aprovações | Não | Sim | Sim |
+| Approvals (Aprovações) | Não | Sim | Sim |
 | Cobrança | Não | Sim | Sim |
 | Ajuda e Configurações | Sim | Sim | Sim |
 
@@ -375,7 +375,7 @@ Guarde imagens e vídeos em um só lugar e reutilize nos seus posts.
 
 ## A biblioteca
 
-Abra **Mídia** no menu à esquerda. A biblioteca mostra tudo o que você já enviou, em miniaturas, e tem uma busca por nome do arquivo (**Pesquisar por nome do arquivo**). Quando há mais de uma página, a paginação aparece embaixo.
+Abra **Mídia** no menu à esquerda. A biblioteca mostra tudo o que você já enviou, em miniaturas, e tem uma busca por nome do arquivo (**Search by file name**, em inglês no app). Quando há mais de uma página, a paginação aparece embaixo.
 
 Passe o mouse sobre uma mídia para ver:
 
