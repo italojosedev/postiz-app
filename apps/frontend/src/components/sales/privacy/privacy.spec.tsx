@@ -194,11 +194,11 @@ describe('sales privacy page', () => {
     const input = screen.getByLabelText('Type Postiz Studio to confirm');
     fireEvent.change(input, { target: { value: 'postiz studio' } });
     expect(button.disabled).toBe(true);
-    fireEvent.change(input, { target: { value: 'Postiz Studio' } });
+    fireEvent.change(input, { target: { value: ' Postiz Studio ' } });
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() =>
-      expect(startErase).toHaveBeenCalledWith('EVERYTHING', 'Postiz Studio')
+      expect(startErase).toHaveBeenCalledWith('EVERYTHING', ' Postiz Studio ')
     );
   });
 

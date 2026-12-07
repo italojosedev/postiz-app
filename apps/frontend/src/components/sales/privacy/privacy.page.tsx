@@ -414,7 +414,7 @@ const EverythingSection: FC = () => {
       <div>
         <button
           type="button"
-          disabled={!name || typed !== name}
+          disabled={!name || typed.trim() !== name.trim()}
           onClick={erase}
           className={clsx(buttonClass, 'bg-[#f97066] text-white')}
         >
