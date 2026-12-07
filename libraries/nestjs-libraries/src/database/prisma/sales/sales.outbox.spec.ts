@@ -18,6 +18,7 @@ import {
   createSalesOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
+import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
 import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
@@ -90,7 +91,8 @@ describe('SalesOutboxService', () => {
       ctx.sales,
       manager,
       temporal,
-      {} as SalesOutboxService
+      {} as SalesOutboxService,
+      {} as SalesReplyService
     );
     service = new SalesOutboxService(
       ctx.outreach,

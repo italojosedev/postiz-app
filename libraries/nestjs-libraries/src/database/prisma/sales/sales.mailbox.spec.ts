@@ -21,6 +21,7 @@ import {
   MailboxConnectInput,
   SalesMailboxService,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
+import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
 import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
@@ -72,7 +73,8 @@ describe('SalesMailboxService', () => {
       ctx.sales,
       manager,
       temporal,
-      {} as SalesOutboxService
+      {} as SalesOutboxService,
+      {} as SalesReplyService
     );
     // due() asks the outbox, which asks this service back
     Object.assign(service, {

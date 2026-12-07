@@ -6,7 +6,11 @@ import { Injectable } from '@nestjs/common';
 import {
   Prisma,
   SalesEnrollmentStatus,
+  SalesLostReason,
   SalesOutboxStatus,
+  SalesReplyKind,
+  SalesStage,
+  SalesSuppressionKind,
 } from '@prisma/client';
 
 // Everything but the credentials: only getMailboxSecret reads those
@@ -45,6 +49,36 @@ export type OutboxCreate = Omit<
   'id' | 'organizationId'
 >;
 export type OutboxData = Prisma.SalesOutboxMessageUncheckedUpdateManyInput;
+
+export type ReplyCreate = Omit<
+  Prisma.SalesReplyUncheckedCreateInput,
+  'id' | 'organizationId'
+>;
+
+// What a reply is matched with: a sent message, an enrollment, a deal
+const SENT_MATCH = {
+  id: true,
+  dealId: true,
+  contactId: true,
+  enrollmentId: true,
+  messageId: true,
+} satisfies Prisma.SalesOutboxMessageSelect;
+
+// Everything an opt-out changes at once (applyOptOut)
+export type OptOutWrite = {
+  reply?: ReplyCreate;
+  suppression: {
+    kind: SalesSuppressionKind;
+    valueHash: string;
+    valueHint: string;
+    reason: string;
+    byId?: string;
+  } | null;
+  contactId: string | null;
+  stoppedReason: string;
+  lost: { dealId: string; from: SalesStage; reason: SalesLostReason } | null;
+  activity: { dealId?: string; byId?: string; reason: string };
+};
 
 @Injectable()
 export class SalesOutreachRepository {
@@ -542,6 +576,47 @@ export class SalesOutreachRepository {
     return count;
   }
 
+  // The sent messages of the organization that these Message-IDs name
+  findSentByMessageIds(orgId: string, messageIds: string[]) {
+    return this._outbox.model.salesOutboxMessage.findMany({
+      where: { organizationId: orgId, messageId: { in: messageIds } },
+      select: SENT_MATCH,
+    });
+  }
+
+  // The last message the mailbox sent to an address: what a bounce answers
+  lastSentTo(mailboxId: string, email: string) {
+    return this._outbox.model.salesOutboxMessage.findFirst({
+      where: {
+        mailboxId,
+        status: 'SENT',
+        toEmail: { equals: email, mode: 'insensitive' },
+      },
+      orderBy: { sentAt: 'desc' },
+      select: SENT_MATCH,
+    });
+  }
+
+  // The enrollment of a live contact with this e-mail that is ACTIVE or
+  // ended since a time, the active one first
+  recentEnrollmentOf(orgId: string, email: string, since: Date) {
+    return this._enrollment.model.salesEnrollment.findFirst({
+      where: {
+        organizationId: orgId,
+        contact: {
+          deletedAt: null,
+          OR: [
+            { emailKey: email },
+            { email: { equals: email, mode: 'insensitive' } },
+          ],
+        },
+        OR: [{ status: 'ACTIVE' }, { updatedAt: { gte: since } }],
+      },
+      orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+      select: { id: true, dealId: true, contactId: true },
+    });
+  }
+
   // Replies
   findReply(mailboxId: string, messageId: string) {
     return this._reply.model.salesReply.findUnique({
@@ -550,12 +625,41 @@ export class SalesOutreachRepository {
     });
   }
 
-  listReplies(orgId: string, take = 100) {
+  getReply(orgId: string, id: string) {
+    return this._reply.model.salesReply.findFirst({
+      where: { id, organizationId: orgId },
+    });
+  }
+
+  listReplies(
+    orgId: string,
+    where: { kind?: SalesReplyKind; since: Date },
+    take = 200
+  ) {
     return this._reply.model.salesReply.findMany({
-      where: { organizationId: orgId },
+      where: {
+        organizationId: orgId,
+        kind: where.kind,
+        receivedAt: { gte: where.since },
+      },
       orderBy: { receivedAt: 'desc' },
       take,
     });
+  }
+
+  // Only the call that still sees the reply as `from` changes it
+  async updateReply(
+    orgId: string,
+    id: string,
+    from: Prisma.SalesReplyWhereInput,
+    data: Prisma.SalesReplyUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._reply.model.salesReply.updateMany({
+      where: { ...from, id, organizationId: orgId },
+      data,
+    });
+
+    return count;
   }
 
   countReplies(mailboxId: string, since: Date) {
@@ -564,13 +668,102 @@ export class SalesOutreachRepository {
     });
   }
 
-  createReply(
-    orgId: string,
-    data: Omit<Prisma.SalesReplyUncheckedCreateInput, 'id' | 'organizationId'>
-  ) {
+  createReply(orgId: string, data: ReplyCreate) {
     return this._reply.model.salesReply.create({
       data: { ...data, organizationId: orgId },
       select: { id: true },
+    });
+  }
+
+  // An opt-out in one transaction: the reply that asked for it (its unique
+  // key rolls a repeated poll back), the value on the list (a value already
+  // there keeps its row as it is), the contact's active enrollments stopped
+  // and their unsent messages blocked, the deal moved to Lost from the stage
+  // it was read in, and the OPT_OUT activity when anything was written
+  optOut(orgId: string, data: OptOutWrite) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const reply = data.reply
+        ? await tx.salesReply.create({
+            data: { ...data.reply, organizationId: orgId },
+            select: { id: true },
+          })
+        : null;
+      const { count: suppressed } = data.suppression
+        ? await tx.salesSuppression.createMany({
+            data: {
+              ...data.suppression,
+              replyId: reply?.id,
+              organizationId: orgId,
+            },
+            skipDuplicates: true,
+          })
+        : { count: 0 };
+
+      const stopped = data.contactId
+        ? (
+            await tx.salesEnrollment.findMany({
+              where: {
+                organizationId: orgId,
+                contactId: data.contactId,
+                status: 'ACTIVE',
+              },
+              select: { id: true },
+            })
+          ).map(({ id }) => id)
+        : [];
+      await tx.salesEnrollment.updateMany({
+        where: { id: { in: stopped }, status: 'ACTIVE' },
+        data: { status: 'STOPPED', stoppedReason: data.stoppedReason },
+      });
+      const { count: blocked } = data.contactId
+        ? await tx.salesOutboxMessage.updateMany({
+            where: {
+              organizationId: orgId,
+              contactId: data.contactId,
+              status: { in: ['WAITING_APPROVAL', 'APPROVED'] },
+            },
+            data: { status: 'BLOCKED', reason: data.stoppedReason },
+          })
+        : { count: 0 };
+      const { count: lost } = data.lost
+        ? await tx.salesDeal.updateMany({
+            where: {
+              id: data.lost.dealId,
+              organizationId: orgId,
+              deletedAt: null,
+              stage: data.lost.from,
+            },
+            data: {
+              stage: 'LOST',
+              lostReason: data.lost.reason,
+              stageChangedAt: new Date(),
+            },
+          })
+        : { count: 0 };
+
+      if (reply || suppressed || stopped.length || blocked || lost) {
+        await tx.salesActivity.create({
+          data: {
+            organizationId: orgId,
+            dealId: data.activity.dealId,
+            contactId: data.contactId,
+            kind: 'OPT_OUT',
+            meta: {
+              reason: data.activity.reason,
+              replyId: reply?.id ?? null,
+              suppressed: suppressed > 0,
+              stopped,
+              blocked,
+              stage:
+                lost && data.lost ? { from: data.lost.from, to: 'LOST' } : null,
+            },
+            byId: data.activity.byId,
+          },
+          select: { id: true },
+        });
+      }
+
+      return { replyId: reply?.id ?? null, stopped };
     });
   }
 }

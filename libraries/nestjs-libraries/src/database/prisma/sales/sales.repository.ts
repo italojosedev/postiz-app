@@ -146,6 +146,19 @@ export class SalesRepository {
     });
   }
 
+  async updateContact(
+    orgId: string,
+    id: string,
+    data: Prisma.SalesContactUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._contact.model.salesContact.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data,
+    });
+
+    return count === 1;
+  }
+
   getContact(orgId: string, id: string) {
     return this._contact.model.salesContact.findFirst({
       where: { id, organizationId: orgId, deletedAt: null },
@@ -217,6 +230,23 @@ export class SalesRepository {
         plan: { select: { id: true, name: true, deletedAt: true } },
       },
       orderBy: { stageChangedAt: 'desc' },
+    });
+  }
+
+  // What a list of replies shows of their deals
+  dealCards(orgId: string, ids: string[]) {
+    return this._deal.model.salesDeal.findMany({
+      where: { id: { in: ids }, organizationId: orgId, deletedAt: null },
+      select: {
+        id: true,
+        pipeline: true,
+        stage: true,
+        winBackStage: true,
+        company: { select: { id: true, name: true } },
+        contact: {
+          select: { id: true, name: true, legalBasis: true, deletedAt: true },
+        },
+      },
     });
   }
 
@@ -327,6 +357,25 @@ export class SalesRepository {
       },
       orderBy: { at: 'asc' },
       select: { at: true },
+    });
+  }
+
+  // The activities of the deal (null: of no deal) whose meta has this value
+  // at this key, oldest first
+  activitiesWith(
+    orgId: string,
+    dealId: string | null,
+    meta: { key: string; value: string },
+    kinds?: string[]
+  ) {
+    return this._activity.model.salesActivity.findMany({
+      where: {
+        organizationId: orgId,
+        dealId,
+        kind: kinds ? { in: kinds } : undefined,
+        meta: { path: [meta.key], equals: meta.value },
+      },
+      orderBy: { at: 'asc' },
     });
   }
 

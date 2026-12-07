@@ -11,6 +11,11 @@ import {
 } from '@prisma/client';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import {
+  ENGAGEMENT_POINTS,
+  effectiveEngagement,
+  engagementAfter,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
+import {
   CompanySignals,
   EnrichedCandidate,
   FitResult,
@@ -394,6 +399,29 @@ export class SalesService {
     if (dto.to === SalesStage.LOST) {
       data.lostReason = dto.lostReason;
       data.lostNote = dto.lostNote;
+    }
+
+    // Only the first move to MEETING is worth its points: an earlier STAGE
+    // activity to MEETING is the record that they were added
+    if (
+      dto.to === SalesStage.MEETING &&
+      !(
+        await this._salesRepository.activitiesWith(
+          orgId,
+          id,
+          { key: 'to', value: SalesStage.MEETING },
+          ['STAGE']
+        )
+      ).length
+    ) {
+      const now = new Date();
+      data.engagement = engagementAfter(
+        deal.engagement,
+        deal.engagementAt,
+        ENGAGEMENT_POINTS.MEETING,
+        now
+      );
+      data.engagementAt = now;
     }
 
     const moved = await this._salesRepository.moveDeal(
@@ -1492,6 +1520,11 @@ export class SalesService {
       : undefined;
     const stored = row.fitParts as Partial<FitStored> | null;
     const owner = members.find((member) => member.id === row.ownerId);
+    const engagement = effectiveEngagement(
+      row.engagement,
+      row.engagementAt,
+      new Date()
+    );
 
     return {
       id: row.id,
@@ -1529,7 +1562,7 @@ export class SalesService {
         parts: stored?.parts ?? [],
         disqualified: stored?.disqualified ?? null,
       },
-      engagement: row.engagement,
+      engagement,
       nextAction: row.nextAction,
       nextActionAt: row.nextActionAt?.toISOString() ?? null,
       stageChangedAt: row.stageChangedAt.toISOString(),
@@ -1537,7 +1570,7 @@ export class SalesService {
         days != null && dayjs().diff(row.stageChangedAt, 'day', true) > days,
       ready:
         row.fitScore >= settings.readyFit &&
-        row.engagement >= settings.readyEngagement,
+        engagement >= settings.readyEngagement,
       lostReason: row.lostReason,
       lostNote: row.lostNote,
       winBackOf: row.winBackOfId ? { id: row.winBackOfId } : null,

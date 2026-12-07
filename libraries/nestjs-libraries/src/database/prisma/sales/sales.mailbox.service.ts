@@ -18,6 +18,7 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
+import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
 import { SalesChannelManager } from '@gitroom/nestjs-libraries/sales-channels/sales.channel.manager';
 import {
   MailboxDns,
@@ -171,7 +172,9 @@ export class SalesMailboxService {
     private _salesChannelManager: SalesChannelManager,
     private _temporalService: TemporalService,
     @Inject(forwardRef(() => SalesOutboxService))
-    private _outboxService: SalesOutboxService
+    private _outboxService: SalesOutboxService,
+    @Inject(forwardRef(() => SalesReplyService))
+    private _replyService: SalesReplyService
   ) {}
 
   private _channel(identifier: string) {
@@ -574,9 +577,26 @@ export class SalesMailboxService {
     return this._channel(mailbox.channel).send(secret, mail);
   }
 
+  // The one place the mailbox's inbox is read, from after `sinceUid`. A
+  // failure throws a SalesChannelError
+  async fetchReplies(
+    mailbox: { id: string; channel: string },
+    sinceUid: number | null
+  ) {
+    const secret = await this._secret(mailbox.id);
+    if (!secret) {
+      throw new SalesChannelError(
+        'The mailbox settings could not be read',
+        true
+      );
+    }
+
+    return this._channel(mailbox.channel).fetchReplies(secret, sinceUid);
+  }
+
   // The mailbox workflow's entry points. The outbox decides what is due and
-  // sends it; reading replies (Task 7) is wired here, until then nothing is
-  // read. `stop` ends the workflow once the mailbox is removed
+  // sends it, the replies service reads the inbox. `stop` ends the workflow
+  // once the mailbox is removed
   async due(mailboxId: string): Promise<MailboxDue> {
     const { messageIds, stop } = await this._outboxService.due(mailboxId);
 
@@ -592,7 +612,7 @@ export class SalesMailboxService {
     return this._outboxService.send(body);
   }
 
-  async poll(_: { mailboxId: string }) {
-    return;
+  async poll(body: { mailboxId: string }) {
+    return this._replyService.poll(body);
   }
 }
