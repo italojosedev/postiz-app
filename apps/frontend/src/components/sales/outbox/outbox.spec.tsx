@@ -161,6 +161,19 @@ describe('Outbox', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledWith(ids));
   });
 
+  it('after an approval the next ready messages are selected again', async () => {
+    state.view = viewOf([item({ id: 'r0' }), item({ id: 'r1' })]);
+    const { rerender } = render(<Outbox />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 2' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith(['r0', 'r1']));
+
+    state.view = viewOf([item({ id: 'n0' }), item({ id: 'n1' })]);
+    rerender(<Outbox />);
+
+    expect(screen.getByRole('button', { name: 'Approve 2' })).toBeTruthy();
+  });
+
   it('an item with a missing variable cannot be approved until edited', async () => {
     state.view = viewOf([
       item({

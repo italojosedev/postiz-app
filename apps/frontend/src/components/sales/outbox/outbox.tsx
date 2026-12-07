@@ -161,7 +161,7 @@ export const Outbox: FC = () => {
     if (!result.ok) {
       return toaster.show(failureReason(result) || fallback, 'warning');
     }
-    setPicked([]);
+    setPicked(null);
   };
   const approve = (ids: string[]) =>
     run(
