@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AdAlertKind } from '@prisma/client';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
@@ -26,6 +26,8 @@ const monthOf = (date: Date) =>
 // delivered in C4
 @Injectable()
 export class AdsLimitService {
+  private readonly _logger = new Logger(AdsLimitService.name);
+
   constructor(
     private _adsService: AdsService,
     private _adsRepository: AdsRepository,
@@ -79,11 +81,20 @@ export class AdsLimitService {
     return released;
   }
 
-  // A raised limit brings back what fits at once
+  // A raised limit brings back what fits at once, and a lowered one cuts at
+  // once instead of at the next hourly check
   async saveLimits(userId: string, body: AdLimitsDto) {
     await this._adsService.saveLimits(userId, body);
     for (const row of body.rows) {
       await this.release(row.organizationId);
+      // the limits are saved: a check that fails is run again next hour
+      try {
+        await this.check(row.organizationId);
+      } catch (err) {
+        this._logger.error(
+          `Ad limit check of ${row.organizationId} failed after a save: ${err}`
+        );
+      }
     }
 
     return this._adsService.limits(

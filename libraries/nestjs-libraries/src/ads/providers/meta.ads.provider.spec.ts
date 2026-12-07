@@ -1128,6 +1128,22 @@ describe('MetaAdsProvider', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('a missing time zone fails instead of guessing', async () => {
+      fetchMock.mockImplementation((url: string) =>
+        new URL(url).pathname.endsWith('/act_1')
+          ? json({ id: 'act_1' })
+          : json({ data: [row()] })
+      );
+
+      await expect(
+        provider.insights(insightsInput('cmp-1'))
+      ).rejects.toMatchObject({
+        reason: 'ERROR',
+        message: 'Meta did not say the account time zone',
+      });
+      expect(insightCalls()).toHaveLength(0);
+    });
+
     it('an expired token throws AdsAuthExpiredError', async () => {
       fetchMock.mockImplementation(() => graphError(190, 'Token expired'));
 

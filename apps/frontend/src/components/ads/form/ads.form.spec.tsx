@@ -465,4 +465,19 @@ describe('AdsEditRoute', () => {
     expect(screen.getByLabelText('Daily budget, all platforms')).toBeTruthy();
     expect(screen.queryByText('Save draft')).toBeNull();
   });
+
+  // C2-7: a cut that lands while the edit page is open keeps the edit
+  it('an OFF_LIMIT campaign opens the running edit, off while it is edited', () => {
+    state.campaign = {
+      data: campaign({ status: 'OFF_LIMIT', editedBy: [] }),
+      error: undefined,
+    };
+    render(<AdsEditRoute />);
+    expect(screen.getByLabelText('Daily budget, all platforms')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'It stays off while you edit. It comes back when its daily budget fits the monthly limit.'
+      )
+    ).toBeTruthy();
+  });
 });

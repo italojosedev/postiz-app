@@ -200,7 +200,10 @@ export class MetaAdsProvider implements AdsProvider {
     const account = await this._graph(`/${act}`, token, {
       fields: 'timezone_name',
     });
-    const zone: string = account.timezone_name;
+    const zone: string | undefined = account.timezone_name;
+    if (!zone) {
+      throw new AdsSyncError('ERROR', 'Meta did not say the account time zone');
+    }
     const today = dayjs().tz(zone);
     const codes = new Map(
       Object.entries(ids.ads || {}).map(([code, adId]) => [adId, code])

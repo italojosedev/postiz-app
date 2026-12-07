@@ -537,9 +537,6 @@ describe('AdsMetricsService', () => {
           cpcCents: null,
         },
       ]);
-      expect(
-        (await metrics.summary(ctx.a.admin, [ctx.a.id], '7d')).activeVariants
-      ).toBe(1);
     });
 
     it('CPC is spend over clicks and null with no clicks', async () => {
@@ -669,10 +666,10 @@ describe('AdsMetricsService', () => {
             { currency: AdCurrency.BRL, cents: 12000 },
           ])
         );
-        expect(onlyA.spend).toEqual([
-          { currency: AdCurrency.USD, cents: 4000 },
-        ]);
-        expect(onlyA.activeVariants).toBe(0);
+        // the spend only: nothing on the screen reads a variant count
+        expect(onlyA).toEqual({
+          spend: [{ currency: AdCurrency.USD, cents: 4000 }],
+        });
       } finally {
         await ctx.prisma.userOrganization.delete({
           where: { id: membership.id },

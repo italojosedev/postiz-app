@@ -59,6 +59,19 @@ export const LimitReachedBanner: FC<{
           last: names[names.length - 1],
         })
       : names[0] || '';
+  // the platforms are left out while the off campaigns are not loaded
+  const values = {
+    limit: formatAdMoney(limitCents, limit.currency),
+    month: dayjs(at).format('MMMM'),
+    when: dayjs(at).isSame(dayjs(), 'day')
+      ? t('ads_limit_today_at', 'today at {{time}}', {
+          time: dayjs(at).format('h:mm A'),
+        })
+      : t('ads_limit_on_when', 'on {{when}}', { when: when(at) }),
+    n: offCount,
+    platforms,
+    resetsOn: dayjs(limit.resetsOn).format('MMM D'),
+  };
 
   return (
     <div
@@ -83,22 +96,29 @@ export const LimitReachedBanner: FC<{
             )}
           </b>
           <span className="text-[14px] leading-[1.5] text-textItemBlur">
-            {t(
-              'ads_limit_reached_text',
-              '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns on {{platforms}}. They come back on {{resetsOn}}, or as soon as an admin raises the limit.',
-              {
-                limit: formatAdMoney(limitCents, limit.currency),
-                month: dayjs(at).format('MMMM'),
-                when: dayjs(at).isSame(dayjs(), 'day')
-                  ? t('ads_limit_today_at', 'today at {{time}}', {
-                      time: dayjs(at).format('h:mm A'),
-                    })
-                  : t('ads_limit_on_when', 'on {{when}}', { when: when(at) }),
-                n: offCount,
-                platforms,
-                resetsOn: dayjs(limit.resetsOn).format('MMM D'),
-              }
-            )}
+            {offCount === 1
+              ? platforms
+                ? t(
+                    'ads_limit_reached_text_one',
+                    '{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign on {{platforms}}. It comes back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                    values
+                  )
+                : t(
+                    'ads_limit_reached_text_no_platforms_one',
+                    '{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign. It comes back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                    values
+                  )
+              : platforms
+              ? t(
+                  'ads_limit_reached_text',
+                  '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns on {{platforms}}. They come back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                  values
+                )
+              : t(
+                  'ads_limit_reached_text_no_platforms',
+                  '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns. They come back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                  values
+                )}
           </span>
         </span>
       </span>

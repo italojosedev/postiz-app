@@ -231,10 +231,7 @@ export class AdsMetricsService {
     );
     const ids = orgs.map(({ id }) => id);
     const { from, to } = adRange(range);
-    const [spent, activeVariants] = await Promise.all([
-      this._adsMetricsRepository.spent(ids, from, to),
-      this._adsRepository.activeVariantCount(ids),
-    ]);
+    const spent = await this._adsMetricsRepository.spent(ids, from, to);
     const byCurrency = new Map<AdCurrency, number>();
     for (const org of orgs) {
       byCurrency.set(
@@ -245,7 +242,6 @@ export class AdsMetricsService {
 
     return {
       spend: [...byCurrency].map(([currency, cents]) => ({ currency, cents })),
-      activeVariants,
     };
   }
 }

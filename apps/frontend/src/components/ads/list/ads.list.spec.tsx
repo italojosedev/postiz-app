@@ -97,7 +97,7 @@ beforeEach(() => {
   ];
   state.counts = counts();
   state.off = [];
-  state.summary = { spend: [{ currency: 'USD', cents: 0 }], activeVariants: 0 };
+  state.summary = { spend: [{ currency: 'USD', cents: 0 }] };
   state.limits = [];
   useAdCampaigns.mockImplementation((filter: any) => ({
     data:
@@ -385,7 +385,6 @@ describe('AdsList results and the spending limit', () => {
         { currency: 'USD', cents: 4000 },
         { currency: 'BRL', cents: 12000 },
       ],
-      activeVariants: 0,
     };
     render(<AdsList />);
     expect(text(screen.getByTestId('tile-spend'))).toContain(
@@ -433,6 +432,43 @@ describe('AdsList results and the spending limit', () => {
     });
     fireEvent.click(screen.getByText('Raise the limit'));
     expect(push).toHaveBeenCalledWith('/ads/limits');
+  });
+
+  it('the banner leaves the platforms out while it does not know them', () => {
+    state.limits = [gamelo()];
+    state.off = [];
+    render(<AdsList />);
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Postiz turned off 2 campaigns. They come back on Jan 1, or as soon as an admin raises the limit.'
+    );
+    expect(text(screen.getByRole('alert'))).not.toContain(' on .');
+  });
+
+  it('the banner says 1 campaign in the singular', () => {
+    const reached = gamelo().reached;
+    state.limits = [gamelo({ reached: { ...reached, offCount: 1 } })];
+    state.off = [
+      campaign({
+        id: 'c5',
+        status: 'OFF_LIMIT',
+        organization: { id: 'o2', name: 'Gamelo' },
+        platforms: ['META'],
+      }),
+    ];
+    render(<AdsList />);
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Postiz turned off 1 campaign on Meta. It comes back on Jan 1, or as soon as an admin raises the limit.'
+    );
+  });
+
+  it('the banner says 1 campaign without platforms in the singular', () => {
+    const reached = gamelo().reached;
+    state.limits = [gamelo({ reached: { ...reached, offCount: 1 } })];
+    state.off = [];
+    render(<AdsList />);
+    expect(text(screen.getByRole('alert'))).toContain(
+      'Postiz turned off 1 campaign. It comes back on Jan 1, or as soon as an admin raises the limit.'
+    );
   });
 
   it('no banner while no organization reached its limit', () => {

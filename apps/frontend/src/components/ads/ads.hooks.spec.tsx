@@ -174,11 +174,17 @@ describe('useAdSummary', () => {
   );
 
   it('asks the summary of the range and the organizations', async () => {
-    fetch.mockResolvedValue(answer({ spend: [], activeVariants: 0 }));
+    fetch.mockResolvedValue(
+      answer({ spend: [{ currency: 'USD', cents: 4000 }] })
+    );
     const { result } = renderHook(() => useAdSummary(['o1', 'o2'], '30d'), {
       wrapper,
     });
-    await waitFor(() => expect(result.current.data?.activeVariants).toBe(0));
+    await waitFor(() =>
+      expect(result.current.data?.spend).toEqual([
+        { currency: 'USD', cents: 4000 },
+      ])
+    );
     expect(fetch).toHaveBeenCalledWith('/ads/summary?orgs=o1%2Co2&range=30d');
   });
 

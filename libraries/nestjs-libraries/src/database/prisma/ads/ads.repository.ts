@@ -616,20 +616,6 @@ export class AdsRepository {
     });
   }
 
-  // The variants of the campaigns that are running now
-  async activeVariantCount(orgIds: string[]) {
-    const rows = await this._campaign.model.adCampaign.findMany({
-      where: {
-        organizationId: { in: orgIds },
-        deletedAt: null,
-        status: AdCampaignStatus.ACTIVE,
-      },
-      select: { _count: { select: { variants: true } } },
-    });
-
-    return rows.reduce((sum, row) => sum + row._count.variants, 0);
-  }
-
   async countByStatus(orgIds: string[], madeBy?: 'AI' | 'HUMAN') {
     const counts = Object.fromEntries(
       Object.values(AdCampaignStatus).map((status) => [status, 0])

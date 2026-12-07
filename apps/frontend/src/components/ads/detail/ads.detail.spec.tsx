@@ -445,7 +445,7 @@ describe('AdsDetail', () => {
     expect(screen.getByText('Resume')).toBeTruthy();
   });
 
-  it('an OFF_LIMIT campaign offers Pause and End, not Resume', async () => {
+  it('an OFF_LIMIT campaign offers Edit, Pause and End, not Resume', async () => {
     state.limits = [
       {
         organization: { id: 'o1', name: 'ALYA' },
@@ -486,17 +486,33 @@ describe('AdsDetail', () => {
       />
     );
     expect(screen.queryByText('Resume')).toBeNull();
-    expect(screen.queryByText('Edit')).toBeNull();
-    expect(screen.getByText('End')).toBeTruthy();
+    // C2-7: a running edit is allowed, as on a PAUSED campaign
+    expect(
+      screen
+        .getAllByRole('button')
+        .map(({ textContent }) => textContent)
+        .filter((label) => ['Edit', 'Pause', 'End'].includes(label || ''))
+    ).toEqual(['Edit', 'Pause', 'End']);
+    // the 1st brings it back only if its budget fits the limit
     expect(
       screen.getByText(
-        'Turned off by the spending limit. It comes back on Jan 1 or when an admin raises the limit.'
+        'Turned off by the spending limit. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if you raise the limit.'
       )
     ).toBeTruthy();
     // the sync turns the platforms off as after a Pause
     expect(screen.getByText('Turning off on Meta…')).toBeTruthy();
     fireEvent.click(screen.getByText('Pause'));
     await waitFor(() => expect(actions.pause).toHaveBeenCalledWith('c1'));
+    fireEvent.click(screen.getByText('Edit'));
+    expect(push).toHaveBeenCalledWith('/ads/c1/edit');
+  });
+
+  it('an OFF_LIMIT campaign offers Edit in the mobile footer too', () => {
+    state.mobile = true;
+    render(<AdsDetail campaign={{ ...approved(), status: 'OFF_LIMIT' }} />);
+    expect(screen.getByTestId('ads-detail-footer').textContent).toBe(
+      'EditPauseEnd'
+    );
   });
 
   it('an ACTIVE campaign offers Pause, Edit and End', () => {

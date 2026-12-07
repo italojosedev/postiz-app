@@ -294,8 +294,9 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       edit,
       endButton,
     ],
-    // C2-7: it comes back when the limit allows it, never by Resume
-    OFF_LIMIT: [pauseButton, endButton],
+    // C2-7: it comes back when the limit allows it, never by Resume; it is
+    // edited while off, as a PAUSED one
+    OFF_LIMIT: [edit, pauseButton, endButton],
   };
   const pendingButtons =
     campaign.hasPendingChanges &&
@@ -364,7 +365,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         <span className="text-[12px] text-textItemBlur">
           {t(
             'ads_off_limit_reason',
-            'Turned off by the spending limit. It comes back on {{resetsOn}} or when an admin raises the limit.',
+            'Turned off by the spending limit. It comes back on {{resetsOn}} if its daily budget fits the monthly limit, or sooner if you raise the limit.',
             {
               resetsOn: dayjs(
                 limits?.[0]?.resetsOn ??

@@ -1524,6 +1524,8 @@
   "ads_running_banner_approved": "This campaign is approved",
   "ads_running_banner_paused_note": "It stays paused while you edit. Anything that adds spend or new text waits for approval first.",
   "ads_running_banner_approved_note": "It stays approved while you edit. Pausing takes effect when you save; anything that adds spend or new text waits for approval first.",
+  "ads_running_banner_off_limit": "This campaign was turned off by the spending limit",
+  "ads_running_banner_off_limit_note": "It stays off while you edit. It comes back when its daily budget fits the monthly limit.",
   "ads_running_variants_note": "Switch a copy or asset off to pause its variants. Text that already ran cannot be rewritten; add a new copy instead.",
   "ads_running_strategy_note": "Budget and audience can change while it runs. Objective and landing page cannot.",
   "ads_running_locked_objective": "Locked while the campaign runs.",
@@ -2238,10 +2240,13 @@
   "ads_limits_reached": "Reached on {{when}}",
   "ads_limit_reached_title": "{{org}} reached its spending limit",
   "ads_limit_reached_text": "{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns on {{platforms}}. They come back on {{resetsOn}}, or as soon as an admin raises the limit.",
+  "ads_limit_reached_text_one": "{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign on {{platforms}}. It comes back on {{resetsOn}}, or as soon as an admin raises the limit.",
+  "ads_limit_reached_text_no_platforms": "{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns. They come back on {{resetsOn}}, or as soon as an admin raises the limit.",
+  "ads_limit_reached_text_no_platforms_one": "{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign. It comes back on {{resetsOn}}, or as soon as an admin raises the limit.",
   "ads_limit_today_at": "today at {{time}}",
   "ads_limit_on_when": "on {{when}}",
   "ads_limit_see_what_ran": "See what ran",
   "ads_limit_raise": "Raise the limit",
   "ads_limit_reached_footer": "While {{org}} is at its limit, new campaigns and V2 proposals for it cannot be approved. Other organizations are not affected.",
-  "ads_off_limit_reason": "Turned off by the spending limit. It comes back on {{resetsOn}} or when an admin raises the limit."
+  "ads_off_limit_reason": "Turned off by the spending limit. It comes back on {{resetsOn}} if its daily budget fits the monthly limit, or sooner if you raise the limit."
 }

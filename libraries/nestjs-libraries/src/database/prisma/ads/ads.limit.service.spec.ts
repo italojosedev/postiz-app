@@ -325,6 +325,54 @@ describe('AdsLimitService', () => {
     });
   });
 
+  it('lowering the limit below the projection cuts right away', async () => {
+    await setLimit(100000);
+    const id = await seed(AdCampaignStatus.ACTIVE, {
+      dailyBudgetCents: 12000,
+      deployed: [AdSyncStatus.SYNCED],
+    });
+    await spend(id, new Date(2026, 11, 14, 10), 9000);
+    const check = vi.spyOn(limit, 'check');
+
+    // 90.00 + 2 hours of 120.00 a day (10.00) reaches 100.00
+    const [lowered] = await limit.saveLimits(ctx.a.admin, {
+      rows: [
+        {
+          organizationId: ctx.a.id,
+          limitCents: 10000,
+          warnPercent: 80,
+          currency: AdCurrency.USD,
+        },
+      ],
+    });
+
+    expect(check).toHaveBeenCalledWith(ctx.a.id);
+    expect((await campaign(id)).status).toBe(AdCampaignStatus.OFF_LIMIT);
+    expect(requested).toEqual([id]);
+    expect(await alerts(AdAlertKind.LIMIT_REACHED)).toHaveLength(1);
+    // the answer already shows the cut
+    expect(lowered.reached).toMatchObject({ limitCents: 10000, offCount: 1 });
+  });
+
+  it('a failing check never fails the save', async () => {
+    await setLimit(100000);
+    vi.spyOn(limit, 'check').mockRejectedValue(new Error('database is down'));
+
+    const [saved] = await limit.saveLimits(ctx.a.admin, {
+      rows: [
+        {
+          organizationId: ctx.a.id,
+          limitCents: 50000,
+          warnPercent: 80,
+          currency: AdCurrency.USD,
+        },
+      ],
+    });
+
+    expect(saved.limitCents).toBe(50000);
+    expect(Logger.prototype.error).toHaveBeenCalled();
+  });
+
   it('the 1st brings back only what fits', async () => {
     // 31 days left: 400.00 holds one 10.00 a day campaign, not two
     vi.setSystemTime(new Date(2027, 0, 1, 1));

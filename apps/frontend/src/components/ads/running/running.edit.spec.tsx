@@ -181,6 +181,20 @@ describe('RunningEdit', () => {
     ).toBeTruthy();
   });
 
+  it('an OFF_LIMIT campaign banner says it stays off while edited', () => {
+    render(<RunningEdit campaign={campaign({ status: 'OFF_LIMIT' })} />);
+    expect(
+      screen.getByText('This campaign was turned off by the spending limit')
+    ).toBeTruthy();
+    expect(screen.queryByText('This campaign is approved')).toBeNull();
+    expect(screen.queryByText(/Pausing takes effect/)).toBeNull();
+    expect(
+      screen.getByText(
+        'It stays off while you edit. It comes back when its daily budget fits the monthly limit.'
+      )
+    ).toBeTruthy();
+  });
+
   it('adding a copy lists it under After approval', () => {
     render(<RunningEdit campaign={campaign()} />);
     fireEvent.click(screen.getByText('Add a copy'));

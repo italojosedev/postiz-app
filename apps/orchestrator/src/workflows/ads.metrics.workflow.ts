@@ -26,15 +26,15 @@ const { adReconcile } = proxyActivities<AdsActivity>({
   },
 });
 
-// A platform that is slow or limits the calls is tried again a few times; a
-// pull that still fails waits for the next hour, which reads the same days
+// One attempt: the limit check waits for every pull, so retries of a
+// platform that keeps failing would delay the check of every organization.
+// A pull that fails waits for the next hour, which reads the same 3 days
+// (C2-1), so nothing is lost
 const { adMetricsPull } = proxyActivities<AdsActivity>({
   startToCloseTimeout: '2 minutes',
   taskQueue: 'main',
   retry: {
-    maximumAttempts: 3,
-    initialInterval: '30 seconds',
-    backoffCoefficient: 2,
+    maximumAttempts: 1,
   },
 });
 

@@ -271,7 +271,6 @@ export interface AdMetricsView {
 // per currency of the organizations asked for
 export interface AdSummary {
   spend: { currency: AdCurrency; cents: number }[];
-  activeVariants: number;
 }
 
 export type AdDecision =
