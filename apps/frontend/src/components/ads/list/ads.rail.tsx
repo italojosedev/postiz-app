@@ -6,9 +6,11 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type {
   AdCounts,
   AdFilterStatus,
+  AdLimitView,
   AdMadeBy,
   AdOrganization,
 } from '@gitroom/frontend/components/ads/ads.hooks';
+import { SpendLimit } from '@gitroom/frontend/components/ads/spend.limit';
 
 export const adTabs: AdFilterStatus[] = [
   'ALL',
@@ -16,6 +18,7 @@ export const adTabs: AdFilterStatus[] = [
   'AWAITING_APPROVAL',
   'APPROVED',
   'ACTIVE',
+  'OFF_LIMIT',
   'PAUSED',
   'ENDED',
 ];
@@ -28,6 +31,7 @@ export const useAdTabLabels = (): Record<string, string> => {
     AWAITING_APPROVAL: t('ads_status_awaiting', 'Awaiting approval'),
     APPROVED: t('ads_tab_approved', 'Approved'),
     ACTIVE: t('ads_status_active', 'Active'),
+    OFF_LIMIT: t('ads_status_off_limit', 'Off, limit reached'),
     PAUSED: t('ads_status_paused', 'Paused'),
     ENDED: t('ads_status_ended', 'Ended'),
   };
@@ -51,6 +55,8 @@ export const AdsRail: FC<{
   onToggleMadeBy: (by: AdMadeBy) => void;
   onLimits: () => void;
   onConnections: () => void;
+  // The organizations at their limit, each with its SpendLimit card (#23)
+  reached?: AdLimitView[];
 }> = ({
   tab,
   onTab,
@@ -62,6 +68,7 @@ export const AdsRail: FC<{
   onToggleMadeBy,
   onLimits,
   onConnections,
+  reached = [],
 }) => {
   const t = useT();
   const labels = useAdTabLabels();
@@ -131,29 +138,38 @@ export const AdsRail: FC<{
           </div>
         ))}
       </div>
-      <div className="mt-auto px-[12px] pt-[16px] flex flex-col gap-[8px] text-[12px] text-textItemBlur">
-        <span>
-          {t(
-            'ads_rail_footer',
-            'Results appear once an ad account is connected.'
-          )}
-        </span>
-        <span className="flex items-center gap-[12px]">
-          <button
-            type="button"
-            onClick={onLimits}
-            className="text-newTextColor underline"
-          >
-            {t('ads_spending_limits', 'Spending limits')}
-          </button>
-          <button
-            type="button"
-            onClick={onConnections}
-            className="text-newTextColor underline"
-          >
-            {t('ads_accounts_title', 'Ad accounts')}
-          </button>
-        </span>
+      <div className="mt-auto pt-[16px] flex flex-col gap-[16px]">
+        {reached.map((limit) => (
+          <SpendLimit
+            key={limit.organization.id}
+            limit={limit}
+            addDailyCents={0}
+          />
+        ))}
+        <div className="px-[12px] flex flex-col gap-[8px] text-[12px] text-textItemBlur">
+          <span>
+            {t(
+              'ads_rail_footer',
+              'Results appear once an ad account is connected.'
+            )}
+          </span>
+          <span className="flex items-center gap-[12px]">
+            <button
+              type="button"
+              onClick={onLimits}
+              className="text-newTextColor underline"
+            >
+              {t('ads_spending_limits', 'Spending limits')}
+            </button>
+            <button
+              type="button"
+              onClick={onConnections}
+              className="text-newTextColor underline"
+            >
+              {t('ads_accounts_title', 'Ad accounts')}
+            </button>
+          </span>
+        </div>
       </div>
     </aside>
   );

@@ -1,6 +1,7 @@
 'use client';
 
 import { FC, ReactNode, useState } from 'react';
+import dayjs from 'dayjs';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useSWRConfig } from 'swr';
@@ -293,10 +294,15 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       edit,
       endButton,
     ],
+    // C2-7: it comes back when the limit allows it, never by Resume
+    OFF_LIMIT: [pauseButton, endButton],
   };
   const pendingButtons =
     campaign.hasPendingChanges &&
-    (status === 'APPROVED' || status === 'ACTIVE' || status === 'PAUSED')
+    (status === 'APPROVED' ||
+      status === 'ACTIVE' ||
+      status === 'PAUSED' ||
+      status === 'OFF_LIMIT')
       ? [
           button(t('ads_discard_changes', 'Discard changes'), () =>
             execute(
@@ -352,6 +358,20 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
                 'ads_approved_reason',
                 'Nothing runs until an ad account is connected and someone presses Start.'
               )}
+        </span>
+      )}
+      {status === 'OFF_LIMIT' && (
+        <span className="text-[12px] text-textItemBlur">
+          {t(
+            'ads_off_limit_reason',
+            'Turned off by the spending limit. It comes back on {{resetsOn}} or when an admin raises the limit.',
+            {
+              resetsOn: dayjs(
+                limits?.[0]?.resetsOn ??
+                  dayjs().add(1, 'month').startOf('month')
+              ).format('MMM D'),
+            }
+          )}
         </span>
       )}
       {!!turningOff.length && (

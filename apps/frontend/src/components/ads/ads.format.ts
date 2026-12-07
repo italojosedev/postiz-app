@@ -2,6 +2,7 @@ import type {
   AdAssetKind,
   AdCampaignView,
   AdCurrency,
+  AdSummary,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
 const LOCALES: Record<AdCurrency, string> = {
@@ -22,6 +23,15 @@ export const formatAdMoney = (
     maximumFractionDigits: digits,
   }).format(cents / 100);
 };
+
+// C2-12: the spend of the list, one amount per currency ("$40.00 · R$
+// 120,00"); null before it loads
+export const summarySpend = (summary?: AdSummary) =>
+  summary?.spend.length
+    ? summary.spend
+        .map(({ currency, cents }) => formatAdMoney(cents, currency))
+        .join(' · ')
+    : null;
 
 // A count (impressions) written the way the currency's country writes numbers
 export const formatAdCount = (count: number, currency: AdCurrency) =>
@@ -104,9 +114,10 @@ export const pendingDeployments = ({
       syncStatus === 'PENDING' && account.status === 'CONNECTED'
   );
 
-// A paused or ended campaign has its platforms turned off by the sync
+// A paused, ended or off-limit campaign has its platforms turned off by the
+// sync
 export const turnsOff = (status: AdCampaignView['status']) =>
-  status === 'PAUSED' || status === 'ENDED';
+  status === 'PAUSED' || status === 'ENDED' || status === 'OFF_LIMIT';
 
 // Same rule as maskExternalId of the backend AdsAccountsService, for the ids
 // of the accounts to choose from, which come whole

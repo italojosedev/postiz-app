@@ -35,6 +35,7 @@ const actions = vi.hoisted(() => ({
 }));
 const state = vi.hoisted(() => ({
   mobile: false,
+  limits: undefined as any,
   id: 'c1',
   campaign: {
     data: undefined as any,
@@ -68,7 +69,7 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
   useAdActions: () => actions,
   useAdCampaign: () => state.campaign,
-  useAdLimits: () => ({ data: undefined as any }),
+  useAdLimits: () => ({ data: state.limits }),
   useAdMetrics: metricsHook,
 }));
 
@@ -144,6 +145,7 @@ const approved = () => {
 
 beforeEach(() => {
   state.mobile = false;
+  state.limits = undefined;
   state.campaign = { data: undefined, error: undefined, isLoading: false };
 });
 
@@ -441,6 +443,60 @@ describe('AdsDetail', () => {
     expect(failed.className).toContain('text-[#f97066]');
     expect(screen.queryByText('Start')).toBeNull();
     expect(screen.getByText('Resume')).toBeTruthy();
+  });
+
+  it('an OFF_LIMIT campaign offers Pause and End, not Resume', async () => {
+    state.limits = [
+      {
+        organization: { id: 'o1', name: 'ALYA' },
+        currency: 'USD',
+        limitCents: 60000,
+        spentCents: 60000,
+        resetsOn: '2027-01-01',
+        reached: {
+          at: '2026-12-07T14:10:00.000Z',
+          limitCents: 60000,
+          offCount: 1,
+        },
+      },
+    ];
+    actions.pause.mockResolvedValue({
+      ok: true,
+      data: { ...approved(), status: 'PAUSED' },
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'OFF_LIMIT',
+          deployments: [
+            {
+              platform: 'META',
+              account: { id: 'a1', name: 'Ads', status: 'CONNECTED' },
+              dailyBudgetCents: 4000,
+              nativeType: 'NATIVE',
+              texts: [],
+              interests: [],
+              syncStatus: 'PENDING',
+              syncError: null,
+              syncedAt: null,
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByText('Resume')).toBeNull();
+    expect(screen.queryByText('Edit')).toBeNull();
+    expect(screen.getByText('End')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Turned off by the spending limit. It comes back on Jan 1 or when an admin raises the limit.'
+      )
+    ).toBeTruthy();
+    // the sync turns the platforms off as after a Pause
+    expect(screen.getByText('Turning off on Meta…')).toBeTruthy();
+    fireEvent.click(screen.getByText('Pause'));
+    await waitFor(() => expect(actions.pause).toHaveBeenCalledWith('c1'));
   });
 
   it('an ACTIVE campaign offers Pause, Edit and End', () => {

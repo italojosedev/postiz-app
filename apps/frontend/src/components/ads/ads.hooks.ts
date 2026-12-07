@@ -190,6 +190,8 @@ export interface AdCampaignView {
   deployments: AdDeploymentView[];
   // The platforms the organization has a connected account on
   connectedPlatforms: AdPlatform[];
+  // The results of the range (in the list only); null without a deployment
+  metrics: AdMetricsNumbers | null;
 }
 
 export interface AdCheck {
@@ -207,6 +209,14 @@ export interface AdCheck {
   params?: Record<string, string | number>;
 }
 
+// Mirrors AdLimitReached of the backend AdsService (C2-14): the cut of this
+// month, while campaigns are still off for it
+export interface AdLimitReached {
+  at: string;
+  limitCents: number;
+  offCount: number;
+}
+
 // Mirrors AdLimitView of the backend AdsService
 export interface AdLimitView {
   organization: { id: string; name: string };
@@ -215,10 +225,12 @@ export interface AdLimitView {
   warnPercent: number;
   spentCents: number;
   committedDailyCents: number;
+  activeDailyCents: number;
   runningCount: number;
   daysLeft: number;
   resetsOn: string;
   currencyLocked: boolean;
+  reached: AdLimitReached | null;
 }
 
 // C2-11: a range ends now and starts at the local midnight (server time
@@ -253,6 +265,13 @@ export interface AdMetricsView {
     copyName: string | null;
     assetLabel: string | null;
   })[];
+}
+
+// Mirrors the summary of the backend AdsMetricsService (C2-12): one amount
+// per currency of the organizations asked for
+export interface AdSummary {
+  spend: { currency: AdCurrency; cents: number }[];
+  activeVariants: number;
 }
 
 export type AdDecision =
@@ -456,17 +475,20 @@ export const useAdOrganizations = () => {
   return useSWR<AdOrganization[]>('ads-organizations', load);
 };
 
+// range: the results each campaign carries; the server reads 7 days without it
 export const useAdCampaigns = (filter: {
   status: AdFilterStatus;
   orgIds: string[] | null;
   madeBy: AdMadeBy | null;
+  range?: AdRange;
 }) => {
   const fetch = useFetch();
   const url = withQuery(
     '/ads',
     filter.status === 'ALL' ? '' : `status=${filter.status}`,
     orgsQuery(filter.orgIds),
-    filter.madeBy ? `madeBy=${filter.madeBy}` : ''
+    filter.madeBy ? `madeBy=${filter.madeBy}` : '',
+    filter.range ? `range=${filter.range}` : ''
   );
   const load = useCallback(async () => {
     return (await fetch(url)).json();
@@ -491,6 +513,16 @@ export const useAdCounts = (
     return (await fetch(url)).json();
   }, [url]);
   return useSWR<AdCounts>(noOrgs(orgIds) ? null : `ads-${url}`, load);
+};
+
+// The spend of the range across the organizations, for the list's tiles
+export const useAdSummary = (orgIds: string[] | null, range: AdRange) => {
+  const fetch = useFetch();
+  const url = withQuery('/ads/summary', orgsQuery(orgIds), `range=${range}`);
+  const load = useCallback(async () => {
+    return (await fetch(url)).json();
+  }, [url]);
+  return useSWR<AdSummary>(noOrgs(orgIds) ? null : `ads-${url}`, load);
 };
 
 // While the agent writes, the lines are read again every 2 seconds; while a

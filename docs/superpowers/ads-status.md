@@ -27,9 +27,9 @@ Last update: 2026-12-07
 | 3 | Google Ads: hourly results | Done, review pending | |
 | 4 | The hourly pull and the metrics workflow | Done, review pending | |
 | 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, 1 fix round | `94403e8e`, `88cf0d5d` |
-| 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review pending | |
-| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review pending | |
-| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Not started | |
+| 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review clean | `bfffafea` |
+| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review clean | `57c9bf73` |
+| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review pending | |
 | — | Final review of the whole branch, full test suite | Not started | |
 
 ## C1 tasks (branch `feat/ads-c1-platforms`, merged)
@@ -118,6 +118,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C2: run the orchestrator with RUN_CRON and confirm ads-metrics starts, pulls every hour and survives a failing pull (real Temporal run)
 - [ ] C2: on real accounts, confirm Meta's hourly breakdown string and Google's segments.hour FROM campaign and REST field names (needs the credentials)
 - [ ] C2: watch a real organization reach its limit: campaigns turn off before it and come back after raising it
+- [ ] C2: compare frames #4, #18, #23 and the list KPIs of #1/#17 in a browser with the Doop design
 
 ## Known open items (accepted, can wait)
 

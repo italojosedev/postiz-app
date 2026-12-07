@@ -105,6 +105,34 @@ describe('AdsLimits', () => {
     expect(screen.getAllByText('Fits until Dec 1')).toHaveLength(1);
   });
 
+  it('the limits page says when the limit was reached', () => {
+    const at = new Date(2026, 10, 30, 14, 10).toISOString();
+    state.limits = [
+      limit('o1', 'ALYA', {
+        spentCents: 120320,
+        reached: { at, limitCents: 120000, offCount: 2 },
+      }),
+      limit('o2', 'Gamelo', { reached: null }),
+    ];
+    render(<AdsLimits />);
+    expect(screen.getByText('Reached on Nov 30 at 2:10 PM')).toBeTruthy();
+    expect(screen.getAllByText(/^Reached on/)).toHaveLength(1);
+  });
+
+  it('the mobile card says when the limit was reached', () => {
+    state.mobile = true;
+    const at = new Date(2026, 10, 30, 14, 10).toISOString();
+    state.limits = [
+      limit('o1', 'ALYA', {
+        spentCents: 100000,
+        reached: { at, limitCents: 120000, offCount: 2 },
+      }),
+    ];
+    render(<AdsLimits />);
+    expect(screen.getByText('Reached on Nov 30 at 2:10 PM.')).toBeTruthy();
+    expect(screen.queryByText(/went over/)).toBeNull();
+  });
+
   it('below the warning it says it fits until the reset', () => {
     render(<AdsLimits />);
     expect(screen.getAllByText('Fits until Dec 1')).toHaveLength(2);

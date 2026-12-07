@@ -14,7 +14,9 @@ import {
   useAdAccounts,
   useAdActions,
   useAdCampaign,
+  useAdCampaigns,
   useAdMetrics,
+  useAdSummary,
   useAdPlatforms,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
@@ -161,6 +163,45 @@ describe('useAdMetrics', () => {
     });
     await waitFor(() => expect(result.current.error).toBeTruthy());
     expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe('useAdSummary', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      {children}
+    </SWRConfig>
+  );
+
+  it('asks the summary of the range and the organizations', async () => {
+    fetch.mockResolvedValue(answer({ spend: [], activeVariants: 0 }));
+    const { result } = renderHook(() => useAdSummary(['o1', 'o2'], '30d'), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data?.activeVariants).toBe(0));
+    expect(fetch).toHaveBeenCalledWith('/ads/summary?orgs=o1%2Co2&range=30d');
+  });
+
+  it('every organization unchecked is not asked', async () => {
+    renderHook(() => useAdSummary([], '7d'), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('the campaign list carries its range', async () => {
+    fetch.mockResolvedValue(answer([]));
+    const { result } = renderHook(
+      () =>
+        useAdCampaigns({
+          status: 'ALL',
+          orgIds: null,
+          madeBy: null,
+          range: 'month',
+        }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.data).toEqual([]));
+    expect(fetch).toHaveBeenCalledWith('/ads?range=month');
   });
 });
 
