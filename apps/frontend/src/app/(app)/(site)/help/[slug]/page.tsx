@@ -4,10 +4,21 @@ import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.si
 import { HelpComponent } from '@gitroom/frontend/components/help/help.component';
 import { findHelpPage } from '@gitroom/frontend/components/help/help.pages';
 
-export const metadata: Metadata = {
-  title: `${isGeneralServerSide() ? 'Postiz' : 'Gitroom'} Help`,
-  description: '',
-};
+export async function generateMetadata(props: {
+  params: Promise<{
+    slug: string;
+  }>;
+}): Promise<Metadata> {
+  const { slug } = await props.params;
+  const page = findHelpPage(slug);
+
+  return {
+    title: `${isGeneralServerSide() ? 'Postiz' : 'Gitroom'} Help${
+      page ? ` · ${page.title}` : ''
+    }`,
+    description: '',
+  };
+}
 
 export default async function Page(props: {
   params: Promise<{

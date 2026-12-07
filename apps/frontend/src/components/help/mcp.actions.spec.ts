@@ -20,21 +20,17 @@ const codeTools = readdirSync(toolsDir)
   });
 
 // | Ação | Exemplo | `tool` | Status | Confirmação |
-const rows = mcpActionsPage.body
+const tableRows = mcpActionsPage.body
   .split('\n')
   .filter((line) => line.startsWith('|'))
   .map((line) => line.split('|').map((cell) => cell.trim()))
+  .filter((cells) => cells[3] !== 'Ferramenta' && !/^-+$/.test(cells[3]))
   .map((cells) => ({
-    tool: cells[3]?.replace(/`/g, ''),
+    tool: cells[3].replace(/`/g, ''),
     status: cells[4],
-  }))
-  .filter((row) => row.tool && row.tool !== '—' && row.tool !== 'Ferramenta' && /^[A-Za-z]+$/.test(row.tool));
-const rowsWithoutTool = mcpActionsPage.body
-  .split('\n')
-  .filter((line) => line.startsWith('|'))
-  .map((line) => line.split('|').map((cell) => cell.trim()))
-  .filter((cells) => cells[3] === '—' && cells[4] !== 'Status')
-  .map((cells) => ({ status: cells[4] }));
+  }));
+const rows = tableRows.filter((row) => row.tool !== '—');
+const rowsWithoutTool = tableRows.filter((row) => row.tool === '—');
 const rowsByTool = new Map(rows.map((row) => [row.tool, row]));
 
 describe('mcp actions page', () => {
@@ -45,6 +41,19 @@ describe('mcp actions page', () => {
     codeTools
       .filter((n) => !INTERNAL.includes(n))
       .forEach((n) => expect(rowsByTool.has(n), n).toBe(true));
+  });
+  it('has a single tool name in every row that has a tool', () => {
+    rows.forEach((r) => expect(r.tool).toMatch(/^[A-Za-z]+$/));
+  });
+  it('uses only the known statuses', () => {
+    tableRows.forEach((r) =>
+      expect(['Disponível', 'Em breve']).toContain(r.status)
+    );
+  });
+  it('marks every tool registered in code as Disponível', () => {
+    codeTools
+      .filter((n) => !INTERNAL.includes(n))
+      .forEach((n) => expect(rowsByTool.get(n)?.status, n).toBe('Disponível'));
   });
   it('marks as Disponível only tools that exist in code', () => {
     rows
