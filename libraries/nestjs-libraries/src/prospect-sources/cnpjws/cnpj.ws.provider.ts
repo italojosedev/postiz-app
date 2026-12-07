@@ -57,6 +57,11 @@ export class CnpjWsProvider extends ProspectSourceAbstract {
     }
   }
 
+  // Counted by the records a search returns, as Postiz meters it
+  callsNeeded(limit: number) {
+    return [{ sku: SKU, count: limit }];
+  }
+
   // The answer holds CNPJs only: the public lookup fills the name and the
   // contacts during the enrichment
   async search(apiKey: string, query: ProspectQuery) {

@@ -130,7 +130,8 @@ export type UsageMeterView = {
   label: string;
   used: number;
   freeCap: number;
-  hardLimit: number;
+  // null: a paid-only SKU (no free cap) with no limit set by an admin
+  hardLimit: number | null;
   state: 'ok' | 'near' | 'full';
 };
 
@@ -165,7 +166,7 @@ export type ProspectEstimate = {
     needed: number;
     used: number;
     freeCap: number;
-    hardLimit: number;
+    hardLimit: number | null;
   }[];
   passesFree: boolean;
   passesHard: boolean;
@@ -587,7 +588,10 @@ export class ProspectService {
 
   async settings(orgId: string) {
     const stored = await this._salesRepository.getSettings(orgId);
-    const caps = this._caps();
+    // a paid-only SKU has no default limit: none is set until an admin sets one
+    const caps = Object.fromEntries(
+      Object.entries(this._caps()).filter(([, freeCap]) => freeCap > 0)
+    );
 
     return {
       currency: stored.currency as 'BRL' | 'USD',
@@ -645,8 +649,13 @@ export class ProspectService {
 
     return {
       lines,
-      passesFree: lines.some((l) => l.used + l.needed > l.freeCap),
-      passesHard: lines.some((l) => l.used + l.needed > l.hardLimit),
+      // a paid-only SKU has no free tier to pass, and no limit unless set
+      passesFree: lines.some(
+        (l) => l.freeCap > 0 && l.used + l.needed > l.freeCap
+      ),
+      passesHard: lines.some(
+        (l) => l.hardLimit != null && l.used + l.needed > l.hardLimit
+      ),
       noKey: !account,
     };
   }
@@ -661,7 +670,14 @@ export class ProspectService {
   ) {
     const freeCap = this._prospectSourceManager.get(provider)?.skus[sku] ?? 0;
     const { skuLimits } = await this._salesRepository.getSettings(orgId);
-    const hardLimit = (skuLimits as Record<string, number>)[sku] ?? freeCap;
+    const hardLimit = this._hardLimit(
+      freeCap,
+      (skuLimits as Record<string, number>)[sku]
+    );
+    if (hardLimit == null) {
+      return count;
+    }
+
     const used = (await this._prospectRepository.usage(orgId, this._month()))
       .filter((u) => u.provider === provider && u.sku === sku)
       .reduce((sum, u) => sum + u.count, 0);
@@ -2003,21 +2019,44 @@ export class ProspectService {
     ) as Record<string, number>;
   }
 
+  // The limit an admin set, else the free cap; null for a paid-only SKU (no
+  // free cap) with no limit set
+  private _hardLimit(freeCap: number, set?: number) {
+    return set ?? (freeCap > 0 ? freeCap : null);
+  }
+
+  // A paid-only SKU has a meter only once its provider is connected
   private async _meters(orgId: string): Promise<UsageMeterView[]> {
-    const [usage, settings] = await Promise.all([
+    const [usage, settings, accounts] = await Promise.all([
       this._prospectRepository.usage(orgId, this._month()),
       this.settings(orgId),
+      this._prospectRepository.accounts(orgId),
     ]);
+    const skus = this._prospectSourceManager
+      .list()
+      .flatMap(({ identifier, skus }) =>
+        Object.entries(skus)
+          .filter(
+            ([, freeCap]) =>
+              freeCap > 0 || accounts.some((a) => a.provider === identifier)
+          )
+          .map(([sku, freeCap]) => ({ sku, freeCap }))
+      );
 
-    return Object.entries(this._caps()).map(([sku, freeCap]) => {
+    return skus.map(({ sku, freeCap }) => {
       const used = usage
         .filter((u) => u.sku === sku)
         .reduce((sum, u) => sum + u.count, 0);
-      const hardLimit = settings.skuLimits[sku] ?? freeCap;
+      const hardLimit = this._hardLimit(freeCap, settings.skuLimits[sku]);
+      // without a limit (paid-only) a meter is never near or full
       const state =
-        used >= hardLimit
+        hardLimit == null
+          ? 'ok'
+          : used >= hardLimit
           ? 'full'
-          : used >= NEAR_RATIO * Math.min(freeCap, hardLimit)
+          : used >=
+            NEAR_RATIO *
+              (freeCap > 0 ? Math.min(freeCap, hardLimit) : hardLimit)
           ? 'near'
           : 'ok';
 

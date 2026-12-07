@@ -71,6 +71,11 @@ export class CasaDosDadosProvider extends ProspectSourceAbstract {
     }
   }
 
+  // Counted by the records a search returns, as Postiz meters it
+  callsNeeded(limit: number) {
+    return [{ sku: SKU, count: limit }];
+  }
+
   // Contacts are not in the response: the public lookup adds them during
   // the enrichment
   async search(apiKey: string, query: ProspectQuery) {

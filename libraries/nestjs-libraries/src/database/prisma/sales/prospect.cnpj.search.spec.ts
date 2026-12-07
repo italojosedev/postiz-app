@@ -8,6 +8,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import dayjs from 'dayjs';
 import { ModuleRef } from '@nestjs/core';
 import { SalesPlan } from '@prisma/client';
 import { TemporalService } from 'nestjs-temporal-core';
@@ -479,13 +480,11 @@ describe('CNPJ search by CNAE and city', () => {
           isDefault: true,
         }
       );
-      expect(view.usage.map((meter) => meter.sku)).toEqual(
-        expect.arrayContaining([
-          'cnpja-search',
-          'casadosdados-search',
-          'cnpjws-search',
-        ])
-      );
+      // CNPJá has a free cap, so it always has a meter; the paid-only
+      // sources have one only once connected
+      const skus = view.usage.map((meter) => meter.sku);
+      expect(skus).toContain('cnpja-search');
+      expect(skus).not.toContain('casadosdados-search');
 
       const tested = await service.testSourceKey(
         ctx.a.id,
@@ -649,6 +648,111 @@ describe('CNPJ search by CNAE and city', () => {
         email: 'contato@cantina.test',
         source: 'cnpj',
       });
+    });
+
+    const casaCompany = (cnpj: string) => ({
+      cnpj,
+      razao_social: 'PIZZARIA BELLA LTDA',
+      nome_fantasia: 'Pizzaria Bella',
+      atividade_principal: { codigo: '5620104', descricao: 'Pizzaria' },
+    });
+    const casaMeter = async (orgId: string) =>
+      (await service.sources(orgId)).usage.find(
+        (meter) => meter.sku === 'casadosdados-search'
+      );
+
+    it('a paid-only source is not shown as full and needs no limit', async () => {
+      // organization B has connected no paid CNPJ source
+      expect(await casaMeter(ctx.b.id)).toBeUndefined();
+      expect(
+        (await service.sources(ctx.b.id)).usage.map((meter) => meter.sku)
+      ).not.toContain('cnpjws-search');
+
+      await connect(ctx.b.id, 'casadosdados');
+      expect(await casaMeter(ctx.b.id)).toMatchObject({
+        used: 0,
+        freeCap: 0,
+        hardLimit: null,
+        state: 'ok',
+      });
+      // no default limit the settings form could save back as 0
+      expect(
+        (await service.settings(ctx.b.id)).skuLimits['casadosdados-search']
+      ).toBeUndefined();
+
+      start.mockResolvedValue({});
+      vi.spyOn(ibge, 'municipality').mockResolvedValue({
+        code: '3550308',
+        name: 'São Paulo',
+        state: 'SP',
+      });
+      const started = await service.startSearch(ctx.b.id, ctx.b.user, {
+        mode: 'cnpj',
+        provider: 'casadosdados',
+        cnaes: ['5620104'],
+        municipalityCode: '3550308',
+        limit: 200,
+      } as any);
+      expect(started).toEqual({ id: expect.any(String) });
+
+      vi.spyOn(casa, 'fetch').mockResolvedValueOnce(
+        json({ total: 1, cnpjs: [casaCompany(CNPJS.casa)] })
+      );
+      const { candidateIds } = await service.runSearch({
+        searchId: (started as { id: string }).id,
+      });
+      expect(candidateIds).toHaveLength(1);
+      expect(await casaMeter(ctx.b.id)).toMatchObject({
+        used: 1,
+        hardLimit: null,
+        state: 'ok',
+      });
+    });
+
+    it('an admin limit stops a Casa dos Dados search', async () => {
+      const month = dayjs().format('YYYY-MM');
+      await ctx.sales.saveSettings(ctx.b.id, {
+        skuLimits: { 'casadosdados-search': 5 },
+      });
+      // 1 record from the test above, 2 more: 3 of 5 used
+      await ctx.prospect.addUsage(ctx.b.id, 'casadosdados', month, [
+        { sku: 'casadosdados-search', count: 2 },
+      ]);
+      expect(await casaMeter(ctx.b.id)).toMatchObject({
+        used: 3,
+        hardLimit: 5,
+        state: 'ok',
+      });
+
+      const refused = await service.startSearch(ctx.b.id, ctx.b.user, {
+        mode: 'cnpj',
+        provider: 'casadosdados',
+        cnaes: ['5620104'],
+        municipalityCode: '3550308',
+        limit: 10,
+      } as any);
+      expect(refused).toMatchObject({ ok: false, reason: 'HARD_LIMIT' });
+      expect(start).not.toHaveBeenCalled();
+
+      // a search already started asks only for what is left
+      const searchId = await newSearch(ctx.b.id, 'casadosdados', {
+        limit: 10,
+      });
+      const spy = vi
+        .spyOn(casa, 'fetch')
+        .mockResolvedValueOnce(json({ total: 0, cnpjs: [] }));
+      await service.runSearch({ searchId });
+      expect(JSON.parse(spy.mock.calls[0][1]!.body as string).limite).toBe(2);
+
+      await ctx.prospect.addUsage(ctx.b.id, 'casadosdados', month, [
+        { sku: 'casadosdados-search', count: 2 },
+      ]);
+      expect((await casaMeter(ctx.b.id))?.state).toBe('full');
+      await expect(
+        service.runSearch({
+          searchId: await newSearch(ctx.b.id, 'casadosdados'),
+        })
+      ).rejects.toThrow('The monthly limit set in Sources is reached');
     });
 
     it('an ICP CNAE code scores the category points', () => {
