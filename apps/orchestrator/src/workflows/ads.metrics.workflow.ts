@@ -7,19 +7,16 @@ import {
 } from '@temporalio/workflow';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 
-// Reads, and a limit check whose writes are guarded and whose alerts are
-// written once, so running them again is harmless
-const { adMetricsTargets, adLimitOrgs, adLimitCheck } =
-  proxyActivities<AdsActivity>({
-    startToCloseTimeout: '1 minute',
-    taskQueue: 'main',
-    retry: {
-      maximumAttempts: 3,
-    },
-  });
-
-// C3-11: a read, and a loss check whose alerts are written once
-const { adSalesOrgs, adLosingMoneyCheck } = proxyActivities<AdsActivity>({
+// Reads, a limit check whose writes are guarded and whose alerts are
+// written once, and the C3-11 loss check whose alerts are written once, so
+// running them again is harmless
+const {
+  adMetricsTargets,
+  adLimitOrgs,
+  adLimitCheck,
+  adSalesOrgs,
+  adLosingMoneyCheck,
+} = proxyActivities<AdsActivity>({
   startToCloseTimeout: '1 minute',
   taskQueue: 'main',
   retry: {
