@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-04-ads-design.md`. Design: Doop canvas `qgnn0tOIMN`, page
 `1NcZxoESI9`. Updated as each step finishes.
 
-Last update: 2026-12-06
+Last update: 2026-12-07
 
 ## Overview
 
@@ -11,14 +11,28 @@ Last update: 2026-12-06
 |---|---|---|
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
-| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done on `feat/ads-c1-platforms` (9 of 9 tasks, final review clean), waiting for the merge decision. Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
-| C2 | Hourly metrics, hard spending limit, monthly reset | Not started |
+| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
+| C2 | Hourly metrics, hard spending limit, monthly reset | Plan written, waiting for approval, on `feat/ads-c2-metrics`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
 
-## C1 tasks (branch `feat/ads-c1-platforms`)
+## C2 tasks (branch `feat/ads-c2-metrics`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Not started | |
+| 2 | Meta: hourly results | Not started | |
+| 3 | Google Ads: hourly results | Not started | |
+| 4 | The hourly pull and the metrics workflow | Not started | |
+| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Not started | |
+| 6 | Metrics API (campaign, platform, variant; list and summary) | Not started | |
+| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Not started | |
+| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Not started | |
+| — | Final review of the whole branch, full test suite | Not started | |
+
+## C1 tasks (branch `feat/ads-c1-platforms`, merged)
 
 Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 
