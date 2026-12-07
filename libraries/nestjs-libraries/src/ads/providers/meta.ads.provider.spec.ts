@@ -950,4 +950,221 @@ describe('MetaAdsProvider', () => {
       expect(posts('/act_1/adsets')).toHaveLength(0);
     });
   });
+
+  describe('insights', () => {
+    const insightsInput = (campaignId?: string) => ({
+      account: {
+        externalId: 'act_1',
+        accessToken: 'long-token',
+        refreshToken: null,
+        country: 'BR',
+        pageId: 'page-1',
+      },
+      state: {
+        nativeType: 'OUTCOME_TRAFFIC',
+        externalIds: { campaignId, ads: { 'v-01': 'ad-1', 'v-02': 'ad-2' } },
+        texts: [],
+        interests: [],
+      },
+      days: 3,
+    });
+
+    const row = (extra: Record<string, unknown> = {}) => ({
+      ad_id: 'ad-2',
+      date_start: '2026-12-05',
+      hourly_stats_aggregated_by_advertiser_time_zone: '14:00:00 - 14:59:59',
+      spend: '12.34',
+      impressions: '1000',
+      inline_link_clicks: '25',
+      ...extra,
+    });
+
+    // the time zone answer first, then each insights page in order
+    const stubInsights = (pages: unknown[], timezone = 'America/Sao_Paulo') => {
+      const queue = [...pages];
+      fetchMock.mockImplementation((url: string) => {
+        if (new URL(url).pathname.endsWith('/act_1')) {
+          return json({ timezone_name: timezone });
+        }
+        return json(queue.shift());
+      });
+    };
+
+    const insightCalls = () =>
+      fetchMock.mock.calls
+        .map(([url]) => new URL(url))
+        .filter((url) => url.pathname.endsWith('/insights'));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-07T15:00:00.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('insights reads the campaign per ad and hour', async () => {
+      stubInsights([{ data: [row()] }]);
+
+      const hours = await provider.insights(insightsInput('cmp-1'));
+
+      const [call] = insightCalls();
+      expect(call.pathname).toBe('/v25.0/cmp-1/insights');
+      expect(call.searchParams.get('level')).toBe('ad');
+      expect(call.searchParams.get('breakdowns')).toBe(
+        'hourly_stats_aggregated_by_advertiser_time_zone'
+      );
+      expect(call.searchParams.get('time_increment')).toBe('1');
+      expect(call.searchParams.get('time_range')).toBe(
+        JSON.stringify({ since: '2026-12-05', until: '2026-12-07' })
+      );
+      expect(call.searchParams.get('fields')).toBe(
+        'ad_id,spend,impressions,inline_link_clicks,actions'
+      );
+      expect(call.searchParams.get('limit')).toBe('500');
+      expect(hours).toEqual([
+        {
+          hour: new Date('2026-12-05T17:00:00.000Z'),
+          variantCode: 'v-02',
+          spendCents: 1234,
+          impressions: 1000,
+          clicks: 25,
+          claimedPurchases: 0,
+        },
+      ]);
+    });
+
+    it('an unknown ad still counts', async () => {
+      stubInsights([{ data: [row({ ad_id: 'by-hand' })] }]);
+
+      const hours = await provider.insights(insightsInput('cmp-1'));
+
+      expect(hours).toHaveLength(1);
+      expect(hours[0].variantCode).toBe('');
+      expect(hours[0].spendCents).toBe(1234);
+    });
+
+    it('rows of the same hour and code are summed', async () => {
+      stubInsights([
+        {
+          data: [
+            row({ ad_id: 'x' }),
+            row({
+              ad_id: 'y',
+              impressions: undefined,
+              inline_link_clicks: '5',
+            }),
+          ],
+        },
+      ]);
+
+      const hours = await provider.insights(insightsInput('cmp-1'));
+
+      expect(hours).toHaveLength(1);
+      expect(hours[0]).toMatchObject({
+        variantCode: '',
+        spendCents: 2468,
+        impressions: 1000,
+        clicks: 30,
+      });
+    });
+
+    it('claimed purchases come from the pixel purchase action', async () => {
+      stubInsights([
+        {
+          data: [
+            row({
+              actions: [
+                { action_type: 'link_click', value: '25' },
+                {
+                  action_type: 'offsite_conversion.fb_pixel_purchase',
+                  value: '3',
+                },
+              ],
+            }),
+          ],
+        },
+      ]);
+
+      const hours = await provider.insights(insightsInput('cmp-1'));
+
+      expect(hours[0].claimedPurchases).toBe(3);
+    });
+
+    it('pages are followed', async () => {
+      stubInsights([
+        {
+          data: [row()],
+          paging: {
+            next: 'https://graph.facebook.com/v25.0/cmp-1/insights?after=abc&access_token=long-token',
+          },
+        },
+        {
+          data: [
+            row({
+              ad_id: 'ad-1',
+              hourly_stats_aggregated_by_advertiser_time_zone:
+                '15:00:00 - 15:59:59',
+            }),
+          ],
+        },
+      ]);
+
+      const hours = await provider.insights(insightsInput('cmp-1'));
+
+      expect(insightCalls()).toHaveLength(2);
+      expect(insightCalls()[1].searchParams.get('after')).toBe('abc');
+      expect(hours.map((hour) => hour.variantCode).sort()).toEqual([
+        'v-01',
+        'v-02',
+      ]);
+    });
+
+    it('no campaign id reads nothing', async () => {
+      const hours = await provider.insights(insightsInput());
+
+      expect(hours).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('an expired token throws AdsAuthExpiredError', async () => {
+      fetchMock.mockImplementation(() => graphError(190, 'Token expired'));
+
+      await expect(
+        provider.insights(insightsInput('cmp-1'))
+      ).rejects.toBeInstanceOf(AdsAuthExpiredError);
+    });
+
+    it('a rate limit throws RATE_LIMITED', async () => {
+      fetchMock.mockImplementation(() => graphError(80004, 'Too many calls'));
+
+      const error = await provider
+        .insights(insightsInput('cmp-1'))
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(AdsSyncError);
+      expect(error.reason).toBe('RATE_LIMITED');
+    });
+
+    it('a half-hour time zone keeps its offset', async () => {
+      stubInsights(
+        [
+          {
+            data: [
+              row({
+                hourly_stats_aggregated_by_advertiser_time_zone:
+                  '09:00:00 - 09:59:59',
+              }),
+            ],
+          },
+        ],
+        'Asia/Kolkata'
+      );
+
+      const hours = await provider.insights(insightsInput('cmp-1'));
+
+      expect(hours[0].hour).toEqual(new Date('2026-12-05T03:30:00.000Z'));
+    });
+  });
 });

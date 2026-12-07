@@ -22,8 +22,8 @@ Last update: 2026-12-07
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Done, review pending | |
-| 2 | Meta: hourly results | Not started | |
+| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Done, review clean | `1aca4cbd` |
+| 2 | Meta: hourly results | Done, review pending | |
 | 3 | Google Ads: hourly results | Not started | |
 | 4 | The hourly pull and the metrics workflow | Not started | |
 | 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Not started | |
