@@ -27,7 +27,7 @@ Last update: 2026-12-07
 | 1 | Help infrastructure: renderer, registry, page, routes, menu | Done, review clean | `df8c414b` |
 | 2 | MCP pages (intro, connect, actions, examples) and the tools sync check | Done, 1 fix round | `b93a9ab2`, `925b18aa` |
 | 3 | Content: Usar o Postiz | Done, review clean | `15ba6fc6` |
-| 4 | Content: Marca, agente e aprovações | Not started | — |
+| 4 | Content: Marca, agente e aprovações | Done, review clean | `2d89467f` |
 | 5 | Content: Ads e Vendas | Not started | — |
 | 6 | Content: Automações e configurações; final index | Not started | — |
 
@@ -37,6 +37,12 @@ Last update: 2026-12-07
   build config change). Spec said "markdown files"; the content is still plain markdown.
 - Stage 1: Claude Desktop is documented through Configurações > Conectores (custom connector), not `claude_desktop_config.json` (that file only takes local stdio servers).
 - Stage 1: per-task browser checks replaced by specs + tsc (no DB/env for subagents); browser checks move to the QA steps.
+
+## Findings that matter for later stages
+
+- Approvals campaigns are only created through the API (`POST /campaigns`); nothing in the app or the agent creates them today. Stage 3 adds the MCP path.
+- Approving a campaign schedules posts only; its Meta Ads budget creates no ad.
+- Clipping has no screen; it runs through the Agent, the MCP or the public API on installs with the video services.
 
 ## Small items for the final review
 
