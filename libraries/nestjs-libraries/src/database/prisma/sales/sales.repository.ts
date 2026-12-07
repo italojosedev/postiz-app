@@ -311,6 +311,25 @@ export class SalesRepository {
     });
   }
 
+  // The first activity of these kinds written on the deal after a time
+  firstActivityAfter(
+    orgId: string,
+    dealId: string,
+    kinds: string[],
+    after: Date
+  ) {
+    return this._activity.model.salesActivity.findFirst({
+      where: {
+        organizationId: orgId,
+        dealId,
+        kind: { in: kinds },
+        at: { gt: after },
+      },
+      orderBy: { at: 'asc' },
+      select: { at: true },
+    });
+  }
+
   async suppressed(
     orgId: string,
     kind: SalesSuppressionKind,

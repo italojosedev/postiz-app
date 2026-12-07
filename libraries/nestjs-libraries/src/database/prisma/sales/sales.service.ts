@@ -151,7 +151,7 @@ const activityView = (row: {
   at: row.at.toISOString(),
 });
 
-const isLive = (deal: {
+export const isLive = (deal: {
   pipeline: SalesPipeline;
   stage: SalesStage | null;
   winBackStage: SalesWinBackStage | null;

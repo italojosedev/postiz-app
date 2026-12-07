@@ -277,6 +277,13 @@ export class SalesOutreachRepository {
     });
   }
 
+  // By id only, for the enrollment workflow: the caller has no organization
+  findEnrollmentById(id: string) {
+    return this._enrollment.model.salesEnrollment.findFirst({
+      where: { id },
+    });
+  }
+
   findEnrollment(dealId: string, sequenceId: string) {
     return this._enrollment.model.salesEnrollment.findUnique({
       where: { dealId_sequenceId: { dealId, sequenceId } },
@@ -287,6 +294,7 @@ export class SalesOutreachRepository {
     orgId: string,
     where: {
       status?: SalesEnrollmentStatus;
+      dealId?: string;
       contactId?: string;
       mailboxId?: string;
     } = {}
@@ -322,6 +330,50 @@ export class SalesOutreachRepository {
     });
 
     return count;
+  }
+
+  // Only the call that still sees the enrollment ACTIVE at this position
+  // moves it on, so a retried tick never starts the same step twice
+  async advanceEnrollment(
+    id: string,
+    position: number,
+    data: Prisma.SalesEnrollmentUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._enrollment.model.salesEnrollment.updateMany({
+      where: { id, status: 'ACTIVE', position },
+      data,
+    });
+
+    return count;
+  }
+
+  // Active enrollments of each mailbox, to spread new ones evenly
+  async activeByMailbox(orgId: string) {
+    const rows = await this._enrollment.model.salesEnrollment.groupBy({
+      by: ['mailboxId'],
+      where: { organizationId: orgId, status: 'ACTIVE' },
+      _count: { _all: true },
+    });
+
+    return new Map(rows.map((row) => [row.mailboxId, row._count._all]));
+  }
+
+  // The enrollment stops, and what was waiting on it never goes out
+  stopEnrollment(orgId: string, id: string, reason: string) {
+    return this._transaction.model.$transaction([
+      this._enrollment.model.salesEnrollment.updateMany({
+        where: { id, organizationId: orgId, status: 'ACTIVE' },
+        data: { status: 'STOPPED', stoppedReason: reason },
+      }),
+      this._outbox.model.salesOutboxMessage.updateMany({
+        where: {
+          organizationId: orgId,
+          enrollmentId: id,
+          status: { in: ['WAITING_APPROVAL', 'APPROVED'] },
+        },
+        data: { status: 'SKIPPED', reason },
+      }),
+    ]);
   }
 
   // Outbox

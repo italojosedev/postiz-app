@@ -11,6 +11,8 @@ import {
   SalesSequenceService,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
+import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { TemporalService } from 'nestjs-temporal-core';
 import {
   SalesSequenceDto,
   SalesSequenceStepDto,
@@ -61,7 +63,9 @@ describe('SalesSequenceService', () => {
       {
         getOrgById: (id: string) =>
           fixture.prisma.organization.findUnique({ where: { id } }),
-      } as unknown as OrganizationRepository
+      } as unknown as OrganizationRepository,
+      {} as ProspectService,
+      {} as TemporalService
     );
   });
 
