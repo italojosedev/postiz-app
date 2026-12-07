@@ -132,7 +132,7 @@ export class SalesOutboxService {
   // throws: a failed count or engagement write is logged and the click still
   // goes through
   async click(messageId: string, index: string) {
-    const message = await this._publicMessage(messageId);
+    const message = await this._publicMessage(messageId, false);
     const links = Array.isArray(message?.links) ? message.links : [];
     const url = /^\d+$/.test(index) ? links[Number(index)] : undefined;
     if (
@@ -171,7 +171,7 @@ export class SalesOutboxService {
   // The recipient asked to stop: the same effect as an opt-out reply. A
   // repeat is a no-op. Only a failure that left no suppression is an error
   async unsubscribe(messageId: string) {
-    const message = await this._unsubscribable(messageId);
+    const message = await this._unsubscribable(messageId, true);
 
     try {
       await this._replyService.applyOptOut(message.organizationId, {
@@ -193,9 +193,10 @@ export class SalesOutboxService {
   }
 
   // A message that went out (or tried to): a bad id is a 404 without
-  // touching the database
-  private async _unsubscribable(messageId: string) {
-    const message = await this._publicMessage(messageId);
+  // touching the database. With `retry`, a failed read is a 500 so a mail
+  // provider's one-click POST is tried again
+  private async _unsubscribable(messageId: string, retry = false) {
+    const message = await this._publicMessage(messageId, retry);
     if (
       !message ||
       !(message.sentAt || ['SENT', 'BOUNCED'].includes(message.status))
@@ -206,7 +207,7 @@ export class SalesOutboxService {
     return message;
   }
 
-  private async _publicMessage(messageId: string) {
+  private async _publicMessage(messageId: string, retry: boolean) {
     if (!UUID.test(messageId)) {
       return null;
     }
@@ -214,6 +215,9 @@ export class SalesOutboxService {
       return await this._outreachRepository.findPublicMessage(messageId);
     } catch (err) {
       this._logger.error(`Public message ${messageId} not read: ${err}`);
+      if (retry) {
+        throw new HttpException('Could not unsubscribe, try again later', 500);
+      }
       return null;
     }
   }

@@ -606,3 +606,13 @@ export const useSalesActions = () => {
       call<{ deleted: true }>(`/sales/plans/${id}`, 'DELETE'),
   };
 };
+
+// The sender of a sales e-mail, for its unsubscribe page: no login
+export const useUnsubscribeInfo = (id?: string) => {
+  const load = useSalesLoad();
+  return useSWR<{ sender: string }>(
+    id ? `/public/sales/u/${encodeURIComponent(id)}` : null,
+    load,
+    { shouldRetryOnError: false, revalidateOnFocus: false }
+  );
+};

@@ -5,9 +5,11 @@ import {
   Param,
   Post,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
+import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
 
 // The links inside a sent e-mail: opened by people who have no account, so
@@ -17,6 +19,7 @@ import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sa
 export class SalesPublicController {
   constructor(private _salesOutboxService: SalesOutboxService) {}
 
+  @UseGuards(ThrottlerRealIpGuard)
   @Get('/c/:messageId/:index')
   async click(
     @Param('messageId') messageId: string,

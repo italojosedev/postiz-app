@@ -1,50 +1,46 @@
 'use client';
 
-import { FC, useCallback, useEffect, useState } from 'react';
+import { FC, useCallback, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useUnsubscribeInfo } from '@gitroom/frontend/components/sales/sales.hooks';
 
-type Step = 'loading' | 'ask' | 'done' | 'missing';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The page of the footer link of a sales e-mail: no login. Opening it never
 // unsubscribes (link scanners do), only the button does
 export const UnsubscribePage: FC<{ id: string }> = ({ id }) => {
   const fetch = useFetch();
   const t = useT();
-  const [step, setStep] = useState<Step>('loading');
-  const [sender, setSender] = useState('');
+  const valid = UUID.test(id);
+  const { data, error } = useUnsubscribeInfo(valid ? id : undefined);
+  const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      const response = await fetch(`/public/sales/u/${id}`);
-      if (!response.ok) {
-        setStep('missing');
-        return;
-      }
-      setSender((await response.json()).sender);
-      setStep('ask');
-    })().catch(() => setStep('missing'));
-  }, [id]);
+  const sender = data?.sender ?? '';
 
   const unsubscribe = useCallback(async () => {
     setBusy(true);
     try {
-      const response = await fetch(`/public/sales/u/${id}`, {
-        method: 'POST',
-      });
-      setStep(response.ok ? 'done' : 'missing');
+      const response = await fetch(
+        `/public/sales/u/${encodeURIComponent(id)}`,
+        { method: 'POST' }
+      );
+      setDone(response.ok);
+      setFailed(!response.ok);
     } catch {
-      setStep('missing');
+      setFailed(true);
     } finally {
       setBusy(false);
     }
-  }, [id]);
+  }, [id, fetch]);
+
+  const missing = !valid || !!error || failed;
 
   return (
     <div className="bg-newBgColor min-h-screen text-newTextColor flex items-center justify-center p-[20px]">
       <div className="bg-newBgColorInner border border-newTableBorder rounded-[12px] p-[24px] max-w-[460px] w-full flex flex-col gap-[16px] text-[16px]">
-        {step === 'ask' && (
+        {!missing && !!data && !done && (
           <>
             <div>
               {t(
@@ -63,7 +59,7 @@ export const UnsubscribePage: FC<{ id: string }> = ({ id }) => {
             </button>
           </>
         )}
-        {step === 'done' && (
+        {!missing && done && (
           <div>
             {t(
               'sales_unsubscribe_done',
@@ -72,7 +68,7 @@ export const UnsubscribePage: FC<{ id: string }> = ({ id }) => {
             )}
           </div>
         )}
-        {step === 'missing' && (
+        {missing && (
           <div>
             {t(
               'sales_unsubscribe_missing',
