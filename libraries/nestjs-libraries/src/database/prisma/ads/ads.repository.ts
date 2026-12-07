@@ -199,6 +199,7 @@ const rowInclude = {
       syncStatus: true,
       syncError: true,
       syncedAt: true,
+      metricsPulledAt: true,
       adAccount: {
         select: { id: true, name: true, status: true, deletedAt: true },
       },
@@ -613,6 +614,20 @@ export class AdsRepository {
       where: { id, organizationId: { in: orgIds }, deletedAt: null },
       include: rowInclude,
     });
+  }
+
+  // The variants of the campaigns that are running now
+  async activeVariantCount(orgIds: string[]) {
+    const rows = await this._campaign.model.adCampaign.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        deletedAt: null,
+        status: AdCampaignStatus.ACTIVE,
+      },
+      select: { _count: { select: { variants: true } } },
+    });
+
+    return rows.reduce((sum, row) => sum + row._count.variants, 0);
   }
 
   async countByStatus(orgIds: string[], madeBy?: 'AI' | 'HUMAN') {

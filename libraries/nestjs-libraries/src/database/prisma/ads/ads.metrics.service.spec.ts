@@ -9,18 +9,28 @@ import {
   it,
   vi,
 } from 'vitest';
-import { Logger } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import {
   AdAccountStatus,
+  AdAssetKind,
+  AdAuthor,
   AdCampaignStatus,
+  AdCurrency,
   AdPlatform,
   Prisma,
+  Role,
 } from '@prisma/client';
 import {
   AdsOrgs,
   createAdsOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
-import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import {
+  AdsMetricsService,
+  adRange,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
 import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
@@ -76,6 +86,7 @@ const insight = (overrides: Partial<AdsInsightHour> = {}): AdsInsightHour => ({
 describe('AdsMetricsService', () => {
   let ctx: AdsOrgs;
   let metrics: AdsMetricsService;
+  let ads: AdsService;
 
   const hours = (campaignId: string) =>
     ctx.prisma.adMetricHour.findMany({
@@ -136,6 +147,12 @@ describe('AdsMetricsService', () => {
       ),
       accounts,
       manager
+    );
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
     );
   });
 
@@ -402,5 +419,281 @@ describe('AdsMetricsService', () => {
   it('a deployment that is gone is skipped', async () => {
     expect(await metrics.pull('not-a-deployment')).toBe('skipped');
     expect(providers[AdPlatform.META].insights).not.toHaveBeenCalled();
+  });
+  describe('results for the screens', () => {
+    const at = (hours: number) => hourAgo(hours);
+
+    const seedHour = (
+      campaign: string,
+      platform: AdPlatform,
+      variantCode: string,
+      hour: Date,
+      spendCents: number,
+      impressions = 0,
+      clicks = 0
+    ) =>
+      ctx.seedMetricHour(campaign, {
+        platform,
+        variantCode,
+        hour,
+        spendCents,
+        impressions,
+        clicks,
+      });
+
+    it('metrics sums the range per platform and variant', async () => {
+      const campaign = await running();
+      const meta = await ctx.seedAccount(ctx.a.id, AdPlatform.META);
+      const google = await ctx.seedAccount(ctx.a.id, AdPlatform.GOOGLE_ADS);
+      const metaDeployment = await deploy(campaign, meta, AdPlatform.META);
+      await deploy(campaign, google, AdPlatform.GOOGLE_ADS);
+      const pulled = new Date(Date.now() - 60 * 60 * 1000);
+      await ctx.prisma.adDeployment.update({
+        where: { id: metaDeployment },
+        data: { metricsPulledAt: pulled },
+      });
+      const copy = await ctx.prisma.adCopy.create({
+        data: {
+          adCampaignId: campaign,
+          position: 0,
+          name: 'Short and direct',
+          text: 'Buy now',
+          author: AdAuthor.HUMAN,
+        },
+      });
+      const asset = await ctx.prisma.adAsset.create({
+        data: {
+          adCampaignId: campaign,
+          position: 0,
+          label: 'Beach photo',
+          mediaId: await ctx.seedMedia(ctx.a.id, 'image'),
+          kind: AdAssetKind.IMAGE,
+        },
+      });
+      await ctx.prisma.adVariant.create({
+        data: {
+          adCampaignId: campaign,
+          version: 1,
+          code: 'v-01',
+          copyId: copy.id,
+          assetId: asset.id,
+        },
+      });
+      await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 300, 1000, 10);
+      await seedHour(campaign, AdPlatform.META, 'v-01', at(3), 200, 500, 5);
+      await seedHour(campaign, AdPlatform.META, '', at(2), 50, 100, 0);
+      await seedHour(campaign, AdPlatform.GOOGLE_ADS, '', at(2), 400, 2000, 20);
+      // outside the range
+      await seedHour(
+        campaign,
+        AdPlatform.META,
+        'v-01',
+        at(24 * 20),
+        9999,
+        9,
+        9
+      );
+
+      const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+      expect(view.currency).toBe(AdCurrency.USD);
+      expect(view.pulledAt).toBe(pulled.toISOString());
+      expect(view.platforms).toEqual([AdPlatform.META, AdPlatform.GOOGLE_ADS]);
+      expect(view.totals).toEqual({
+        spendCents: 950,
+        impressions: 3600,
+        clicks: 35,
+        cpcCents: 27,
+      });
+      expect(view.byVariant).toEqual([
+        {
+          platform: AdPlatform.META,
+          code: 'v-01',
+          copyName: 'Short and direct',
+          assetLabel: 'Beach photo',
+          spendCents: 500,
+          impressions: 1500,
+          clicks: 15,
+          cpcCents: 33,
+        },
+        {
+          platform: AdPlatform.GOOGLE_ADS,
+          code: '',
+          copyName: null,
+          assetLabel: null,
+          spendCents: 400,
+          impressions: 2000,
+          clicks: 20,
+          cpcCents: 20,
+        },
+        {
+          platform: AdPlatform.META,
+          code: '',
+          copyName: null,
+          assetLabel: null,
+          spendCents: 50,
+          impressions: 100,
+          clicks: 0,
+          cpcCents: null,
+        },
+      ]);
+      expect(
+        (await metrics.summary(ctx.a.admin, [ctx.a.id], '7d')).activeVariants
+      ).toBe(1);
+    });
+
+    it('CPC is spend over clicks and null with no clicks', async () => {
+      const account = await ctx.seedAccount(ctx.a.id, AdPlatform.META);
+      const campaign = await running();
+      await deploy(campaign, account, AdPlatform.META);
+      await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 1000, 10, 3);
+      const quiet = await running();
+      await deploy(quiet, account, AdPlatform.META);
+      await seedHour(quiet, AdPlatform.META, 'v-01', at(2), 500, 10, 0);
+
+      expect(
+        (await metrics.campaign(ctx.a.admin, campaign, '7d')).totals.cpcCents
+      ).toBe(333);
+      expect((await metrics.campaign(ctx.a.admin, quiet, '7d')).totals).toEqual(
+        {
+          spendCents: 500,
+          impressions: 10,
+          clicks: 0,
+          cpcCents: null,
+        }
+      );
+    });
+
+    it('the platform total is its own row', async () => {
+      const campaign = await running();
+      const account = await ctx.seedAccount(ctx.a.id, AdPlatform.META);
+      await deploy(campaign, account, AdPlatform.META);
+      await ctx.prisma.adDeployment.updateMany({
+        where: { adCampaignId: campaign },
+        data: { nativeType: 'SALES' },
+      });
+      await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 300, 10, 1);
+      await seedHour(campaign, AdPlatform.META, '', at(2), 70, 4, 0);
+
+      const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+      expect(view.byPlatform).toEqual([
+        {
+          platform: AdPlatform.META,
+          nativeType: 'SALES',
+          spendCents: 370,
+          impressions: 14,
+          clicks: 1,
+          cpcCents: 370,
+        },
+      ]);
+      expect(view.byVariant.map(({ code }) => code).sort()).toEqual([
+        '',
+        'v-01',
+      ]);
+    });
+
+    it("another organization's campaign is 404", async () => {
+      const other = await running(ctx.b.id);
+      const own = await running();
+
+      await expect(
+        metrics.campaign(ctx.a.admin, other, '7d')
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        metrics.campaign(ctx.a.user, own, '7d')
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('the list carries the range spend of each campaign', async () => {
+      const withResults = await running();
+      const noDeployment = await ctx.seedCampaign(ctx.a.id);
+      const account = await ctx.seedAccount(ctx.a.id, AdPlatform.META);
+      await deploy(withResults, account, AdPlatform.META);
+      await seedHour(withResults, AdPlatform.META, 'v-01', at(2), 600, 100, 4);
+      await seedHour(
+        withResults,
+        AdPlatform.META,
+        'v-01',
+        at(24 * 20),
+        1000,
+        100,
+        4
+      );
+
+      const week = await ads.list(ctx.a.admin, { range: '7d' });
+      const month = await ads.list(ctx.a.admin, { range: '30d' });
+      const metricsOf = (
+        rows: { id: string; metrics: unknown }[],
+        id: string
+      ) => rows.find((row) => row.id === id)!.metrics;
+
+      expect(metricsOf(week, withResults)).toEqual({
+        spendCents: 600,
+        impressions: 100,
+        clicks: 4,
+        cpcCents: 150,
+      });
+      expect(metricsOf(month, withResults)).toMatchObject({
+        spendCents: 1600,
+      });
+      expect(metricsOf(week, noDeployment)).toBeNull();
+    });
+
+    it('the summary splits currencies', async () => {
+      await ctx.prisma.organization.update({
+        where: { id: ctx.b.id },
+        data: { adsCurrency: AdCurrency.BRL },
+      });
+      const membership = await ctx.prisma.userOrganization.create({
+        data: {
+          userId: ctx.a.admin,
+          organizationId: ctx.b.id,
+          role: Role.ADMIN,
+        },
+        select: { id: true },
+      });
+      try {
+        const usd = await running();
+        const brl = await running(ctx.b.id);
+        await seedHour(usd, AdPlatform.META, 'v-01', at(2), 4000);
+        await seedHour(brl, AdPlatform.META, 'v-01', at(2), 12000);
+
+        const both = await metrics.summary(ctx.a.admin, undefined, '7d');
+        const onlyA = await metrics.summary(ctx.a.admin, [ctx.a.id], '7d');
+
+        expect(both.spend).toHaveLength(2);
+        expect(both.spend).toEqual(
+          expect.arrayContaining([
+            { currency: AdCurrency.USD, cents: 4000 },
+            { currency: AdCurrency.BRL, cents: 12000 },
+          ])
+        );
+        expect(onlyA.spend).toEqual([
+          { currency: AdCurrency.USD, cents: 4000 },
+        ]);
+        expect(onlyA.activeVariants).toBe(0);
+      } finally {
+        await ctx.prisma.userOrganization.delete({
+          where: { id: membership.id },
+        });
+        await ctx.prisma.organization.update({
+          where: { id: ctx.b.id },
+          data: { adsCurrency: AdCurrency.USD },
+        });
+      }
+    });
+
+    it('adRange starts at local midnight', () => {
+      const now = new Date(2026, 11, 15, 14, 30);
+
+      expect(adRange('today', now)).toEqual({
+        from: new Date(2026, 11, 15),
+        to: now,
+      });
+      expect(adRange('7d', now).from).toEqual(new Date(2026, 11, 9));
+      expect(adRange('30d', now).from).toEqual(new Date(2026, 10, 16));
+      expect(adRange('month', now).from).toEqual(new Date(2026, 11, 1));
+    });
   });
 });

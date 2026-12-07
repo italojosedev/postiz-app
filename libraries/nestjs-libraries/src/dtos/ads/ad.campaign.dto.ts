@@ -214,6 +214,15 @@ export class AdRunningEditDto {
   audience: AdAudienceDto;
 }
 
+export const AD_RANGES = ['today', '7d', '30d', 'month'] as const;
+export type AdRange = (typeof AD_RANGES)[number];
+
+export class AdRangeQueryDto {
+  @IsOptional()
+  @IsIn(AD_RANGES)
+  range?: AdRange;
+}
+
 export class AdListQueryDto {
   @IsOptional()
   @IsString()
@@ -229,6 +238,10 @@ export class AdListQueryDto {
   @IsOptional()
   @IsIn(['AI', 'HUMAN'])
   madeBy?: 'AI' | 'HUMAN';
+
+  @IsOptional()
+  @IsIn(AD_RANGES)
+  range?: AdRange;
 }
 
 export class AdMediaQueryDto {

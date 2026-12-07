@@ -41,6 +41,11 @@ import {
   AdListQueryDto,
   AdRunningEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+import {
+  AdMetricsNumbers,
+  adMetricsNumbers,
+  adRange,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import {
@@ -122,6 +127,8 @@ export interface AdCampaignView {
   }[];
   variants: { id: string; code: string; copyId: string; assetId: string }[];
   hasPendingChanges: boolean;
+  // The results of the range, in the list only; null without a deployment
+  metrics: AdMetricsNumbers | null;
   brief: string | null;
   // Every campaign of the agent has one. startedAt and from are the run that
   // wrote last (or writes now); sources is null until the agent read the
@@ -299,13 +306,28 @@ export class AdsService {
       madeBy: query.madeBy,
     });
 
-    return this._toViews(
+    const { from, to } = adRange(query.range ?? '7d');
+    const totals = await this._adsMetricsRepository.campaignTotals(
+      rows.map(({ id }) => id),
+      from,
+      to
+    );
+    const views = await this._toViews(
       [...rows].sort(
         (a, b) =>
           rankOf(a.status) - rankOf(b.status) ||
           b.updatedAt.getTime() - a.updatedAt.getTime()
       )
     );
+
+    return views.map((view) => ({
+      ...view,
+      metrics: view.deployments.length
+        ? adMetricsNumbers(
+            totals[view.id] ?? { spendCents: 0, impressions: 0, clicks: 0 }
+          )
+        : null,
+    }));
   }
 
   async counts(userId: string, orgIds?: string[], madeBy?: 'AI' | 'HUMAN') {
@@ -1497,6 +1519,7 @@ export class AdsService {
           row.pendingDailyBudgetCents !== null ||
           row.copies.some(({ pending }) => pending) ||
           row.assets.some(({ pending }) => pending),
+        metrics: null,
         brief: row.brief,
         draft: this._draftView(row, names),
         deployments: row.deployments

@@ -26,8 +26,8 @@ Last update: 2026-12-07
 | 2 | Meta: hourly results | Done, review pending | |
 | 3 | Google Ads: hourly results | Done, review pending | |
 | 4 | The hourly pull and the metrics workflow | Done, review pending | |
-| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, review pending | |
-| 6 | Metrics API (campaign, platform, variant; list and summary) | Not started | |
+| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, 1 fix round | `94403e8e`, `88cf0d5d` |
+| 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review pending | |
 | 7 | Telemetry tab (#4, #18) and variant matrix numbers | Not started | |
 | 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Not started | |
 | — | Final review of the whole branch, full test suite | Not started | |
