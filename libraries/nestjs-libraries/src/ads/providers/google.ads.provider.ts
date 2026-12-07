@@ -1,11 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AdPlatform } from '@prisma/client';
 import { uniqBy } from 'lodash';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
 import {
   AdDeployedText,
   AdsAuth,
   AdsAuthExpiredError,
   AdsInsightHour,
+  AdsInsightsInput,
   AdsProvider,
   AdsRemoteAccount,
   AdsRemotePage,
@@ -17,9 +21,16 @@ import {
 } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
 const GOOGLE_ADS_API_VERSION = 'v26';
 const GOOGLE_ADS_SCOPES =
   'https://www.googleapis.com/auth/adwords openid profile';
+const GOOGLE_RATE_LIMIT_CODES = [
+  'RESOURCE_EXHAUSTED',
+  'RESOURCE_TEMPORARILY_EXHAUSTED',
+];
 const GOOGLE_AUTH_EXPIRED_CODES = [
   'OAUTH_TOKEN_REVOKED',
   'OAUTH_TOKEN_INVALID',
@@ -160,19 +171,21 @@ export class GoogleAdsProvider implements AdsProvider {
     );
     const answer = await response.json().catch(() => ({}));
     if (!response.ok || answer?.error) {
-      const codes: string[] = (answer?.error?.details || []).flatMap(
-        (detail: any) =>
-          (detail?.errors || []).map(
-            (error: any) => error?.errorCode?.authenticationError
-          )
+      const errors: any[] = (answer?.error?.details || []).flatMap(
+        (detail: any) => detail?.errors || []
       );
+      const codes = errors.map(
+        (error) => error?.errorCode?.authenticationError
+      );
+      const quotaCodes = errors.map((error) => error?.errorCode?.quotaError);
       const message = answer?.error?.message || 'Google Ads call failed';
       if (codes.some((code) => GOOGLE_AUTH_EXPIRED_CODES.includes(code))) {
         throw new AdsAuthExpiredError(message);
       }
       if (
         response.status === 429 ||
-        answer?.error?.status === 'RESOURCE_EXHAUSTED'
+        GOOGLE_RATE_LIMIT_CODES.includes(answer?.error?.status) ||
+        quotaCodes.some((code) => GOOGLE_RATE_LIMIT_CODES.includes(code))
       ) {
         throw new AdsSyncError('RATE_LIMITED', message);
       }
@@ -270,9 +283,80 @@ export class GoogleAdsProvider implements AdsProvider {
     return { accounts, pages: [] };
   }
 
-  // A later task fills this in
-  async insights(): Promise<AdsInsightHour[]> {
-    return [];
+  // Per hour for the last `days` dates in the customer's time zone. Google
+  // Search runs one ad for every variant, so the rows have no variant (C2-2)
+  async insights(input: AdsInsightsInput): Promise<AdsInsightHour[]> {
+    const ids = input.state.externalIds as GoogleExternalIds;
+    if (!ids.campaign) {
+      return [];
+    }
+    if (!input.account.refreshToken) {
+      throw new AdsAuthExpiredError(
+        'Google access needs to be connected again'
+      );
+    }
+    const accessToken = await this._access(input.account.refreshToken);
+    const search = (body: { query: string; pageToken?: string }) =>
+      this._ads(
+        `/customers/${input.account.externalId}/googleAds:search`,
+        accessToken,
+        body
+      );
+
+    const customer = await search({
+      query: 'SELECT customer.time_zone FROM customer',
+    });
+    const zone: string | undefined = customer.results?.[0]?.customer?.timeZone;
+    if (!zone) {
+      throw new AdsSyncError(
+        'ERROR',
+        'Google did not say the account time zone'
+      );
+    }
+    const today = dayjs().tz(zone);
+    const query = `SELECT segments.date, segments.hour, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM campaign WHERE campaign.resource_name = '${
+      ids.campaign
+    }' AND segments.date BETWEEN '${today
+      .subtract(input.days - 1, 'day')
+      .format('YYYY-MM-DD')}' AND '${today.format('YYYY-MM-DD')}'`;
+
+    const hours = new Map<string, AdsInsightHour>();
+    let pageToken: string | undefined;
+    do {
+      const page = await search(pageToken ? { query, pageToken } : { query });
+      for (const row of page.results || []) {
+        const hour = dayjs
+          .tz(
+            `${row.segments.date} ${String(row.segments.hour).padStart(
+              2,
+              '0'
+            )}:00`,
+            zone
+          )
+          .utc()
+          .toDate();
+        const key = hour.toISOString();
+        const sum = hours.get(key) ?? {
+          hour,
+          variantCode: '',
+          spendCents: 0,
+          impressions: 0,
+          clicks: 0,
+          claimedPurchases: 0,
+        };
+        sum.spendCents += Math.round(
+          Number(row.metrics.costMicros || 0) / 10000
+        );
+        sum.impressions += Number(row.metrics.impressions || 0);
+        sum.clicks += Number(row.metrics.clicks || 0);
+        sum.claimedPurchases += Math.round(
+          Number(row.metrics.conversions || 0)
+        );
+        hours.set(key, sum);
+      }
+      pageToken = page.nextPageToken || undefined;
+    } while (pageToken);
+    return [...hours.values()];
   }
 
   // Creates the campaign in one atomic mutate, then sets budget and status;

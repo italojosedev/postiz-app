@@ -1185,4 +1185,204 @@ describe('GoogleAdsProvider', () => {
       expect(saved.every((state) => !state.externalIds.campaign)).toBe(true);
     });
   });
+
+  describe('insights', () => {
+    const SEARCH =
+      'https://googleads.googleapis.com/v26/customers/111/googleAds:search';
+    const CAMPAIGN = 'customers/111/campaigns/902';
+
+    const insightsInput = (campaign?: string) => ({
+      account: {
+        externalId: '111',
+        accessToken: 'old-access',
+        refreshToken: 'refresh-1',
+        country: 'BR',
+        pageId: null,
+      },
+      state: {
+        nativeType: 'SEARCH',
+        externalIds: { campaign },
+        texts: [],
+        interests: [],
+      },
+      days: 3,
+    });
+
+    const row = (metrics: Record<string, unknown> = {}) => ({
+      segments: { date: '2026-12-05', hour: 14 },
+      metrics: {
+        costMicros: '12340000',
+        impressions: '1000',
+        clicks: '25',
+        conversions: 0,
+        ...metrics,
+      },
+    });
+
+    // the token, the time zone, then each results page in order
+    const stubInsights = (pages: unknown[]) => {
+      const queue = [...pages];
+      fetchMock.mockImplementation((url: string, init?: any) => {
+        if (url === 'https://www.googleapis.com/oauth2/v3/token') {
+          return json({ access_token: 'fresh-access' });
+        }
+        if (JSON.parse(init.body).query.includes('customer.time_zone')) {
+          return json({
+            results: [{ customer: { timeZone: 'America/Sao_Paulo' } }],
+          });
+        }
+        return json(queue.shift());
+      });
+    };
+
+    const searches = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => url === SEARCH)
+        .map(([, init]) => JSON.parse(init.body))
+        .filter((body) => !body.query.includes('customer.time_zone'));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-07T15:00:00.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('insights reads the campaign per date and hour', async () => {
+      stubInsights([{ results: [row({ costMicros: '12345000' })] }]);
+
+      const hours = await provider.insights(insightsInput(CAMPAIGN));
+
+      const [body] = searches();
+      expect(body.query).toBe(
+        `SELECT segments.date, segments.hour, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM campaign WHERE campaign.resource_name = '${CAMPAIGN}' AND segments.date BETWEEN '2026-12-05' AND '2026-12-07'`
+      );
+      expect(body.pageSize).toBeUndefined();
+      for (const [url, init] of fetchMock.mock.calls.filter(
+        ([url]) => url === SEARCH
+      )) {
+        expect(url).toBe(SEARCH);
+        expect(init.headers['developer-token']).toBe('dev-token');
+        expect(init.headers.Authorization).toBe('Bearer fresh-access');
+      }
+      expect(hours).toEqual([
+        {
+          hour: new Date('2026-12-05T17:00:00.000Z'),
+          variantCode: '',
+          spendCents: 1235,
+          impressions: 1000,
+          clicks: 25,
+          claimedPurchases: 0,
+        },
+      ]);
+    });
+
+    it('conversions are rounded into claimed purchases', async () => {
+      stubInsights([{ results: [row({ conversions: 2.6 })] }]);
+
+      const hours = await provider.insights(insightsInput(CAMPAIGN));
+
+      expect(hours[0].claimedPurchases).toBe(3);
+    });
+
+    it('pages are followed', async () => {
+      stubInsights([
+        { results: [row()], nextPageToken: 'next-1' },
+        {
+          results: [row({ clicks: '5' })].map((r) => ({
+            ...r,
+            segments: { date: '2026-12-06', hour: 9 },
+          })),
+        },
+      ]);
+
+      const hours = await provider.insights(insightsInput(CAMPAIGN));
+
+      expect(searches()).toHaveLength(2);
+      expect(searches()[1].pageToken).toBe('next-1');
+      expect(searches()[1].query).toBe(searches()[0].query);
+      expect(hours).toHaveLength(2);
+    });
+
+    it('no campaign reads nothing', async () => {
+      expect(await provider.insights(insightsInput())).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a revoked token throws AdsAuthExpiredError', async () => {
+      fetchMock.mockImplementation((url: string) =>
+        url === 'https://www.googleapis.com/oauth2/v3/token'
+          ? json({ access_token: 'fresh-access' })
+          : adsError(401, 'OAUTH_TOKEN_REVOKED')
+      );
+
+      await expect(
+        provider.insights(insightsInput(CAMPAIGN))
+      ).rejects.toBeInstanceOf(AdsAuthExpiredError);
+    });
+
+    it('RESOURCE_EXHAUSTED throws RATE_LIMITED', async () => {
+      fetchMock.mockImplementation((url: string) =>
+        url === 'https://www.googleapis.com/oauth2/v3/token'
+          ? json({ access_token: 'fresh-access' })
+          : json(
+              { error: { status: 'RESOURCE_EXHAUSTED', message: 'slow down' } },
+              429
+            )
+      );
+
+      await expect(
+        provider.insights(insightsInput(CAMPAIGN))
+      ).rejects.toMatchObject({ reason: 'RATE_LIMITED' });
+    });
+
+    it('a missing time zone fails instead of guessing', async () => {
+      fetchMock.mockImplementation((url: string) =>
+        url === 'https://www.googleapis.com/oauth2/v3/token'
+          ? json({ access_token: 'fresh-access' })
+          : json({ results: [{ customer: {} }] })
+      );
+
+      await expect(
+        provider.insights(insightsInput(CAMPAIGN))
+      ).rejects.toMatchObject({
+        reason: 'ERROR',
+        message: 'Google did not say the account time zone',
+      });
+      expect(searches()).toHaveLength(0);
+    });
+
+    it('a temporarily exhausted quota throws RATE_LIMITED', async () => {
+      fetchMock.mockImplementation((url: string) =>
+        url === 'https://www.googleapis.com/oauth2/v3/token'
+          ? json({ access_token: 'fresh-access' })
+          : json(
+              {
+                error: {
+                  status: 'UNAVAILABLE',
+                  message: 'busy',
+                  details: [
+                    {
+                      errors: [
+                        {
+                          errorCode: {
+                            quotaError: 'RESOURCE_TEMPORARILY_EXHAUSTED',
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+              503
+            )
+      );
+
+      await expect(
+        provider.insights(insightsInput(CAMPAIGN))
+      ).rejects.toMatchObject({ reason: 'RATE_LIMITED' });
+    });
+  });
 });
