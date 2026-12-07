@@ -734,6 +734,21 @@ describe('CNPJ search', () => {
     expect(modal.open).not.toHaveBeenCalled();
   });
 
+  it('a refused CNPJ estimate leaves no estimate line', async () => {
+    estimate
+      .mockResolvedValueOnce({ ok: true, data: cnpjEstimate })
+      .mockResolvedValue({ ok: false, status: 400, body: {} });
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    expect(await screen.findByText(/uses 200 of your 1,000/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('At most'), {
+      target: { value: '100' },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/uses 200 of your/)).toBeNull()
+    );
+  });
+
   it('shows the meter of the chosen source', () => {
     render(<SearchForm />);
     fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));

@@ -36,9 +36,10 @@ const isPlaces = (body: { mode?: string }) =>
 const isCnpj = (body: { mode?: string }) => body.mode === 'cnpj';
 
 export class ProspectEstimateDto {
+  // an estimate never calls a provider; the search keeps each mode's own cap
   @IsInt()
   @Min(1)
-  @Max(SEARCH_LIMIT_MAX)
+  @Max(CNPJ_SEARCH_LIMIT_MAX)
   limit: number;
 
   // the CNPJ source to estimate; none means the search source

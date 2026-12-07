@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { ProspectEstimateDto } from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BadRequestException,
@@ -509,6 +512,19 @@ describe('SalesController', () => {
       'cnpja',
       'secret-key-123'
     );
+  });
+
+  it('an estimate of 200 records with a provider is valid', async () => {
+    const dto = plainToInstance(ProspectEstimateDto, {
+      limit: 200,
+      provider: 'cnpja',
+    });
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('an estimate above 200 is refused', async () => {
+    const dto = plainToInstance(ProspectEstimateDto, { limit: 201 });
+    expect(await validate(dto)).toHaveLength(1);
   });
 
   it('the estimate for a CNPJ source reaches the service with its provider', async () => {

@@ -121,8 +121,8 @@ export const SearchForm: FC = () => {
       const result = await (cnpj
         ? estimateRef.current(cnpjLimit, providerId)
         : estimateRef.current(limit));
-      if (current && result.ok) {
-        setEstimate(result.data);
+      if (current) {
+        setEstimate(result.ok ? result.data : undefined);
       }
     }, ESTIMATE_DEBOUNCE_MS);
     return () => {
