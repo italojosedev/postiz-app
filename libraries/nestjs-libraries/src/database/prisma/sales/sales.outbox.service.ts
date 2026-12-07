@@ -552,18 +552,25 @@ export class SalesOutboxService {
         messageId: sent.messageId || mail.messageId,
         inReplyTo: message.inReplyTo,
       });
-      await this._salesRepository.addActivity(message.organizationId, {
-        dealId: message.dealId,
-        contactId: message.contactId,
-        kind: 'EMAIL_SENT',
-        body: message.subject,
-        meta: {
-          outboxMessageId: message.id,
-          enrollmentId: message.enrollmentId,
-          mailboxId: mailbox.id,
-        },
-        byId: message.approvedById ?? undefined,
-      });
+      // The person was erased while it was being sent: the subject read
+      // before the erasure must not come back on the deal
+      const stored = await this._outreachRepository.findOutboxMessage(
+        message.id
+      );
+      if (stored?.toEmail) {
+        await this._salesRepository.addActivity(message.organizationId, {
+          dealId: message.dealId,
+          contactId: message.contactId,
+          kind: 'EMAIL_SENT',
+          body: message.subject,
+          meta: {
+            outboxMessageId: message.id,
+            enrollmentId: message.enrollmentId,
+            mailboxId: mailbox.id,
+          },
+          byId: message.approvedById ?? undefined,
+        });
+      }
     } catch (err) {
       this._logger.error(`Message ${message.id} sent, not recorded: ${err}`);
     }

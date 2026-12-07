@@ -539,6 +539,31 @@ describe('SalesOutboxService', () => {
     );
   });
 
+  it('an e-mail erased while it was being sent writes no activity with its subject', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const id = await approved(box.id, e);
+    vi.spyOn(channel, 'send').mockImplementation(
+      async (_secret, mail: OutgoingMail) => {
+        // the person's erasure scrubs the SENDING row meanwhile
+        await ctx.prisma.salesOutboxMessage.update({
+          where: { id },
+          data: { toEmail: '', subject: '', body: '' },
+        });
+        return { messageId: mail.messageId };
+      }
+    );
+
+    await service.send({ messageId: id }, NOW);
+
+    expect((await row(id)).status).toBe('SENT');
+    expect(
+      await ctx.prisma.salesActivity.count({
+        where: { dealId: e.dealId, kind: 'EMAIL_SENT' },
+      })
+    ).toBe(0);
+  });
+
   it('a D5 reply carries In-Reply-To of the D1 Message-ID', async () => {
     const box = await mailbox();
     const e = await enrolled(box.id);
