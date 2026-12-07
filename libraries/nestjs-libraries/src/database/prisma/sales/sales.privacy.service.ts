@@ -1,6 +1,9 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { SalesErasure, SalesSuppressionKind } from '@prisma/client';
-import { TypedSearchAttributes } from '@temporalio/common';
+import {
+  TypedSearchAttributes,
+  WorkflowNotFoundError,
+} from '@temporalio/common';
 import { TemporalService } from 'nestjs-temporal-core';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
@@ -90,6 +93,8 @@ const counted =
     return count ? (key ? { [key]: count } : {}) : null;
   };
 
+const workflowIdOf = (erasureId: string) => `sales_erase_${erasureId}`;
+
 const unique = (values: (string | null)[]) => [
   ...new Set(values.filter((value): value is string => !!value)),
 ];
@@ -129,8 +134,8 @@ export class SalesPrivacyService {
     };
   }
 
-  // Synchronous: scrubs every match, then opts the e-mails, phones and
-  // domains out so the person is never contacted again
+  // Synchronous: opts the e-mails, phones and domains out so the person is
+  // never contacted again, then scrubs every match
   async erasePerson(orgId: string, userId: string, lookup: PrivacyLookup) {
     await this._assertAdmin(orgId, userId);
     const keys = this._keys(lookup);
@@ -146,23 +151,8 @@ export class SalesPrivacyService {
       ...companies.map((company) => company.phoneKey),
     ]);
 
-    // the companies' candidates are deleted with them; one linked to no
-    // company loses the phone, e-mail and contact name it holds
-    await this._privacyRepository.eraseRows(orgId, rows, emails, ERASED);
-    for (const company of companies) {
-      await this._prospectService.scrubCandidates(orgId, {
-        placeId: company.placeId,
-        PHONE: phones,
-        EMAIL: emails,
-      });
-    }
-    if (!companies.length) {
-      await this._prospectService.scrubCandidates(orgId, {
-        PHONE: phones,
-        EMAIL: emails,
-      });
-    }
-
+    // opted out first: once the rows are scrubbed their keys are gone, so a
+    // failure after this point must not lose them
     for (const contact of contacts) {
       await this._salesService.optOutKeys(orgId, userId, {
         EMAIL: contact.emailKey,
@@ -180,6 +170,23 @@ export class SalesPrivacyService {
       PHONE: keys.phoneKey,
       DOMAIN: keys.domainKey,
     });
+
+    // the companies' candidates are deleted with them; one linked to no
+    // company loses the phone, e-mail and contact name it holds
+    await this._privacyRepository.eraseRows(orgId, rows, emails, ERASED);
+    for (const company of companies) {
+      await this._prospectService.scrubCandidates(orgId, {
+        placeId: company.placeId,
+        PHONE: phones,
+        EMAIL: emails,
+      });
+    }
+    if (!companies.length) {
+      await this._prospectService.scrubCandidates(orgId, {
+        PHONE: phones,
+        EMAIL: emails,
+      });
+    }
 
     const { id } = await this._privacyRepository.createErasure(orgId, {
       kind: 'PERSON',
@@ -218,8 +225,17 @@ export class SalesPrivacyService {
         throw new HttpException('Type the organization name to confirm', 400);
       }
     }
-    if (await this._privacyRepository.runningErasure(orgId)) {
+    const running = await this._privacyRepository.runningErasure(orgId);
+    if (running && (await this._workflowRuns(running.id))) {
       throw new HttpException('An erasure is already running', 409);
+    }
+    // its workflow is gone or closed: nothing will ever finish it
+    if (running) {
+      await this._privacyRepository.updateRunning(running.id, {
+        status: 'FAILED',
+        failure: 'The erasure stopped',
+        finishedAt: new Date(),
+      });
     }
 
     const client = this._temporalService.client.getRawClient();
@@ -234,7 +250,7 @@ export class SalesPrivacyService {
 
     try {
       await client.workflow.start('salesPrivacyEraseWorkflow', {
-        workflowId: `sales_erase_${id}`,
+        workflowId: workflowIdOf(id),
         taskQueue: 'main',
         args: [{ erasureId: id }],
         typedSearchAttributes: new TypedSearchAttributes([
@@ -463,6 +479,19 @@ export class SalesPrivacyService {
 
   private _hint(kind: SalesSuppressionKind, key: string | null) {
     return key ? this._prospectService.hintFor(kind, key) : null;
+  }
+
+  // false when the erasure's workflow was never started, was terminated or
+  // lost its history. When Temporal cannot say, it is taken as running
+  private async _workflowRuns(erasureId: string) {
+    try {
+      const handle = this._temporalService.client
+        .getRawClient()
+        ?.workflow.getHandle(workflowIdOf(erasureId));
+      return !handle || (await handle.describe()).status.name === 'RUNNING';
+    } catch (err) {
+      return !(err instanceof WorkflowNotFoundError);
+    }
   }
 
   private async _assertAdmin(orgId: string, userId: string) {

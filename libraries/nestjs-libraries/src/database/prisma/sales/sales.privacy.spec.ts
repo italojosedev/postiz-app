@@ -9,6 +9,7 @@ import {
   vi,
 } from 'vitest';
 import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowNotFoundError } from '@temporalio/common';
 import {
   PrismaRepository,
   PrismaTransaction,
@@ -29,8 +30,11 @@ import { SalesOutboxStatus } from '@prisma/client';
 import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
 
 const start = vi.fn();
+// The erasure workflow a RUNNING row points at, running unless a spec says
+const workflowStatus = vi.fn();
+const getHandle = vi.fn(() => ({ describe: workflowStatus }));
 const temporal = {
-  client: { getRawClient: () => ({ workflow: { start } }) },
+  client: { getRawClient: () => ({ workflow: { start, getHandle } }) },
 } as unknown as TemporalService;
 
 // The 12 first characters with the check digits that make them valid
@@ -106,6 +110,8 @@ describe('Sales privacy (LGPD)', () => {
 
   afterEach(() => {
     start.mockReset();
+    workflowStatus.mockReset();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -807,6 +813,7 @@ describe('Sales privacy (LGPD)', () => {
   });
 
   it('only one erasure runs at a time', async () => {
+    workflowStatus.mockResolvedValue({ status: { name: 'RUNNING' } });
     const { id } = await service.startErase(ctx.a.id, ctx.a.admin, {
       kind: 'DELETED_ROWS',
     });
@@ -831,6 +838,68 @@ describe('Sales privacy (LGPD)', () => {
       kind: 'DELETED_ROWS',
     });
     await runErase(next.id);
+  });
+
+  it('a RUNNING erasure whose workflow is gone or closed no longer blocks a new one', async () => {
+    for (const workflow of [
+      () =>
+        workflowStatus.mockRejectedValue(
+          new WorkflowNotFoundError('not found', 'sales_erase_x', undefined)
+        ),
+      () =>
+        workflowStatus.mockResolvedValue({ status: { name: 'TERMINATED' } }),
+    ]) {
+      const stale = await ctx.prisma.salesErasure.create({
+        data: {
+          organizationId: ctx.a.id,
+          kind: 'DELETED_ROWS',
+          byId: ctx.a.admin,
+        },
+        select: { id: true },
+      });
+      workflow();
+
+      const { id } = await service.startErase(ctx.a.id, ctx.a.admin, {
+        kind: 'DELETED_ROWS',
+      });
+
+      expect(getHandle).toHaveBeenCalledWith(`sales_erase_${stale.id}`);
+      expect(
+        await ctx.prisma.salesErasure.findUniqueOrThrow({
+          where: { id: stale.id },
+        })
+      ).toMatchObject({ status: 'FAILED', failure: 'The erasure stopped' });
+      expect(start).toHaveBeenLastCalledWith(
+        'salesPrivacyEraseWorkflow',
+        expect.objectContaining({ workflowId: `sales_erase_${id}` })
+      );
+      await service.finishErase({ erasureId: id });
+    }
+  });
+
+  it('erasing a person opts the keys out before it scrubs, so a failed scrub loses none', async () => {
+    const person = await seedPerson(ctx.a.id);
+    vi.spyOn(SalesPrivacyRepository.prototype, 'eraseRows').mockRejectedValue(
+      new Error('connection lost')
+    );
+
+    await expect(
+      service.erasePerson(ctx.a.id, ctx.a.admin, { email: person.email })
+    ).rejects.toThrow('connection lost');
+
+    // the phone was only on the contact row, never typed
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: {
+          organizationId: ctx.a.id,
+          kind: 'PHONE',
+          valueHash: prospect.hashKey(
+            'PHONE',
+            prospect.normalizeKey('PHONE', person.phone)!
+          ),
+        },
+      })
+    ).toBe(1);
   });
 
   it('the deleted-rows purge scrubs only soft-deleted rows and marks erasedAt', async () => {
