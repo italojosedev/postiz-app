@@ -133,9 +133,10 @@ export class SalesPrivacyRepository {
   }
 
   // The scrub, in one transaction: replies and messages go (a SENDING one is
-  // only scrubbed), enrollments stop and go, activities lose their body and
-  // meta, deals are soft-deleted, contacts and companies lose their personal
-  // fields. Says how many messages and replies it reached
+  // only scrubbed), the companies' candidates go, enrollments stop and go,
+  // activities lose their body and meta, deals are soft-deleted, contacts and
+  // companies lose their personal fields. Says how many messages, replies
+  // and candidates it reached
   async eraseRows(
     orgId: string,
     rows: ErasedRows,
@@ -148,7 +149,7 @@ export class SalesPrivacyRepository {
     const contacts = { organizationId: orgId, id: { in: rows.contactIds } };
     const companies = { organizationId: orgId, id: { in: rows.companyIds } };
 
-    const [replies, deleted, scrubbed] =
+    const [replies, deleted, scrubbed, candidates] =
       await this._transaction.model.$transaction([
         this._reply.model.salesReply.deleteMany({
           where: this._replies(orgId, rows, emails),
@@ -159,6 +160,11 @@ export class SalesPrivacyRepository {
         this._outbox.model.salesOutboxMessage.updateMany({
           where: { ...of, status: 'SENDING', toEmail: { not: '' } },
           data: SENDING_ERASED,
+        }),
+        // a candidate is search output: once its company is erased it has
+        // nothing left worth keeping
+        this._candidate.model.prospectCandidate.deleteMany({
+          where: { organizationId: orgId, companyId: { in: rows.companyIds } },
         }),
         this._enrollment.model.salesEnrollment.updateMany({
           where: { ...of, status: 'ACTIVE' },
@@ -224,6 +230,7 @@ export class SalesPrivacyRepository {
     return {
       messages: deleted.count + scrubbed.count,
       replies: replies.count,
+      candidates: candidates.count,
     };
   }
 

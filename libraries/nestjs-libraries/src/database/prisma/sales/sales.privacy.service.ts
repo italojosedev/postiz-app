@@ -21,6 +21,25 @@ const ERASURES_SHOWN = 50;
 const ADMIN_ROLES = ['ADMIN', 'SUPERADMIN'];
 const BACKGROUND_KINDS = ['DELETED_ROWS', 'EVERYTHING'];
 const ERASED = { name: ERASED_NAME, reason: ERASED_REASON };
+// A lookup by one of these domains would reach every person who uses it
+const SHARED_MAIL_DOMAINS = [
+  'gmail.com',
+  'googlemail.com',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'msn.com',
+  'yahoo.com',
+  'yahoo.com.br',
+  'icloud.com',
+  'me.com',
+  'bol.com.br',
+  'uol.com.br',
+  'terra.com.br',
+  'ig.com.br',
+  'protonmail.com',
+  'proton.me',
+];
 
 // The values one person is looked up by; at least one
 export type PrivacyLookup = {
@@ -126,9 +145,12 @@ export class SalesPrivacyService {
       ...contacts.map((contact) => contact.phoneKey),
       ...companies.map((company) => company.phoneKey),
     ]);
+
+    // the companies' candidates are deleted with them; one linked to no
+    // company loses the phone, e-mail and contact name it holds
+    await this._privacyRepository.eraseRows(orgId, rows, emails, ERASED);
     for (const company of companies) {
       await this._prospectService.scrubCandidates(orgId, {
-        companyId: company.id,
         placeId: company.placeId,
         PHONE: phones,
         EMAIL: emails,
@@ -140,8 +162,6 @@ export class SalesPrivacyService {
         EMAIL: emails,
       });
     }
-
-    await this._privacyRepository.eraseRows(orgId, rows, emails, ERASED);
 
     for (const contact of contacts) {
       await this._salesService.optOutKeys(orgId, userId, {
@@ -430,6 +450,12 @@ export class SalesPrivacyService {
       (given(lookup.cnpj) && !keys.cnpj)
     ) {
       throw new HttpException('This value is not valid.', 400);
+    }
+    if (keys.domainKey && SHARED_MAIL_DOMAINS.includes(keys.domainKey)) {
+      throw new HttpException(
+        'This is a shared e-mail provider — look the person up by e-mail instead',
+        400
+      );
     }
 
     return keys;

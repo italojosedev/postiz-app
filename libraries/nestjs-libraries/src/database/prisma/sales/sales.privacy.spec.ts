@@ -367,6 +367,23 @@ describe('Sales privacy (LGPD)', () => {
         where: { id: person.companyId },
       })
     ).deletedAt;
+    // a candidate of another search that holds the contact's e-mail but is
+    // linked to no company
+    const linked = await ctx.prisma.prospectCandidate.findFirstOrThrow({
+      where: { companyId: person.companyId },
+    });
+    const unlinked = await ctx.prisma.prospectCandidate.create({
+      data: {
+        organizationId: ctx.a.id,
+        searchId: linked.searchId,
+        sourceRef: `other-${person.tag}`,
+        raw: {
+          name: 'Other listing',
+          email: person.email.toUpperCase(),
+          contactName: 'João',
+        },
+      },
+    });
 
     const result = await service.erasePerson(ctx.a.id, ctx.a.admin, {
       domain: person.domain,
@@ -415,11 +432,18 @@ describe('Sales privacy (LGPD)', () => {
     expect(deal).toMatchObject({ nextAction: null, lostNote: null });
     expect(deal.deletedAt).toBeInstanceOf(Date);
 
-    // the candidate keeps no phone, e-mail or contact name
-    const [candidate] = await ctx.prisma.prospectCandidate.findMany({
-      where: { companyId: person.companyId },
-    });
-    expect(candidate.raw).toEqual({ name: `Padaria ${person.tag}` });
+    // the company's candidate is deleted; one linked to no company keeps
+    // no phone, e-mail or contact name
+    expect(
+      await ctx.prisma.prospectCandidate.count({ where: { id: linked.id } })
+    ).toBe(0);
+    expect(
+      (
+        await ctx.prisma.prospectCandidate.findUniqueOrThrow({
+          where: { id: unlinked.id },
+        })
+      ).raw
+    ).toEqual({ name: 'Other listing' });
 
     // the domain goes on the opt-out list as a hash and its hint
     const domainRow = await ctx.prisma.salesSuppression.findFirstOrThrow({
@@ -536,6 +560,62 @@ describe('Sales privacy (LGPD)', () => {
       'Contact note',
       'João likes bread',
     ]);
+  });
+
+  it('a shared e-mail provider domain is refused', async () => {
+    const email = `maria.${makeId(6).toLowerCase()}@gmail.com`;
+    const { id: contactId } = await ctx.prisma.salesContact.create({
+      data: {
+        organizationId: ctx.a.id,
+        name: 'Maria',
+        email,
+        emailKey: email,
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      },
+    });
+    const count = () =>
+      Promise.all([
+        ctx.prisma.salesSuppression.count({
+          where: { organizationId: ctx.a.id },
+        }),
+        ctx.prisma.salesErasure.count({ where: { organizationId: ctx.a.id } }),
+      ]);
+    const before = await count();
+    const refused = {
+      status: 400,
+      message:
+        'This is a shared e-mail provider — look the person up by e-mail instead',
+    };
+
+    await expect(
+      service.find(ctx.a.id, ctx.a.admin, { domain: 'gmail.com' })
+    ).rejects.toMatchObject(refused);
+    await expect(
+      service.erasePerson(ctx.a.id, ctx.a.admin, { domain: 'www.Gmail.com' })
+    ).rejects.toMatchObject(refused);
+    await expect(
+      service.erasePerson(ctx.a.id, ctx.a.admin, {
+        domain: 'https://hotmail.com/',
+      })
+    ).rejects.toMatchObject(refused);
+
+    // nothing scrubbed, nothing opted out, no erasure written
+    expect(
+      await ctx.prisma.salesContact.findUniqueOrThrow({
+        where: { id: contactId },
+      })
+    ).toMatchObject({ name: 'Maria', erasedAt: null, deletedAt: null });
+    expect(await count()).toEqual(before);
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: {
+          organizationId: ctx.a.id,
+          kind: 'DOMAIN',
+          valueHash: prospect.hashKey('DOMAIN', 'gmail.com'),
+        },
+      })
+    ).toBe(0);
   });
 
   it('erase everything refuses a wrong organization name', async () => {
@@ -778,8 +858,13 @@ describe('Sales privacy (LGPD)', () => {
       replies: await ctx.prisma.salesReply.count({
         where: { id: person.replyId },
       }),
+      candidates: await ctx.prisma.prospectCandidate.count({
+        where: { companyId: person.companyId },
+      }),
     });
     const liveBefore = await snapshot(live);
+    expect(liveBefore.candidates).toBe(1);
+    expect((await snapshot(deleted)).candidates).toBe(1);
     const suppression = await ctx.prisma.salesSuppression.count({
       where: { organizationId: ctx.a.id },
     });
@@ -798,6 +883,7 @@ describe('Sales privacy (LGPD)', () => {
       expect(activity).toMatchObject({ body: null, meta: null });
     }
     expect(after.messages).toEqual([]);
+    expect(after.candidates).toBe(0);
     expect(after.replies).toBe(0);
     expect(
       await ctx.prisma.salesEnrollment.count({
