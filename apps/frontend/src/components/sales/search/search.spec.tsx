@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   mobile: false,
   connected: true,
   scraper: undefined as any,
+  cnpj: [] as any[],
   role: 'ADMIN',
   search: undefined as any,
   candidates: undefined as any,
@@ -70,6 +71,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
     data: {
       google: { connected: state.connected, status: 'CONNECTED' },
       scraper: state.scraper,
+      cnpjSearch: state.cnpj,
       usage: [
         {
           sku: 'PLACE_DETAILS_ENTERPRISE',
@@ -79,8 +81,31 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
           hardLimit: 1000,
           state: 'ok',
         },
+        {
+          sku: 'cnpja-search',
+          label: 'Cnpja-search',
+          used: 310,
+          freeCap: 1000,
+          hardLimit: 1000,
+          state: 'ok',
+        },
       ],
     },
+  }),
+  useIbgeCnaes: (q: string) => ({
+    data: q
+      ? [
+          { code: '5611201', label: 'Restaurantes' },
+          { code: '5611203', label: 'Lanchonetes' },
+          { code: '5611204', label: 'Bares' },
+          { code: '5611205', label: 'Bares com música' },
+          { code: '5612100', label: 'Serviços ambulantes' },
+          { code: '5620101', label: 'Fornecimento de refeições' },
+        ]
+      : undefined,
+  }),
+  useIbgeMunicipalities: (q: string) => ({
+    data: q ? [{ code: '3550308', name: 'São Paulo', state: 'SP' }] : undefined,
   }),
   useSalesPlans: () => ({
     data: [
@@ -88,7 +113,12 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
         id: 'p1',
         name: 'Clinics',
         icp: {
-          categories: ['dental clinic', 'dermatology'],
+          categories: [
+            'dental clinic',
+            '56.11-2/01',
+            '5611-2/03',
+            'dermatology',
+          ],
           exclude: [] as string[],
         },
       },
@@ -508,5 +538,140 @@ describe('Review list', () => {
     expect(
       screen.getByRole('link', { name: 'Search again' }).getAttribute('href')
     ).toBe('/sales/search');
+  });
+});
+
+const cnpjSource = (over: any = {}) => ({
+  provider: 'cnpja',
+  title: 'CNPJá',
+  plans: ['free', 'paid'],
+  signupUrl: null as any,
+  connected: true,
+  status: 'CONNECTED',
+  updatedAt: null as any,
+  isDefault: true,
+  ...over,
+});
+
+const pickCnae = async (query: string, name: RegExp) => {
+  fireEvent.change(screen.getByLabelText('Activities (CNAE)'), {
+    target: { value: query },
+  });
+  fireEvent.click(await screen.findByRole('option', { name }));
+};
+
+const pickCity = async () => {
+  fireEvent.change(screen.getByLabelText('City'), {
+    target: { value: 'são' },
+  });
+  fireEvent.click(await screen.findByRole('option', { name: /São Paulo/ }));
+};
+
+describe('CNPJ search', () => {
+  beforeEach(() => {
+    state.mobile = false;
+    state.connected = false;
+    state.role = 'ADMIN';
+    state.cnpj = [cnpjSource()];
+    startSearch.mockResolvedValue({ ok: true, data: { id: 's9' } });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('the CNPJ mode needs a CNAE and a city', async () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    const button = screen.getByRole('button', {
+      name: 'Search',
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    await pickCnae('rest', /Restaurantes/);
+    expect(button.disabled).toBe(true);
+
+    await pickCity();
+    expect(button.disabled).toBe(false);
+
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(startSearch).toHaveBeenCalledWith({
+        mode: 'cnpj',
+        provider: 'cnpja',
+        cnaes: ['5611201'],
+        municipalityCode: '3550308',
+        limit: 200,
+      })
+    );
+    expect(push).toHaveBeenCalledWith('/sales/search/s9');
+  });
+
+  it('the CNAE picker stops at 5', async () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    await pickCnae('bar', /Restaurantes/);
+    await pickCnae('bar', /Lanchonetes/);
+    await pickCnae('bar', /5611-2\/04 Bares$/);
+    await pickCnae('bar', /Bares com música/);
+    await pickCnae('bar', /Serviços ambulantes/);
+    expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(5);
+    fireEvent.change(screen.getByLabelText('Activities (CNAE)'), {
+      target: { value: 'bar' },
+    });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByText('Up to 5 activities')).toBeTruthy();
+  });
+
+  it('without a CNPJ source the form links to Sources', () => {
+    state.cnpj = [cnpjSource({ connected: false, status: null })];
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    expect(
+      screen
+        .getByRole('link', { name: 'Connect a CNPJ source in Sources' })
+        .getAttribute('href')
+    ).toBe('/sales/settings');
+    expect(
+      (screen.getByRole('button', { name: 'Search' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+  });
+
+  it('Use plan ICP fills only the CNAE codes of the plan', () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    fireEvent.change(screen.getByLabelText('Sales plan'), {
+      target: { value: 'p1' },
+    });
+    fireEvent.click(screen.getByText('Use plan ICP'));
+    expect(screen.getByText('5611-2/01')).toBeTruthy();
+    expect(screen.getByText('5611-2/03')).toBeTruthy();
+    expect(screen.queryByText(/dental clinic/)).toBeNull();
+  });
+
+  it('shows the server message when the search is refused', async () => {
+    startSearch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      body: { message: 'The IBGE list is not available right now' },
+    });
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    await pickCnae('rest', /Restaurantes/);
+    await pickCity();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'The IBGE list is not available right now',
+        'warning'
+      )
+    );
+  });
+
+  it('shows the meter of the chosen source', () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    expect(screen.getByText('310 / 1,000')).toBeTruthy();
   });
 });

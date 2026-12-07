@@ -15,6 +15,7 @@ import {
   SalesSettingsView,
   SalesSourcesView,
   SalesStage,
+  UsageMeterView,
   useSalesActions,
   useSalesSettings,
   useSalesSources,
@@ -365,6 +366,231 @@ const ScraperCard: FC<{
   );
 };
 
+type CnpjSource = NonNullable<SalesSourcesView['cnpjSearch']>[number];
+
+// One CNPJ data provider: its own key, usage and the default choice
+const CnpjCard: FC<{
+  source: CnpjSource;
+  meters: UsageMeterView[];
+  admin: boolean;
+  onChanged: () => Promise<unknown>;
+}> = ({ source, meters, admin, onChanged }) => {
+  const t = useT();
+  const toaster = useToaster();
+  const actions = useSalesActions();
+  const [apiKey, setApiKey] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const invalid = source.status === 'INVALID';
+  // a connected key is never shown again; an invalid one is typed again
+  const needsKey = !source.connected || invalid;
+  const meter = meters.find((item) => item.sku === `${source.provider}-search`);
+
+  const connect = async () => {
+    setBusy(true);
+    setReason('');
+    const result = await actions.saveSourceKey(source.provider, apiKey.trim());
+    setBusy(false);
+    if (!result.ok) {
+      setReason(
+        failureReason(result) ||
+          t('sales_key_failed', 'Could not save the key.')
+      );
+      return;
+    }
+    setApiKey('');
+    await onChanged();
+    toaster.show(
+      t('sales_source_key_connected', '{{title}} connected.', {
+        title: source.title,
+      }),
+      'success'
+    );
+  };
+
+  const test = async () => {
+    setTesting(true);
+    setReason('');
+    const result = await actions.testSourceKey(source.provider);
+    setTesting(false);
+    if (!result.ok) {
+      setReason(
+        failureReason(result) ||
+          t('sales_key_test_failed', 'Could not test the key.')
+      );
+      return;
+    }
+    await onChanged();
+    if (result.data?.reason) {
+      setReason(result.data.reason);
+      return;
+    }
+    toaster.show(
+      t('sales_source_key_works', 'The {{title}} key works.', {
+        title: source.title,
+      }),
+      'success'
+    );
+  };
+
+  const remove = async () => {
+    const approved = await deleteDialog(
+      t(
+        'sales_remove_source_key_note',
+        'Remove the {{title}} key? CNPJ searches with it stop until a new key is connected.',
+        { title: source.title }
+      ),
+      t('sales_remove_key_yes', 'Yes, remove it'),
+      t('sales_remove_key', 'Remove key')
+    );
+    if (!approved) {
+      return;
+    }
+    const result = await actions.removeSourceKey(source.provider);
+    if (!result.ok) {
+      toaster.show(
+        failureReason(result) ||
+          t('sales_remove_key_failed', 'Could not remove the key.'),
+        'warning'
+      );
+      return;
+    }
+    await onChanged();
+  };
+
+  const makeDefault = async () => {
+    setReason('');
+    const result = await actions.setCnpjProvider(source.provider);
+    if (!result.ok) {
+      setReason(
+        failureReason(result) ||
+          t('sales_cnpj_default_failed', 'Could not change the default source.')
+      );
+    }
+  };
+
+  return (
+    <Card
+      title={source.title}
+      aside={
+        <span
+          data-testid={`${source.provider}-status`}
+          className={clsx(
+            'text-[13px] whitespace-nowrap',
+            invalid
+              ? 'text-[#f97066]'
+              : source.connected
+              ? 'text-[#32d583]'
+              : 'text-textItemBlur'
+          )}
+        >
+          {invalid
+            ? t('sales_key_invalid', 'Key invalid')
+            : source.connected
+            ? t('sales_connected', 'Connected')
+            : t('sales_not_connected', 'Not connected')}
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-[8px]">
+        {source.plans.includes('free') && (
+          <span className="rounded-full bg-[#32d583]/15 px-[8px] py-[2px] text-[11px] font-[600] text-[#32d583]">
+            {t('sales_plan_free', 'Free plan')}
+          </span>
+        )}
+        {source.plans.includes('paid') && (
+          <span className="rounded-full bg-btnSimple px-[8px] py-[2px] text-[11px] font-[600] text-textItemBlur">
+            {t('sales_plan_paid', 'Paid')}
+          </span>
+        )}
+        {!!source.signupUrl && (
+          <a
+            href={source.signupUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[13px] underline"
+          >
+            {t('sales_create_account', 'Create an account')}
+          </a>
+        )}
+      </div>
+      {source.connected && (
+        <div className="flex flex-wrap items-center justify-between gap-[8px] rounded-[10px] border border-newTableBorder p-[12px]">
+          <span className="text-[13px] text-textItemBlur">
+            {t('sales_key_hidden', 'Key saved and hidden')}
+          </span>
+          {admin && (
+            <div className="flex gap-[8px]">
+              <button
+                type="button"
+                disabled={testing}
+                onClick={test}
+                className="h-[34px] rounded-[8px] bg-btnSimple px-[14px] text-[13px] disabled:opacity-60"
+              >
+                {testing
+                  ? t('sales_testing', 'Testing…')
+                  : t('sales_test_again', 'Test again')}
+              </button>
+              <button
+                type="button"
+                onClick={remove}
+                className="h-[34px] rounded-[8px] border border-newTableBorder px-[14px] text-[13px]"
+              >
+                {t('sales_remove', 'Remove')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {admin && needsKey && (
+        <div className="flex flex-col gap-[8px]">
+          <label
+            htmlFor={`cnpj-key-${source.provider}`}
+            className="text-[13px] font-[500]"
+          >
+            {t('sales_source_key', '{{title}} key', { title: source.title })}
+          </label>
+          <div className="flex gap-[8px]">
+            <input
+              id={`cnpj-key-${source.provider}`}
+              type="password"
+              autoComplete="off"
+              className={inputClass}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={busy || !apiKey.trim()}
+              onClick={connect}
+              className="h-[40px] rounded-[8px] bg-btnPrimary px-[16px] text-[14px] text-white disabled:opacity-60"
+            >
+              {t('sales_connect', 'Connect')}
+            </button>
+          </div>
+        </div>
+      )}
+      {source.connected && meter && <UsageMeter meter={meter} />}
+      {!!reason && (
+        <span role="alert" className="text-[13px] text-[#f97066]">
+          {reason}
+        </span>
+      )}
+      <label className="flex items-center gap-[8px] text-[13px]">
+        <input
+          type="radio"
+          name="cnpj-provider"
+          checked={source.isDefault}
+          disabled={!admin || !source.connected || invalid}
+          onChange={makeDefault}
+        />
+        {t('sales_use_for_cnpj', 'Use for CNPJ searches')}
+      </label>
+    </Card>
+  );
+};
+
 type Form = {
   currency: 'BRL' | 'USD';
   readyFit: string;
@@ -507,6 +733,37 @@ const SettingsForm: FC<{
             'Only an admin can change sources and settings.'
           )}
         </span>
+      )}
+      {!!sources.cnpjSearch?.length && (
+        <section className="flex flex-col gap-[12px]">
+          <div className="flex flex-col">
+            <h4 className="text-[15px] font-[600]">
+              {t('sales_cnpj_title', 'CNPJ search (CNAE + city)')}
+            </h4>
+            <span className="text-[13px] text-textItemBlur">
+              {t(
+                'sales_cnpj_note',
+                'Data from the Receita Federal registry. Phones and e-mails are often the accountant’s.'
+              )}
+            </span>
+          </div>
+          <div
+            className={clsx(
+              'grid gap-[14px] items-start',
+              mobile ? 'grid-cols-1' : 'grid-cols-3'
+            )}
+          >
+            {sources.cnpjSearch.map((source) => (
+              <CnpjCard
+                key={source.provider}
+                source={source}
+                meters={meters}
+                admin={admin}
+                onChanged={onSaved}
+              />
+            ))}
+          </div>
+        </section>
       )}
       <div
         className={clsx(

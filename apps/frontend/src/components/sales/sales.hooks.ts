@@ -68,7 +68,16 @@ export interface SalesSourcesView {
   };
   usage: UsageMeterView[];
   // the paid CNPJ sources; their titles label the usage meters
-  cnpjSearch?: { provider: string; title: string }[];
+  cnpjSearch?: {
+    provider: string;
+    title: string;
+    plans: ('free' | 'paid')[];
+    signupUrl: string | null;
+    connected: boolean;
+    status: 'CONNECTED' | 'INVALID' | null;
+    updatedAt: string | null;
+    isDefault: boolean;
+  }[];
   // the free scraper: offered only when the instance has it, per organization
   scraper?: {
     available: boolean;
@@ -408,7 +417,11 @@ export interface SalesManualBody {
 }
 
 export interface SalesSearchBody {
-  text: string;
+  mode?: 'places' | 'cnpj';
+  text?: string;
+  provider?: string;
+  cnaes?: string[];
+  municipalityCode?: string;
   limit: number;
   city?: string;
   lat?: number;
