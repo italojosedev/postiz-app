@@ -3,6 +3,7 @@ import { AdPlatform } from '@prisma/client';
 import {
   AdsAuth,
   AdsAuthExpiredError,
+  AdsInsightHour,
   AdsProvider,
   AdsRemoteAccount,
   AdsRemotePage,
@@ -179,6 +180,11 @@ export class MetaAdsProvider implements AdsProvider {
       );
     }
     return String(created.id);
+  }
+
+  // A later task fills this in
+  async insights(): Promise<AdsInsightHour[]> {
+    return [];
   }
 
   // Creates what is missing, then sets budget and status; every created id is

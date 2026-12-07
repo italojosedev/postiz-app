@@ -85,6 +85,25 @@ export interface AdsSyncInput {
   save(state: AdsSyncState): Promise<void>;
 }
 
+export interface AdsInsightHour {
+  // UTC start of the hour
+  hour: Date;
+  // '' when the platform cannot tie it to one variant
+  variantCode: string;
+  spendCents: number;
+  impressions: number;
+  clicks: number;
+  claimedPurchases: number;
+}
+
+export interface AdsInsightsInput {
+  account: AdsSyncInput['account'];
+  // what the sync stored for this deployment
+  state: AdsSyncState;
+  // read this many days back, in the account's time zone, up to now
+  days: number;
+}
+
 export interface AdsProvider {
   platform: AdPlatform;
   // How people call the platform, for the messages they read
@@ -99,6 +118,8 @@ export interface AdsProvider {
     auth: AdsAuth
   ): Promise<{ accounts: AdsRemoteAccount[]; pages: AdsRemotePage[] }>;
   sync(input: AdsSyncInput): Promise<AdsSyncState>;
+  // Spend and results per hour; throws AdsAuthExpiredError / AdsSyncError
+  insights(input: AdsInsightsInput): Promise<AdsInsightHour[]>;
 }
 
 export class AdsAuthExpiredError extends Error {}

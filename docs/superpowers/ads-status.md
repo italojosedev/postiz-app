@@ -22,7 +22,7 @@ Last update: 2026-12-07
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Not started | |
+| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Done, review pending | |
 | 2 | Meta: hourly results | Not started | |
 | 3 | Google Ads: hourly results | Not started | |
 | 4 | The hourly pull and the metrics workflow | Not started | |

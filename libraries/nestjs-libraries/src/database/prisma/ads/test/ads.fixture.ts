@@ -44,6 +44,15 @@ export interface AccountOverrides {
   deletedAt?: Date | null;
 }
 
+export interface MetricHourSeed {
+  platform: AdPlatform;
+  variantCode: string;
+  hour: Date;
+  spendCents: number;
+  impressions?: number;
+  clicks?: number;
+}
+
 export interface AdsOrgs {
   prisma: PrismaService;
   repository: AdsRepository;
@@ -56,6 +65,7 @@ export interface AdsOrgs {
     platform: AdPlatform,
     overrides?: AccountOverrides
   ) => Promise<string>;
+  seedMetricHour: (campaignId: string, seed: MetricHourSeed) => Promise<void>;
   cleanup: () => Promise<void>;
 }
 
@@ -146,7 +156,12 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     await prisma.adAccount.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
-    // copies, assets and variants go with their campaign (cascade)
+    // alerts belong to the organization only
+    await prisma.adAlert.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    // copies, assets, variants and metric hours go with their campaign
+    // (cascade)
     await prisma.adCampaign.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
@@ -208,6 +223,26 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return id;
   };
 
+  const seedMetricHour = async (campaignId: string, seed: MetricHourSeed) => {
+    const { organizationId } = await prisma.adCampaign.findUniqueOrThrow({
+      where: { id: campaignId },
+      select: { organizationId: true },
+    });
+    await prisma.adMetricHour.create({
+      data: {
+        organizationId,
+        adCampaignId: campaignId,
+        platform: seed.platform,
+        variantCode: seed.variantCode,
+        hour: seed.hour,
+        spendCents: seed.spendCents,
+        impressions: seed.impressions ?? 0,
+        clicks: seed.clicks ?? 0,
+        claimedPurchases: 0,
+      },
+    });
+  };
+
   const seedAccount = async (
     orgId: string,
     platform: AdPlatform,
@@ -250,6 +285,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
       seedMedia,
       seedCampaign,
       seedAccount,
+      seedMetricHour,
       cleanup,
     };
   } catch (err) {

@@ -5,6 +5,7 @@ import {
   AdDeployedText,
   AdsAuth,
   AdsAuthExpiredError,
+  AdsInsightHour,
   AdsProvider,
   AdsRemoteAccount,
   AdsRemotePage,
@@ -267,6 +268,11 @@ export class GoogleAdsProvider implements AdsProvider {
       }
     }
     return { accounts, pages: [] };
+  }
+
+  // A later task fills this in
+  async insights(): Promise<AdsInsightHour[]> {
+    return [];
   }
 
   // Creates the campaign in one atomic mutate, then sets budget and status;

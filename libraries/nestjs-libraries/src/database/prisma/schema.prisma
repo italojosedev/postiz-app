@@ -2145,6 +2145,7 @@ model AdDeployment {
   syncStatus       AdSyncStatus @default(PENDING)
   syncError        String?
   syncedAt         DateTime?
+  metricsPulledAt  DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   adCampaign       AdCampaign   @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
@@ -2177,6 +2178,7 @@ model AdCampaign {
   approvedById            String?
   startedAt               DateTime?
   endedAt                 DateTime?
+  offLimitAt              DateTime?
   createdAt               DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
   deletedAt               DateTime?
@@ -2187,10 +2189,49 @@ model AdCampaign {
   assets                  AdAsset[]
   variants                AdVariant[]
   deployments             AdDeployment[]
+  metrics                 AdMetricHour[]
 
   @@index([organizationId])
   @@index([status])
   @@index([deletedAt])
+}
+
+enum AdAlertKind {
+  LIMIT_WARNING
+  LIMIT_REACHED
+  TURN_OFF_FAILED
+}
+
+model AdMetricHour {
+  id               String     @id @default(uuid())
+  organizationId   String
+  adCampaignId     String
+  platform         AdPlatform
+  // '' = the platform total (no variant)
+  variantCode      String
+  // start of the hour, UTC
+  hour             DateTime
+  spendCents       Int
+  impressions      Int
+  clicks           Int
+  claimedPurchases Int
+  updatedAt        DateTime   @updatedAt
+  adCampaign       AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@unique([adCampaignId, platform, variantCode, hour])
+  @@index([organizationId, hour])
+}
+
+model AdAlert {
+  id             String      @id @default(uuid())
+  organizationId String
+  adCampaignId   String?
+  kind           AdAlertKind
+  key            String      @unique
+  data           Json        @default("{}")
+  createdAt      DateTime    @default(now())
+
+  @@index([organizationId, kind, createdAt])
 }
 
 model AdCopy {
