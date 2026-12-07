@@ -391,6 +391,30 @@ describe('AdsOrdersService', () => {
       expect(rows[0].externalId).toBe(good.externalId);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(source));
     });
+
+    it('a paid order with an unreadable currency is skipped', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      const good = paid({ currency: 'brl' });
+      const { source, received } = await sell(
+        { kind: 'PAID', order: paid({ currency: '' }) },
+        { kind: 'PAID', order: paid({ currency: 'US DOLLAR' }) },
+        { kind: 'PAID', order: paid({ currency: 'R$' }) },
+        { kind: 'PAID', order: good }
+      );
+
+      expect(received).toBe(true);
+      const rows = await orders(source);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        externalId: good.externalId,
+        currency: 'BRL',
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `${source}: a paid order without a readable currency`
+        )
+      );
+    });
   });
 
   describe('trust', () => {

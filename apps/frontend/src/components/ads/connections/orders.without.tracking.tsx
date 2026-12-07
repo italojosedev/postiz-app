@@ -37,6 +37,15 @@ const cameFrom = (referrer: string | null) => {
   }
 };
 
+// An order's amount; a currency the browser cannot format reads as plain text
+const orderAmount = (order: Order) => {
+  try {
+    return formatAdMoney(order.amountCents, order.currency as AdCurrency);
+  } catch {
+    return `${(order.amountCents / 100).toFixed(2)} ${order.currency}`;
+  }
+};
+
 const Tile: FC<{
   label: string;
   value: string;
@@ -284,10 +293,7 @@ export const OrdersWithoutTracking: FC = () => {
                     {dayjs(order.paidAt).format('MMM D, h:mm A')}
                   </td>
                   <td className="whitespace-nowrap px-[12px] py-[12px] text-end">
-                    {formatAdMoney(
-                      order.amountCents,
-                      order.currency as AdCurrency
-                    )}
+                    {orderAmount(order)}
                   </td>
                   <td className="px-[12px] py-[12px]">{missing(order)}</td>
                   <td className="px-[20px] py-[12px] text-textItemBlur">

@@ -157,6 +157,21 @@ describe('OrdersWithoutTracking', () => {
     expect(screen.queryByText('Show all')).toBeNull();
   });
 
+  it('a currency the browser cannot format reads as plain text', () => {
+    state.view = {
+      ...view(),
+      orders: [
+        order(0, { match: 'OTHER_CURRENCY', currency: '', amountCents: 1250 }),
+        order(1, { match: 'OTHER_CURRENCY', currency: 'R$', amountCents: 990 }),
+      ],
+    };
+    render(<OrdersWithoutTracking />);
+    const rows = screen.getAllByTestId('order-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('12.50');
+    expect(rows[1].textContent).toContain('9.90 R$');
+  });
+
   it('the range asks the orders again', () => {
     render(<OrdersWithoutTracking />);
     fireEvent.change(screen.getByLabelText('Range'), {

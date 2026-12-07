@@ -16,6 +16,9 @@ import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption
 
 const LEAD_ID_MAX = 200;
 
+// An ISO 4217 code, as the screens format money with it
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+
 // A lead field as text, trimmed; '' counts as absent
 const leadText = (value: unknown) => {
   const text =
@@ -144,10 +147,19 @@ export class AdsOrdersService {
           continue;
         }
 
-        const { order } = event;
+        const order: AdsPaidOrder = {
+          ...event.order,
+          currency: String(event.order.currency || '').toUpperCase(),
+        };
         if (Number.isNaN(order.paidAt.getTime())) {
           this._logger.warn(
             `Ad sales hook of source ${source.id}: a paid order without a readable paid time was skipped`
+          );
+          continue;
+        }
+        if (!CURRENCY_CODE.test(order.currency)) {
+          this._logger.warn(
+            `Ad sales hook of source ${source.id}: a paid order without a readable currency was skipped`
           );
           continue;
         }
