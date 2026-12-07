@@ -30,7 +30,7 @@ Last update: 2026-12-07
 | 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review clean | `bfffafea` |
 | 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review clean | `57c9bf73` |
 | 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review clean | `6c6f56cd` |
-| — | Final review of the whole branch, full test suite | Done, 1 fix wave | |
+| — | Final review of the whole branch, full test suite | Done, 1 fix wave | `56140795` |
 
 ## C1 tasks (branch `feat/ads-c1-platforms`, merged)
 
