@@ -25,4 +25,5 @@ export * from './sales.scraper.search.workflow';
 export * from './sales.win.back.sweep.workflow';
 export * from './sales.mailbox.workflow';
 export * from './sales.sequence.workflow';
+export * from './sales.privacy.erase.workflow';
 export * from './ads.draft.workflow';

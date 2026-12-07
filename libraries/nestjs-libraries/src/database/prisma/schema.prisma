@@ -73,6 +73,7 @@ model Organization {
   salesEnrollments    SalesEnrollment[]
   salesOutbox         SalesOutboxMessage[]
   salesReplies        SalesReply[]
+  salesErasures       SalesErasure[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -2380,6 +2381,7 @@ model SalesCompany {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   deletedAt       DateTime?
+  erasedAt        DateTime?
   organization    Organization @relation(fields: [organizationId], references: [id])
   contacts        SalesContact[]
   deals           SalesDeal[]
@@ -2408,6 +2410,7 @@ model SalesContact {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
   deletedAt           DateTime?
+  erasedAt            DateTime?
   organization        Organization  @relation(fields: [organizationId], references: [id])
   company             SalesCompany? @relation(fields: [companyId], references: [id])
   deals               SalesDeal[]
@@ -2677,4 +2680,33 @@ model SalesReply {
 
   @@unique([mailboxId, messageId])
   @@index([organizationId, receivedAt])
+}
+
+enum SalesErasureKind {
+  PERSON
+  DELETED_ROWS
+  EVERYTHING
+}
+
+enum SalesErasureStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// One LGPD erasure: hint holds a masked value only, never the value itself
+model SalesErasure {
+  id             String             @id @default(uuid())
+  organizationId String
+  kind           SalesErasureKind
+  hint           String?
+  counts         Json               @default("{}")
+  status         SalesErasureStatus @default(RUNNING)
+  failure        String?
+  byId           String
+  createdAt      DateTime           @default(now())
+  finishedAt     DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
 }

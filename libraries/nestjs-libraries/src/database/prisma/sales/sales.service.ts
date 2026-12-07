@@ -967,13 +967,13 @@ export class SalesService {
     }
     for (const contact of company.contacts) {
       await this._salesRepository.softDeleteContact(orgId, contact.id);
-      await this._optOut(orgId, userId, {
+      await this.optOutKeys(orgId, userId, {
         EMAIL: contact.emailKey,
         PHONE: contact.phoneKey,
       });
     }
 
-    await this._optOut(orgId, userId, {
+    await this.optOutKeys(orgId, userId, {
       PHONE: company.phoneKey,
       DOMAIN: company.domainKey,
     });
@@ -996,7 +996,7 @@ export class SalesService {
 
     await this._salesRepository.softDeleteContact(orgId, id);
     await this._salesRepository.clearDealContact(orgId, id);
-    await this._optOut(orgId, userId, {
+    await this.optOutKeys(orgId, userId, {
       EMAIL: contact.emailKey,
       PHONE: contact.phoneKey,
     });
@@ -1303,8 +1303,9 @@ export class SalesService {
     return out;
   }
 
-  // The hash and a masked hint go on the list, never the value itself
-  private async _optOut(
+  // The hash and a masked hint go on the list, never the value itself. Also
+  // the privacy erasure's opt-out
+  async optOutKeys(
     orgId: string,
     userId: string,
     keys: Partial<Record<SalesSuppressionKind, string | null>>

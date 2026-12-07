@@ -168,6 +168,7 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
     await prisma.salesPlan.deleteMany({ where });
     await prisma.salesSuppression.deleteMany({ where });
     await prisma.salesSettings.deleteMany({ where });
+    await prisma.salesErasure.deleteMany({ where });
     // candidates go with their search (cascade)
     await prisma.prospectSearch.deleteMany({ where });
     await prisma.prospectCandidate.deleteMany({ where });

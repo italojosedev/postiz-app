@@ -55,6 +55,8 @@ import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/s
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
 import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
+import { SalesPrivacyRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.repository';
+import { SalesPrivacyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
@@ -121,12 +123,14 @@ import { SalesChannelModule } from '@gitroom/nestjs-libraries/sales-channels/sal
     ProspectRepository,
     SalesRepository,
     SalesOutreachRepository,
+    SalesPrivacyRepository,
     ProspectService,
     SalesService,
     SalesMailboxService,
     SalesSequenceService,
     SalesOutboxService,
     SalesReplyService,
+    SalesPrivacyService,
     AdsDraftService,
     BrandHubService,
     BrandContextService,

@@ -4,6 +4,7 @@ import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
+import { SalesPrivacyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.service';
 
 // Named apart from the SalesActivity model (the deal timeline). An activity
 // on main can never change its parameters, so every one takes a single object
@@ -15,7 +16,8 @@ export class SalesTasksActivity {
     private _prospectService: ProspectService,
     private _salesService: SalesService,
     private _salesMailboxService: SalesMailboxService,
-    private _salesSequenceService: SalesSequenceService
+    private _salesSequenceService: SalesSequenceService,
+    private _salesPrivacyService: SalesPrivacyService
   ) {}
 
   @ActivityMethod()
@@ -88,5 +90,27 @@ export class SalesTasksActivity {
   @ActivityMethod()
   async advanceSalesEnrollment({ enrollmentId }: { enrollmentId: string }) {
     return this._salesSequenceService.advance({ enrollmentId });
+  }
+
+  // The privacy erasure's loop: one batch of what is left, then the close
+  @ActivityMethod()
+  async eraseSalesBatch({ erasureId }: { erasureId: string }) {
+    return this._salesPrivacyService.eraseBatch({ erasureId });
+  }
+
+  @ActivityMethod()
+  async finishSalesErasure({ erasureId }: { erasureId: string }) {
+    return this._salesPrivacyService.finishErase({ erasureId });
+  }
+
+  @ActivityMethod()
+  async failSalesErasure({
+    erasureId,
+    reason,
+  }: {
+    erasureId: string;
+    reason: string;
+  }) {
+    return this._salesPrivacyService.failErase({ erasureId, reason });
   }
 }
