@@ -89,7 +89,9 @@ describe('SmtpImapChannel connections', () => {
 
   it('an SMTP host resolving to 127.0.0.1 is refused before connecting', async () => {
     lookup.mockResolvedValue([{ address: '127.0.0.1', family: 4 }]);
-    const createTransport = vi.spyOn(nodemailer, 'createTransport');
+    const createTransport = vi
+      .spyOn(nodemailer, 'createTransport')
+      .mockReturnValue({} as any);
 
     await expect(channel.send(secret, mail)).rejects.toMatchObject({
       message: 'This server is not reachable.',
@@ -105,8 +107,12 @@ describe('SmtpImapChannel connections', () => {
       { address: '93.184.216.34', family: 4 },
       { address: '169.254.169.254', family: 4 },
     ]);
-    const connect = vi.spyOn(ImapFlow.prototype, 'connect');
-    const createTransport = vi.spyOn(nodemailer, 'createTransport');
+    const connect = vi
+      .spyOn(ImapFlow.prototype, 'connect')
+      .mockResolvedValue(undefined);
+    const createTransport = vi
+      .spyOn(nodemailer, 'createTransport')
+      .mockReturnValue({} as any);
 
     expect(await channel.checkConnection(secret)).toEqual({
       ok: false,
@@ -135,6 +141,7 @@ describe('SmtpImapChannel connections', () => {
       host: '93.184.216.34',
       port: 465,
       secure: true,
+      requireTLS: false,
       auth: { user: 'ana@example.com', pass: 'app-password' },
       tls: { servername: 'smtp.example.com' },
     });
@@ -178,12 +185,47 @@ describe('SmtpImapChannel connections', () => {
     expect(imapOptions[0]).toMatchObject(timeouts);
   });
 
+  it('a login over STARTTLS requires TLS on SMTP and IMAP', async () => {
+    publicHost();
+    const createTransport = fakeTransport(vi.fn());
+    const imapOptions: any[] = [];
+    vi.spyOn(ImapFlow.prototype, 'connect').mockImplementation(async function (
+      this: any
+    ) {
+      imapOptions.push(this.options);
+    });
+    vi.spyOn(ImapFlow.prototype, 'logout').mockResolvedValue(undefined);
+
+    expect(
+      await channel.checkConnection({
+        ...secret,
+        smtpHost: '93.184.216.34',
+        smtpPort: 587,
+        smtpSecure: false,
+        imapPort: 143,
+      })
+    ).toEqual({ ok: true });
+
+    // the server cannot skip the upgrade and get the password in clear
+    expect(createTransport.mock.calls[0][0]).toMatchObject({
+      secure: false,
+      requireTLS: true,
+    });
+    expect(imapOptions[0]).toMatchObject({ secure: false, doSTARTTLS: true });
+    // a typed IP has no name for SNI
+    expect((createTransport.mock.calls[0][0] as any).tls.servername).toBe(
+      undefined
+    );
+    expect(imapOptions[0].servername).toBe('imap.example.com');
+  });
+
   it('a 550 from the server is a permanent error', async () => {
     publicHost();
     fakeTransport(
       vi.fn().mockRejectedValue(
         smtpError({
           code: 'EENVELOPE',
+          command: 'RCPT TO',
           responseCode: 550,
           response: '550 5.1.1 User unknown',
         })
@@ -193,6 +235,8 @@ describe('SmtpImapChannel connections', () => {
     const error = await channel.send(secret, mail).catch((e) => e);
     expect(error).toBeInstanceOf(SalesChannelError);
     expect(error.permanent).toBe(true);
+    // about that address only, the mailbox can keep sending
+    expect(error.recipient).toBe(true);
     expect(error.message).toBe('550 5.1.1 User unknown');
 
     fakeTransport(
@@ -204,6 +248,7 @@ describe('SmtpImapChannel connections', () => {
     );
     expect(await channel.send(secret, mail).catch((e) => e)).toMatchObject({
       permanent: true,
+      recipient: false,
     });
   });
 
@@ -285,7 +330,7 @@ describe('SmtpImapChannel replies', () => {
       this: ImapFlow
     ) {
       host.push(this.host, this.servername as string);
-      (this as any).mailbox = { path: 'INBOX', uidNext: 43 };
+      (this as any).mailbox = { path: 'INBOX', uidNext: 43, uidValidity: 7n };
     });
     const lock = vi
       .spyOn(ImapFlow.prototype, 'getMailboxLock')
@@ -333,6 +378,79 @@ describe('SmtpImapChannel replies', () => {
         isBounce: false,
       },
     ]);
+  });
+
+  it('the first poll reads nothing and starts after the newest uid', async () => {
+    publicHost();
+    const { fetch } = imap([{ uid: 42, source: reply }]);
+
+    expect(await channel.fetchReplies(secret, null)).toEqual({
+      replies: [],
+      lastUid: 42,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a message without Message-ID gets a stable one from its uid', async () => {
+    publicHost();
+    const noId = raw([
+      'From: Joao <joao@padaria.com.br>',
+      'Subject: Oi',
+      '',
+      'Sem id',
+    ]);
+    imap([
+      { uid: 43, source: noId },
+      { uid: 44, source: noId },
+    ]);
+
+    const { replies } = await channel.fetchReplies(secret, 42);
+
+    expect(replies.map((r) => r.messageId)).toEqual([
+      '<imap-uid-43.7@imap.example.com>',
+      '<imap-uid-44.7@imap.example.com>',
+    ]);
+  });
+
+  it('an unreadable message is skipped and the poll moves past it', async () => {
+    publicHost();
+    imap([
+      { uid: 43, source: reply },
+      { uid: 44, source: autoReply },
+    ]);
+    const local = new SmtpImapChannel();
+    const parse = (local as any)._parse.bind(local);
+    vi.spyOn(local as any, '_parse').mockImplementation(
+      (uid: any, source: any, fallbackId: any) =>
+        uid === 43
+          ? Promise.reject(new Error('bad MIME'))
+          : parse(uid, source, fallbackId)
+    );
+    const log = vi
+      .spyOn((local as any)._logger, 'error')
+      .mockImplementation(() => undefined);
+
+    const { replies, lastUid } = await local.fetchReplies(secret, 42);
+
+    expect(lastUid).toBe(44);
+    expect(replies.map((r) => r.uid)).toEqual([44]);
+    expect(log).toHaveBeenCalled();
+  });
+
+  it('a refused IMAP password is permanent', async () => {
+    publicHost();
+    vi.spyOn(ImapFlow.prototype, 'connect').mockRejectedValue(
+      Object.assign(new Error('Command failed'), {
+        authenticationFailed: true,
+      })
+    );
+
+    expect(
+      await channel.fetchReplies(secret, 42).catch((e) => e)
+    ).toMatchObject({
+      message: 'The IMAP server refused the e-mail or the app password.',
+      permanent: true,
+    });
   });
 
   it('a delivery-status report is a bounce with its Final-Recipient', async () => {

@@ -47,9 +47,14 @@ export interface MailboxDns {
 export type SalesChannelKind = 'EMAIL';
 
 // A channel call that failed: `permanent` says whether trying again can work
-// (a timeout, a 4xx) or not (a 5xx, a refused password, a blocked host)
+// (a timeout, a 4xx) or not (a 5xx, a refused password, a blocked host), and
+// `recipient` says the failure is about the address mailed, not the mailbox
 export class SalesChannelError extends Error {
-  constructor(message: string, public permanent: boolean) {
+  constructor(
+    message: string,
+    public permanent: boolean,
+    public recipient = false
+  ) {
     super(message);
   }
 }

@@ -1,4 +1,6 @@
 import dns from 'node:dns/promises';
+import net from 'node:net';
+import { Logger } from '@nestjs/common';
 import nodemailer from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import { HeaderValue, simpleParser } from 'mailparser';
@@ -41,11 +43,14 @@ const MAIL_TIMEOUTS = {
 
 const NOT_REACHABLE = 'This server is not reachable.';
 
+// SNI and the certificate check need the name; a typed IP has none
+const servername = (host: string) => (net.isIP(host) ? undefined : host);
+
 // The host is typed by the user, so it is resolved once here and the
 // connection goes to that address: a name that resolves to a private,
 // loopback or metadata address is refused, even next to a public one
 export async function resolveSafeHost(host: string): Promise<string> {
-  let records: { address: string }[];
+  let records: { address: string; family: number }[];
   try {
     records = await dns.lookup(host, { all: true });
   } catch {
@@ -56,7 +61,7 @@ export async function resolveSafeHost(host: string): Promise<string> {
     throw new SalesChannelError(NOT_REACHABLE, true);
   }
 
-  return records[0].address;
+  return (records.find((r) => r.family === 4) ?? records[0]).address;
 }
 
 const headerText = (value?: HeaderValue): string => {
@@ -74,14 +79,18 @@ const headerText = (value?: HeaderValue): string => {
 
 @SalesChannel({ identifier: 'smtp', title: 'SMTP / IMAP', kinds: ['EMAIL'] })
 export class SmtpImapChannel extends SalesChannelAbstract {
+  private readonly _logger = new Logger(SmtpImapChannel.name);
+
   private async _transport(secret: MailboxSecret) {
     const ip = await resolveSafeHost(secret.smtpHost);
     return nodemailer.createTransport({
       host: ip,
       port: secret.smtpPort,
       secure: secret.smtpSecure,
+      // the password never crosses in clear: no STARTTLS, no login
+      requireTLS: !secret.smtpSecure,
       auth: { user: secret.user, pass: secret.password },
-      tls: { servername: secret.smtpHost },
+      tls: { servername: servername(secret.smtpHost) },
       ...MAIL_TIMEOUTS,
     });
   }
@@ -91,9 +100,11 @@ export class SmtpImapChannel extends SalesChannelAbstract {
     const client = new ImapFlow({
       host: ip,
       port: secret.imapPort,
-      // 143 is the STARTTLS port, every other one speaks TLS from the start
+      // 143 is the STARTTLS port, every other one speaks TLS from the start.
+      // On 143 the upgrade is required, so the password never crosses in clear
       secure: secret.imapPort !== 143,
-      servername: secret.imapHost,
+      doSTARTTLS: secret.imapPort === 143 ? true : undefined,
+      servername: servername(secret.imapHost),
       auth: { user: secret.user, pass: secret.password },
       logger: false,
       ...MAIL_TIMEOUTS,
@@ -116,7 +127,15 @@ export class SmtpImapChannel extends SalesChannelAbstract {
       );
     }
     const message = err?.response || err?.message || 'SMTP error';
-    return new SalesChannelError(message, err?.responseCode >= 500);
+    const permanent = err?.responseCode >= 500;
+    // A 550/551/553 or a 5.1.x answer to RCPT TO is about that address, not
+    // about the mailbox, which can keep sending to the others
+    const recipient =
+      permanent &&
+      err?.command === 'RCPT TO' &&
+      ([550, 551, 553].includes(err.responseCode) ||
+        /\b5\.1\.\d+\b/.test(err?.response || ''));
+    return new SalesChannelError(message, permanent, recipient);
   }
 
   private _imapError(err: any) {
@@ -149,7 +168,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
     try {
       const client = await this._imap(secret);
       await client.connect();
-      await client.logout();
+      await client.logout().catch(() => undefined);
     } catch (err) {
       return { ok: false, reason: this._imapError(err).message };
     }
@@ -180,7 +199,13 @@ export class SmtpImapChannel extends SalesChannelAbstract {
     }
   }
 
-  private async _parse(uid: number, source: Buffer): Promise<IncomingMail> {
+  // `fallbackId` stands in for a missing Message-ID, which replies are
+  // stored by: the same message always gets the same one
+  private async _parse(
+    uid: number,
+    source: Buffer,
+    fallbackId: string
+  ): Promise<IncomingMail> {
     const parsed = await simpleParser(source, { keepDeliveryStatus: true });
     const from = (parsed.from?.value?.[0]?.address || '').toLowerCase();
     const contentType = parsed.headers.get('content-type') as any;
@@ -198,7 +223,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
 
     return {
       uid,
-      messageId: parsed.messageId || '',
+      messageId: parsed.messageId || fallbackId,
       ...(parsed.inReplyTo ? { inReplyTo: parsed.inReplyTo } : {}),
       references: ([] as string[]).concat(parsed.references || []),
       from,
@@ -225,6 +250,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
   ): Promise<{ replies: IncomingMail[]; lastUid: number | null }> {
     const sources: { uid: number; source: Buffer }[] = [];
     let lastUid = sinceUid;
+    let uidValidity = '0';
 
     try {
       const client = await this._imap(secret);
@@ -242,6 +268,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
             };
           }
 
+          uidValidity = String(client.mailbox ? client.mailbox.uidValidity : 0);
           for await (const message of client.fetch(
             `${sinceUid + 1}:*`,
             { uid: true, source: true },
@@ -264,8 +291,24 @@ export class SmtpImapChannel extends SalesChannelAbstract {
 
     const replies: IncomingMail[] = [];
     for (const { uid, source } of sources) {
-      replies.push(await this._parse(uid, source));
+      // A message that cannot be parsed is skipped, never read again, so it
+      // cannot hold the mailbox back
       lastUid = Math.max(lastUid || 0, uid);
+      try {
+        replies.push(
+          await this._parse(
+            uid,
+            source,
+            `<imap-uid-${uid}.${uidValidity}@${secret.imapHost}>`
+          )
+        );
+      } catch (err) {
+        this._logger.error(
+          `Skipped unreadable message ${uid} in ${secret.imapHost}: ${
+            (err as Error)?.message
+          }`
+        );
+      }
     }
 
     return { replies, lastUid };
@@ -300,7 +343,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
       ...selectors.map((selector) =>
         this._txt(
           `${selector}._domainkey.${domain}`,
-          (r) => r.includes('v=dkim1') || /(?:^|;)\s*p=/.test(r)
+          (r) => r.includes('v=dkim1') || /(?:^|;)\s*p=[^;\s]/.test(r)
         )
       ),
     ]);
