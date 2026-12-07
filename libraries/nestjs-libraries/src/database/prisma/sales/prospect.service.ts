@@ -625,9 +625,13 @@ export class ProspectService {
     limit: number,
     provider?: string
   ): Promise<ProspectEstimate> {
-    const { identifier, instance } = provider
-      ? this._prospectSourceManager.get(provider)!
+    const source = provider
+      ? this._prospectSourceManager.get(provider)
       : this._searchSource();
+    if (!source) {
+      throw new HttpException('Source not found', 400);
+    }
+    const { identifier, instance } = source;
     const [account, meters] = await Promise.all([
       this._prospectRepository.getAccount(orgId, identifier),
       this._meters(orgId),
@@ -764,7 +768,10 @@ export class ProspectService {
       return { ok: false, reason, estimate };
     }
 
-    const city = await this._ibgeDirectory!.municipality(body.municipalityCode);
+    if (!this._ibgeDirectory) {
+      throw new HttpException('The IBGE list is not available right now', 503);
+    }
+    const city = await this._ibgeDirectory.municipality(body.municipalityCode);
     if (!city) {
       throw new HttpException('City not found', 400);
     }

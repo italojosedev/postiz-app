@@ -9,6 +9,7 @@ import {
   Max,
   Min,
   Validate,
+  ValidateIf,
   ValidationArguments,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -102,4 +103,17 @@ export class SalesSettingsDto {
   @IsObject()
   @Validate(mapOf(null, 0, 1_000_000, false))
   skuLimits: Record<string, number>;
+}
+
+export class SalesScraperDto {
+  @IsBoolean()
+  on: boolean;
+}
+
+export class SalesCnpjProviderDto {
+  // null clears the default
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @Length(1, 60)
+  provider: string | null;
 }
