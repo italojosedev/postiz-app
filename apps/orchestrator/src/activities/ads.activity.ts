@@ -8,17 +8,20 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 
 // The agent that drafts an ad campaign, one line per call, the sync of a
-// started campaign with its platforms, one platform per call, and the hourly
-// pull of what they spent, one deployment per call
+// started campaign with its platforms, one platform per call, the hourly
+// pull of what they spent, one deployment per call, and the spending limit
+// checked after it, one organization per call
 @Injectable()
 @Activity()
 export class AdsActivity {
   constructor(
     private _adsDraftService: AdsDraftService,
     private _adsSyncService: AdsSyncService,
-    private _adsMetricsService: AdsMetricsService
+    private _adsMetricsService: AdsMetricsService,
+    private _adsLimitService: AdsLimitService
   ) {}
 
   @ActivityMethod()
@@ -71,5 +74,20 @@ export class AdsActivity {
   @ActivityMethod()
   async adMetricsPull(deploymentId: string) {
     return this._adsMetricsService.pull(deploymentId);
+  }
+
+  @ActivityMethod()
+  async adLimitOrgs() {
+    return this._adsLimitService.orgs();
+  }
+
+  @ActivityMethod()
+  async adLimitCheck(orgId: string) {
+    return this._adsLimitService.check(orgId);
+  }
+
+  @ActivityMethod()
+  async adReconcile() {
+    return this._adsLimitService.reconcile();
   }
 }

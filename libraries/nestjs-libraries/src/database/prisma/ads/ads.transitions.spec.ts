@@ -38,7 +38,8 @@ describe('AdsService transitions and limits', () => {
     service = new AdsService(
       ctx.repository,
       {} as MediaService,
-      { request: async () => undefined } as unknown as AdsSyncService
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
     );
     imageA1 = await ctx.seedMedia(ctx.a.id, 'image');
     imageA2 = await ctx.seedMedia(ctx.a.id, 'image');
@@ -121,10 +122,12 @@ describe('AdsService transitions and limits', () => {
     warnPercent: 80,
     spentCents: 41260,
     committedDailyCents,
+    activeDailyCents: 0,
     runningCount: 1,
     daysLeft: 2,
     resetsOn: '2027-01-01',
     currencyLocked: false,
+    reached: null,
   });
 
   it('approve moves to APPROVED and creates 6 variants for 3 x 2', async () => {
@@ -343,10 +346,12 @@ describe('AdsService transitions and limits', () => {
       warnPercent: 80,
       spentCents: 0,
       committedDailyCents: 1500,
+      activeDailyCents: 0,
       runningCount: 1,
       daysLeft: 2,
       resetsOn: '2027-01-01',
       currencyLocked: true,
+      reached: null,
     });
     expect(await service.limits(ctx.a.admin, [ctx.b.id])).toEqual([]);
   });

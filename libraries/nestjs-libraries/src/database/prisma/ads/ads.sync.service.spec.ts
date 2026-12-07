@@ -163,7 +163,7 @@ describe('AdsSyncService', () => {
       manager,
       temporal as unknown as TemporalService
     );
-    ads = new AdsService(ctx.repository, {} as MediaService, sync);
+    ads = new AdsService(ctx.repository, {} as MediaService, sync, ctx.metrics);
     image = await ctx.seedMedia(ctx.a.id, 'image');
   });
 

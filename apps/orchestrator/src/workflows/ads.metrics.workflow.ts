@@ -6,9 +6,20 @@ import {
 } from '@temporalio/workflow';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 
-// A read, so running it again is harmless
-const { adMetricsTargets } = proxyActivities<AdsActivity>({
-  startToCloseTimeout: '1 minute',
+// Reads, and a limit check whose writes are guarded and whose alerts are
+// written once, so running them again is harmless
+const { adMetricsTargets, adLimitOrgs, adLimitCheck } =
+  proxyActivities<AdsActivity>({
+    startToCloseTimeout: '1 minute',
+    taskQueue: 'main',
+    retry: {
+      maximumAttempts: 3,
+    },
+  });
+
+// Asking for a sync again is harmless: a running one only runs once more
+const { adReconcile } = proxyActivities<AdsActivity>({
+  startToCloseTimeout: '2 minutes',
   taskQueue: 'main',
   retry: {
     maximumAttempts: 3,
@@ -47,6 +58,23 @@ const hour = async () => {
         .slice(start, start + PULLS_AT_ONCE)
         .map((deploymentId) => adMetricsPull(deploymentId))
     );
+  }
+
+  // The limit is checked against what was just pulled; an organization whose
+  // check fails is checked again next hour
+  let orgs: string[] = [];
+  try {
+    orgs = await adLimitOrgs();
+  } catch (err) {
+    // no organization is checked this hour
+  }
+  await Promise.allSettled(orgs.map((orgId) => adLimitCheck(orgId)));
+
+  // C2-9: after the check, so the syncs it asked for are not asked twice
+  try {
+    await adReconcile();
+  } catch (err) {
+    // asked again next hour
   }
 };
 

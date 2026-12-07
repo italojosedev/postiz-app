@@ -4,6 +4,7 @@ import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
+import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import {
   AdCopyWriteDto,
   AdDraftDto,
@@ -24,7 +25,8 @@ const orgIdsOf = (orgs?: string) => (orgs ? orgs.split(',') : undefined);
 export class AdsController {
   constructor(
     private _adsService: AdsService,
-    private _adsDraftService: AdsDraftService
+    private _adsDraftService: AdsDraftService,
+    private _adsLimitService: AdsLimitService
   ) {}
 
   @Get('/organizations')
@@ -51,7 +53,7 @@ export class AdsController {
     @GetUserFromRequest() user: User,
     @Body() body: AdLimitsDto
   ) {
-    return this._adsService.saveLimits(user.id, body);
+    return this._adsLimitService.saveLimits(user.id, body);
   }
 
   @Get('/media')

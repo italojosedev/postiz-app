@@ -12,6 +12,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 export interface FixtureOrg {
@@ -56,6 +57,7 @@ export interface MetricHourSeed {
 export interface AdsOrgs {
   prisma: PrismaService;
   repository: AdsRepository;
+  metrics: AdsMetricsRepository;
   a: FixtureOrg;
   b: FixtureOrg;
   seedMedia: (orgId: string, type: 'image' | 'video') => Promise<string>;
@@ -80,6 +82,14 @@ export const buildAds = (prisma: PrismaService) =>
     new PrismaRepository<'brandDna'>(prisma),
     new PrismaRepository<'product'>(prisma),
     new PrismaRepository<'adAccount'>(prisma),
+    new PrismaRepository<'adDeployment'>(prisma),
+    new PrismaRepository<'adAlert'>(prisma),
+    new PrismaTransaction(prisma)
+  );
+
+export const buildAdsMetrics = (prisma: PrismaService) =>
+  new AdsMetricsRepository(
+    new PrismaRepository<'adMetricHour'>(prisma),
     new PrismaRepository<'adDeployment'>(prisma),
     new PrismaTransaction(prisma)
   );
@@ -280,6 +290,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return {
       prisma,
       repository: buildAds(prisma),
+      metrics: buildAdsMetrics(prisma),
       a,
       b,
       seedMedia,

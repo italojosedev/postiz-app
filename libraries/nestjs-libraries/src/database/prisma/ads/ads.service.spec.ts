@@ -40,7 +40,8 @@ describe('AdsService', () => {
     service = new AdsService(
       ctx.repository,
       media as unknown as MediaService,
-      { request: async () => undefined } as unknown as AdsSyncService
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
     );
     imageA = await ctx.seedMedia(ctx.a.id, 'image');
     imageB = await ctx.seedMedia(ctx.b.id, 'image');

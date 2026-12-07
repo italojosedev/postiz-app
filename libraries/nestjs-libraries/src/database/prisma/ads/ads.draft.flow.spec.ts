@@ -75,7 +75,8 @@ describe('AdsDraftService runs', () => {
     ads = new AdsService(
       ctx.repository,
       {} as MediaService,
-      { request: async () => undefined } as unknown as AdsSyncService
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
     );
     draft = new AdsDraftService(
       ctx.repository,

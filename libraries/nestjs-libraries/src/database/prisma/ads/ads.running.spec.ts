@@ -42,7 +42,8 @@ describe('AdsService running edit', () => {
     service = new AdsService(
       ctx.repository,
       {} as MediaService,
-      { request: async () => undefined } as unknown as AdsSyncService
+      { request: async () => undefined } as unknown as AdsSyncService,
+      ctx.metrics
     );
     imageA1 = await ctx.seedMedia(ctx.a.id, 'image');
     imageA2 = await ctx.seedMedia(ctx.a.id, 'image');

@@ -26,7 +26,7 @@ Last update: 2026-12-07
 | 2 | Meta: hourly results | Done, review pending | |
 | 3 | Google Ads: hourly results | Done, review pending | |
 | 4 | The hourly pull and the metrics workflow | Done, review pending | |
-| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Not started | |
+| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, review pending | |
 | 6 | Metrics API (campaign, platform, variant; list and summary) | Not started | |
 | 7 | Telemetry tab (#4, #18) and variant matrix numbers | Not started | |
 | 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Not started | |
@@ -115,6 +115,9 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C1: run a real Search campaign on a Google Ads test account (needs the developer token)
 - [ ] C1: run the orchestrator and Start a campaign end to end (real Temporal run)
 - [ ] C1: compare frames #3 and #29 in a browser with the Doop design
+- [ ] C2: run the orchestrator with RUN_CRON and confirm ads-metrics starts, pulls every hour and survives a failing pull (real Temporal run)
+- [ ] C2: on real accounts, confirm Meta's hourly breakdown string and Google's segments.hour FROM campaign and REST field names (needs the credentials)
+- [ ] C2: watch a real organization reach its limit: campaigns turn off before it and come back after raising it
 
 ## Known open items (accepted, can wait)
 
@@ -125,3 +128,4 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C1: a running edit on an Approved campaign whose platforms all failed re-runs the platform creation without the Start checks (budget can only go down there).
 - C1: a platform connected after Start cannot be added to a running campaign (Pause and Resume keep the platforms it started on).
 - C1: a platform whose first try fails shows "failed" while the orchestrator keeps retrying (up to 6 hours); a later success shows only after a page refresh.
+- C2: a deployment on an expired account is not pulled, so its spend is unknown until it is reconnected (CONNECTION_EXPIRED alert in C4).
