@@ -238,6 +238,37 @@ describe('MercadoPagoSalesProvider', () => {
     });
   });
 
+  it('a charged-back payment is no purchase', async () => {
+    // Mercado Pago leaves transaction_amount_refunded empty on a chargeback
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        json(
+          payment({ status: 'charged_back', transaction_amount_refunded: 0 })
+        )
+      )
+    );
+
+    const events = await provider.events(notification(), 'tok');
+
+    expect(events.map((e) => e.kind)).toEqual(['PAID', 'REFUNDED']);
+    expect(events[1]).toEqual({
+      kind: 'REFUNDED',
+      externalId: '123',
+      refundedCents: 2450,
+    });
+  });
+
+  it('an amount that is not whole cents above 0 is no order', async () => {
+    for (const amount of [undefined, 'abc', 0, -24.5]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => json(payment({ transaction_amount: amount })))
+      );
+      expect(await provider.events(notification(), 'tok')).toEqual([]);
+    }
+  });
+
   it('a fetch failure is nothing', async () => {
     vi.stubGlobal(
       'fetch',

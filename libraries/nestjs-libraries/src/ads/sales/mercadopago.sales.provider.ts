@@ -125,13 +125,18 @@ export class MercadoPagoSalesProvider implements AdsSalesProvider {
       if (Number.isNaN(paidAt.getTime())) {
         return [];
       }
+      // An amount that is not a whole number of cents above 0 is no order
+      const amountCents = Math.round(Number(payment.transaction_amount) * 100);
+      if (!Number.isInteger(amountCents) || amountCents <= 0) {
+        return [];
+      }
 
       // Only the tracking fields are read; nothing about the payer
       const metadata = payment.metadata || {};
       const order: AdsPaidOrder = {
         externalId: String(payment.id),
         paidAt,
-        amountCents: Math.round(Number(payment.transaction_amount) * 100) || 0,
+        amountCents,
         currency: String(payment.currency_id || '').toUpperCase(),
         refundedCents: 0,
         utm: {
@@ -143,6 +148,17 @@ export class MercadoPagoSalesProvider implements AdsSalesProvider {
         referrer: clean(metadata.referrer),
       };
       const events: AdsGatewayEvent[] = [{ kind: 'PAID', order }];
+
+      // A chargeback leaves transaction_amount_refunded empty: the whole
+      // payment went back to the buyer
+      if (payment.status === 'charged_back') {
+        events.push({
+          kind: 'REFUNDED',
+          externalId: order.externalId,
+          refundedCents: order.amountCents,
+        });
+        return events;
+      }
 
       const refunded = Number(payment.transaction_amount_refunded);
       if (refunded > 0) {

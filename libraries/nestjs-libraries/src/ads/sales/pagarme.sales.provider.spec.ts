@@ -92,6 +92,14 @@ describe('PagarmeSalesProvider', () => {
     expect(text).not.toContain('Someone');
   });
 
+  it('an amount that is not whole centavos above 0 is no order', async () => {
+    for (const amount of [undefined, 'abc', 0, -100, 12.5]) {
+      const body = paid() as any;
+      body.data.amount = amount;
+      expect(await provider.events(hook(body))).toEqual([]);
+    }
+  });
+
   it('a refund points at its order', async () => {
     const events = await provider.events(
       hook({

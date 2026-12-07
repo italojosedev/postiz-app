@@ -76,13 +76,18 @@ export class PagarmeSalesProvider implements AdsSalesProvider {
     if (!paidAt) {
       return [];
     }
+    // An amount that is not a whole number of centavos above 0 is no order
+    const amountCents = Number(data.amount);
+    if (!Number.isInteger(amountCents) || amountCents <= 0) {
+      return [];
+    }
 
     // Only the tracking fields are read; the customer block is never touched
     const metadata = data.metadata || {};
     const order: AdsPaidOrder = {
       externalId: String(data.id),
       paidAt,
-      amountCents: Number(data.amount) || 0,
+      amountCents,
       currency: String(data.currency || '').toUpperCase(),
       refundedCents: 0,
       utm: {
