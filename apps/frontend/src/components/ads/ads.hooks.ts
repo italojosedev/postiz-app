@@ -221,6 +221,40 @@ export interface AdLimitView {
   currencyLocked: boolean;
 }
 
+// C2-11: a range ends now and starts at the local midnight (server time
+// zone) of its first day
+export type AdRange = 'today' | '7d' | '30d' | 'month';
+
+// Mirrors AdMetricsNumbers of the backend AdsMetricsService: money in minor
+// units; clicks are link clicks, CPC is null without clicks
+export interface AdMetricsNumbers {
+  spendCents: number;
+  impressions: number;
+  clicks: number;
+  cpcCents: number | null;
+}
+
+// Mirrors AdMetricsView of the backend AdsMetricsService. pulledAt is null
+// before the first pull. A byVariant row with code '' is a platform total:
+// what the platform cannot split by variant
+export interface AdMetricsView {
+  currency: AdCurrency;
+  range: { from: string; to: string };
+  pulledAt: string | null;
+  platforms: AdPlatform[];
+  totals: AdMetricsNumbers;
+  byPlatform: (AdMetricsNumbers & {
+    platform: AdPlatform;
+    nativeType: string;
+  })[];
+  byVariant: (AdMetricsNumbers & {
+    platform: AdPlatform;
+    code: string;
+    copyName: string | null;
+    assetLabel: string | null;
+  })[];
+}
+
 export type AdDecision =
   | { ok: true; campaign: AdCampaignView }
   | { ok: false; checks: AdCheck[]; campaign: AdCampaignView }
@@ -474,6 +508,20 @@ export const useAdCampaign = (id: string | null) => {
         ? 3000
         : 0,
   });
+};
+
+// The results of one campaign in a range; null for a campaign that never ran
+export const useAdMetrics = (id: string | null, range: AdRange) => {
+  const fetch = useFetch();
+  const url = `/ads/${id}/metrics?range=${range}`;
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The ad results answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<AdMetricsView>(id ? `ads-${url}` : null, load);
 };
 
 export const useAdLimits = (orgIds: string[] | null) => {

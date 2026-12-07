@@ -14,6 +14,7 @@ import {
   useAdAccounts,
   useAdActions,
   useAdCampaign,
+  useAdMetrics,
   useAdPlatforms,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
@@ -121,6 +122,45 @@ describe('useAdActions', () => {
       status: 504,
       body: { reason: 'TIMEOUT' },
     });
+  });
+});
+
+describe('useAdMetrics', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      {children}
+    </SWRConfig>
+  );
+
+  it('changing the range refetches', async () => {
+    fetch.mockResolvedValue(answer({ currency: 'USD', pulledAt: null }));
+    const { result, rerender } = renderHook(
+      ({ range }: { range: any }) => useAdMetrics('c1', range).data,
+      { wrapper, initialProps: { range: '7d' } }
+    );
+    await waitFor(() => expect(result.current?.currency).toBe('USD'));
+    expect(fetch).toHaveBeenCalledWith('/ads/c1/metrics?range=7d');
+
+    rerender({ range: '30d' });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith('/ads/c1/metrics?range=30d')
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a campaign that never ran is not asked', async () => {
+    renderHook(() => useAdMetrics(null, '7d'), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a failed answer is an error, not results', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+    const { result } = renderHook(() => useAdMetrics('c1', '7d'), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(result.current.data).toBeUndefined();
   });
 });
 

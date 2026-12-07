@@ -28,7 +28,7 @@ Last update: 2026-12-07
 | 4 | The hourly pull and the metrics workflow | Done, review pending | |
 | 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, 1 fix round | `94403e8e`, `88cf0d5d` |
 | 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review pending | |
-| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Not started | |
+| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review pending | |
 | 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Not started | |
 | — | Final review of the whole branch, full test suite | Not started | |
 

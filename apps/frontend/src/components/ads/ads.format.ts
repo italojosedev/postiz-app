@@ -23,6 +23,10 @@ export const formatAdMoney = (
   }).format(cents / 100);
 };
 
+// A count (impressions) written the way the currency's country writes numbers
+export const formatAdCount = (count: number, currency: AdCurrency) =>
+  new Intl.NumberFormat(LOCALES[currency]).format(count);
+
 // "25", "25.00", "$1,234.56", "R$ 1.234,56" -> cents, null when it is not an
 // amount. The currency says which separator is the decimal one: "." in USD, ","
 // in BRL. With both separators the last one is the decimal one. A lone separator
