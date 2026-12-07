@@ -9,7 +9,7 @@ Last update: 2026-12-07
 
 | Stage | What | Status |
 |---|---|---|
-| 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Plan written: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md`. Waiting for plan review |
+| 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | In progress (subagent-driven). Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
 | 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Not started |
 | 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Not started |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
@@ -17,15 +17,14 @@ Last update: 2026-12-07
 
 ## Waiting on the user
 
-- Review the stage 1 plan and choose the execution method.
 - Merge `feat/ads-c2-metrics` into `dev` (needed for ad metrics in stage 5).
 
 ## Stage 1 tasks (branch `feat/mcp-assistant`)
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 0 | Workspace (`pnpm install`) and this status file | Status file done | — |
-| 1 | Help infrastructure: renderer, registry, page, routes, menu | Not started | — |
+| 0 | Workspace (`pnpm install`) and this status file | Done | `799fd543` |
+| 1 | Help infrastructure: renderer, registry, page, routes, menu | Done, review clean | `df8c414b` |
 | 2 | MCP pages (intro, connect, actions, examples) and the tools sync check | Not started | — |
 | 3 | Content: Usar o Postiz | Not started | — |
 | 4 | Content: Marca, agente e aprovações | Not started | — |
@@ -36,7 +35,9 @@ Last update: 2026-12-07
 
 - Stage 1: pages are markdown strings in TS modules (Next 16 has no markdown loader configured; avoids a
   build config change). Spec said "markdown files"; the content is still plain markdown.
+- Stage 1: per-task browser checks replaced by specs + tsc (no DB/env for subagents); browser checks move to the QA steps.
 
 ## Small items for the final review
 
-- (none yet)
+- Help renderer: `escapeHtml` duplicated from the Brand Hub editor; literal combining-mark range in the slug regex; links can be double-escaped (`&`); callout built by slicing `<p>`.
+- In-browser checks of `/help` (menu for ADMIN and USER, redirect, 404, mobile select) go to the PR QA steps.
