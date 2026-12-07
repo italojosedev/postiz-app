@@ -2198,5 +2198,6 @@
   "ads_open_connections": "Open Connections",
   "ads_platforms_tab": "Platforms",
   "ads_platforms_note": "How this one campaign was translated for each ad platform. Read-only: change the campaign, not the translation.",
-  "ads_line_connected": "{{platform}} is connected."
+  "ads_line_connected": "{{platform}} is connected.",
+  "help": "Help"
 }

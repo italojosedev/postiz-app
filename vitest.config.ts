@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => ({
       'apps/frontend/src/components/sales/**/*.spec.tsx',
       'apps/frontend/src/components/brand-hub/**/*.spec.ts',
       'apps/frontend/src/components/brand-hub/**/*.spec.tsx',
+      'apps/frontend/src/components/help/**/*.spec.ts',
       'libraries/nestjs-libraries/src/chat/**/*.spec.ts',
       'apps/frontend/src/components/agents/**/*.spec.tsx',
     ],

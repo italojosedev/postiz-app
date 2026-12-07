@@ -297,6 +297,44 @@ export const useMenuItem = () => {
       requireBilling: true,
     },
     {
+      name: t('help', 'Help'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 22 22"
+          fill="none"
+        >
+          <circle
+            cx="11"
+            cy="11"
+            r="8.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M8.75 8.5C8.75 7.26 9.76 6.25 11 6.25C12.24 6.25 13.25 7.26 13.25 8.5C13.25 9.74 12.24 10.25 11 11V12"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M11 14.5V14.75"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/help',
+      role: ['ADMIN', 'USER', 'SUPERADMIN'],
+    },
+    {
       name: t('settings', 'Settings'),
       icon: (
         <svg
