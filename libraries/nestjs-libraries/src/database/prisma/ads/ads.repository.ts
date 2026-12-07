@@ -1459,6 +1459,47 @@ export class AdsRepository {
     return new Set(rows.map(({ adCampaignId }) => adCampaignId));
   }
 
+  // C2-10: the deployments the hourly pull reads, of a campaign that has not
+  // ended or ended since endedSince, on an account that is still connected
+  async metricsTargets(endedSince: Date) {
+    const rows = await this._deployment.model.adDeployment.findMany({
+      where: {
+        adCampaign: {
+          deletedAt: null,
+          OR: [
+            { status: { not: AdCampaignStatus.ENDED } },
+            { endedAt: { gte: endedSince } },
+          ],
+        },
+        adAccount: { deletedAt: null, status: AdAccountStatus.CONNECTED },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+
+    return rows.map(({ id }) => id);
+  }
+
+  // One deployment as the hourly pull reads it, with the state of its
+  // account (never the tokens)
+  metricsDeployment(id: string) {
+    return this._deployment.model.adDeployment.findFirst({
+      where: { id },
+      select: {
+        id: true,
+        adCampaignId: true,
+        adAccountId: true,
+        platform: true,
+        nativeType: true,
+        externalIds: true,
+        texts: true,
+        interests: true,
+        adCampaign: { select: { organizationId: true } },
+        adAccount: { select: { status: true, deletedAt: true } },
+      },
+    });
+  }
+
   // The kind of each asset comes from its Media row, of this organization
   private async mediaKinds(
     tx: Prisma.TransactionClient,

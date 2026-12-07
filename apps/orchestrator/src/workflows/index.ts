@@ -24,3 +24,4 @@ export * from './sales.prospect.search.workflow';
 export * from './sales.win.back.sweep.workflow';
 export * from './ads.draft.workflow';
 export * from './ads.sync.workflow';
+export * from './ads.metrics.workflow';

@@ -7,15 +7,18 @@ import {
   AdsDraftService,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 
-// The agent that drafts an ad campaign, one line per call, and the sync of a
-// started campaign with its platforms, one platform per call
+// The agent that drafts an ad campaign, one line per call, the sync of a
+// started campaign with its platforms, one platform per call, and the hourly
+// pull of what they spent, one deployment per call
 @Injectable()
 @Activity()
 export class AdsActivity {
   constructor(
     private _adsDraftService: AdsDraftService,
-    private _adsSyncService: AdsSyncService
+    private _adsSyncService: AdsSyncService,
+    private _adsMetricsService: AdsMetricsService
   ) {}
 
   @ActivityMethod()
@@ -58,5 +61,15 @@ export class AdsActivity {
   @ActivityMethod()
   async adSyncFinish(campaignId: string) {
     return this._adsSyncService.finish(campaignId);
+  }
+
+  @ActivityMethod()
+  async adMetricsTargets() {
+    return this._adsMetricsService.targets();
+  }
+
+  @ActivityMethod()
+  async adMetricsPull(deploymentId: string) {
+    return this._adsMetricsService.pull(deploymentId);
   }
 }
