@@ -270,33 +270,35 @@ const ClaimsPanel: FC<{ metrics: AdMetricsView; gateway: string }> = ({
     gateway,
   };
   const several = metrics.claims.length > 1;
-  const single = claimed - confirmed === 1;
-  const notFound =
-    claimed <= confirmed
-      ? ''
-      : several
-      ? single
-        ? t(
-            'ads_claims_between_one',
-            '{{platforms}} claimed {{claimed}} purchases between them; 1 was not found in {{gateway}}.',
-            values
-          )
-        : t(
-            'ads_claims_between',
-            '{{platforms}} claimed {{claimed}} purchases between them; {{missing}} were not found in {{gateway}}.',
-            values
-          )
-      : single
+  // what the platforms claimed, then what was not found, each one or many
+  const claimedText = several
+    ? claimed === 1
       ? t(
-          'ads_claims_one_platform_one',
-          '{{platforms}} claimed {{claimed}} purchases; 1 was not found in {{gateway}}.',
+          'ads_claims_claimed_between_one',
+          '{{platforms}} claimed 1 purchase between them',
           values
         )
       : t(
-          'ads_claims_one_platform',
-          '{{platforms}} claimed {{claimed}} purchases; {{missing}} were not found in {{gateway}}.',
+          'ads_claims_claimed_between',
+          '{{platforms}} claimed {{claimed}} purchases between them',
+          values
+        )
+    : claimed === 1
+    ? t('ads_claims_claimed_one', '{{platforms}} claimed 1 purchase', values)
+    : t(
+        'ads_claims_claimed',
+        '{{platforms}} claimed {{claimed}} purchases',
+        values
+      );
+  const missingText =
+    claimed - confirmed === 1
+      ? t('ads_claims_missing_one', '1 was not found in {{gateway}}.', values)
+      : t(
+          'ads_claims_missing',
+          '{{missing}} were not found in {{gateway}}.',
           values
         );
+  const notFound = claimed <= confirmed ? '' : `${claimedText}; ${missingText}`;
 
   return (
     <div

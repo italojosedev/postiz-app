@@ -523,6 +523,51 @@ describe('TelemetryTab', () => {
     expect(screen.queryByTestId('claims-panel')).toBeNull();
   });
 
+  it('the claims copy counts one purchase in the singular', () => {
+    const sentence = (over: any) => {
+      const { unmount } = render(
+        <TelemetryTab
+          campaign={campaign()}
+          metrics={selling(over)}
+          range="7d"
+        />
+      );
+      const text = screen.getByTestId('claims-panel').textContent;
+      unmount();
+      return text;
+    };
+    const confirmed = (purchases: number) => ({
+      totals: sold(numbers(21240, 48210, 253), purchases, 4900, 0.2),
+    });
+
+    // one platform claims one purchase, none confirmed
+    expect(
+      sentence({
+        ...confirmed(0),
+        claims: [{ platform: 'META', claimedPurchases: 1 }],
+      })
+    ).toContain('Meta claimed 1 purchase; 1 was not found in Stripe.');
+    // two platforms, one purchase between them
+    expect(
+      sentence({
+        ...confirmed(0),
+        claims: [
+          { platform: 'META', claimedPurchases: 1 },
+          { platform: 'GOOGLE_ADS', claimedPurchases: 0 },
+        ],
+      })
+    ).toContain(
+      'Meta and Google Ads claimed 1 purchase between them; 1 was not found in Stripe.'
+    );
+    // many claimed, one not found
+    expect(
+      sentence({
+        ...confirmed(6),
+        claims: [{ platform: 'META', claimedPurchases: 7 }],
+      })
+    ).toContain('Meta claimed 7 purchases; 1 was not found in Stripe.');
+  });
+
   it('the chart can be read as a table', () => {
     render(
       <TelemetryTab campaign={campaign()} metrics={selling()} range="7d" />
