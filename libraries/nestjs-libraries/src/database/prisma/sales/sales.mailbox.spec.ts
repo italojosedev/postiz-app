@@ -21,6 +21,9 @@ import {
   MailboxConnectInput,
   SalesMailboxService,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
+import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
+import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
+import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
 import { SalesChannelManager } from '@gitroom/nestjs-libraries/sales-channels/sales.channel.manager';
 import { SmtpImapChannel } from '@gitroom/nestjs-libraries/sales-channels/smtp/smtp.imap.channel';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
@@ -68,8 +71,19 @@ describe('SalesMailboxService', () => {
       ctx.outreach,
       ctx.sales,
       manager,
-      temporal
+      temporal,
+      {} as SalesOutboxService
     );
+    // due() asks the outbox, which asks this service back
+    Object.assign(service, {
+      _outboxService: new SalesOutboxService(
+        ctx.outreach,
+        ctx.sales,
+        {} as ProspectService,
+        {} as SalesSequenceService,
+        service
+      ),
+    });
   });
 
   afterEach(() => {

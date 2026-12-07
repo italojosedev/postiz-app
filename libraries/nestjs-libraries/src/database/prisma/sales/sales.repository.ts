@@ -343,6 +343,14 @@ export class SalesRepository {
     return rows.map(({ valueHash }) => valueHash);
   }
 
+  // The same lookup, with when each value went on the list
+  suppressedSince(orgId: string, kind: SalesSuppressionKind, hashes: string[]) {
+    return this._suppression.model.salesSuppression.findMany({
+      where: { organizationId: orgId, kind, valueHash: { in: hashes } },
+      select: { valueHash: true, at: true },
+    });
+  }
+
   // A value that is already on the list is skipped quietly
   async addSuppression(
     orgId: string,

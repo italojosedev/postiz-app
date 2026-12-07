@@ -47,6 +47,11 @@ export const SEQUENCE_VARIABLES = [
 export const ENROLLMENT_RECHECK_HOURS = 6;
 export const TASK_DONE_AFTER_DAYS = 2;
 
+// A link in an e-mail body, and the punctuation after it that is not part
+// of it. The sender rewrites the same links that render stored
+export const LINK = /https?:\/\/[^\s<>"']+/g;
+export const LINK_END = /[.,;:!?)\]]+$/;
+
 const SEQUENCE_DELETED = 'Sequence deleted';
 const DEAL_DELETED = 'Deal deleted';
 const COULD_NOT_START = 'Could not start';
@@ -283,8 +288,8 @@ export class SalesSequenceService {
       });
     const subject = fill(step.subject ?? '');
     const body = fill(step.body);
-    const links = (body.match(/https?:\/\/[^\s<>"']+/g) ?? []).map((url) =>
-      url.replace(/[.,;:!?)\]]+$/, '')
+    const links = (body.match(LINK) ?? []).map((url) =>
+      url.replace(LINK_END, '')
     );
 
     return { subject, body, links, missing };

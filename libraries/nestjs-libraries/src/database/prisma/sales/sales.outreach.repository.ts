@@ -397,6 +397,73 @@ export class SalesOutreachRepository {
     });
   }
 
+  // By id only, for the mailbox workflow: the caller has no organization
+  findOutboxMessage(id: string) {
+    return this._outbox.model.salesOutboxMessage.findFirst({
+      where: { id },
+    });
+  }
+
+  // The messages of the organization among these ids, with what approval
+  // re-checks: the e-mail and the company's domain
+  getOutboxMessages(orgId: string, ids: string[]) {
+    return this._outbox.model.salesOutboxMessage.findMany({
+      where: { id: { in: ids }, organizationId: orgId },
+      include: {
+        deal: { select: { company: { select: { domainKey: true } } } },
+      },
+    });
+  }
+
+  // What the outbox shows: waiting for approval, or approved and not sent
+  listOutboxView(
+    orgId: string,
+    where: { sequenceId?: string; mailboxId?: string } = {}
+  ) {
+    return this._outbox.model.salesOutboxMessage.findMany({
+      where: {
+        organizationId: orgId,
+        mailboxId: where.mailboxId,
+        enrollment: where.sequenceId
+          ? { sequenceId: where.sequenceId }
+          : undefined,
+        status: { in: ['WAITING_APPROVAL', 'APPROVED'] },
+      },
+      orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+      include: {
+        enrollment: {
+          select: { sequence: { select: { id: true, name: true } } },
+        },
+        contact: { select: { name: true, legalBasis: true } },
+        deal: {
+          select: {
+            company: {
+              select: { name: true, source: true, domainKey: true },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // The approved messages of a mailbox in the order they were approved
+  listApproved(mailboxId: string, take: number) {
+    return this._outbox.model.salesOutboxMessage.findMany({
+      where: { mailboxId, status: 'APPROVED' },
+      orderBy: [{ approvedAt: 'asc' }, { id: 'asc' }],
+      take,
+      select: { id: true },
+    });
+  }
+
+  // SENDING since before a time: the SMTP call may or may not have happened
+  listStaleSending(mailboxId: string, before: Date) {
+    return this._outbox.model.salesOutboxMessage.findMany({
+      where: { mailboxId, status: 'SENDING', sendingAt: { lt: before } },
+      select: { id: true, enrollmentId: true },
+    });
+  }
+
   createOutboxMessage(orgId: string, data: OutboxCreate) {
     return this._outbox.model.salesOutboxMessage.create({
       data: { ...data, organizationId: orgId },
