@@ -532,6 +532,16 @@ describe('TelemetryTab', () => {
     expect(charts[0].data.datasets[0].data).toEqual([1.25, null]);
     // the break-even line
     expect(charts[0].data.datasets[1].data).toEqual([1, 1]);
+    // the tooltip reads ROAS floored to one decimal, as the tables do
+    const label = charts[0].options.plugins.tooltip.callbacks.label;
+    const item = (datasetIndex: number, y: number) => ({
+      datasetIndex,
+      dataset: charts[0].data.datasets[datasetIndex],
+      parsed: { y },
+    });
+    expect(label(item(0, 0.73))).toBe('ROAS: 0.7');
+    expect(label(item(0, 0.996))).toBe('ROAS: 0.9');
+    expect(label(item(1, 1))).toBe('Break-even 1.0');
 
     fireEvent.click(screen.getByText('View as table'));
     const table = within(screen.getByTestId('roas-table'));

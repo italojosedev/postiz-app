@@ -61,6 +61,18 @@ export const RoasChart: FC<{
             padding: 10,
             cornerRadius: 8,
             displayColors: false,
+            callbacks: {
+              // ROAS reads as everywhere else, one decimal floored; the
+              // break-even line is its label alone
+              label: (item) =>
+                item.datasetIndex === 0
+                  ? `${item.dataset.label}: ${
+                      item.parsed.y === null
+                        ? none
+                        : formatAdRoas(item.parsed.y).text
+                    }`
+                  : item.dataset.label || '',
+            },
           },
         },
       },
@@ -93,7 +105,7 @@ export const RoasChart: FC<{
     return () => {
       chart?.current?.destroy();
     };
-  }, [hours, table, mode, mobile]);
+  }, [hours, table, mode, mobile, none]);
 
   return (
     <div className="flex flex-col overflow-hidden rounded-[12px] border border-newTableBorder bg-newBgColorInner">
