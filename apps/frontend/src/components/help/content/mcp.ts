@@ -18,7 +18,7 @@ Cada conexão pertence a **uma organização**: o login por OAuth ou a chave de 
 - Ler o contexto da marca (voz, posicionamento, identidade visual e produtos).
 - Listar canais e clientes, e gerar o link para conectar um novo canal.
 - Listar a biblioteca de mídia e enviar imagens e vídeos a partir de uma URL ou do seu computador.
-- Gerar imagens e vídeos com IA, quando o conector permite.
+- Gerar imagens e vídeos com IA (essas ferramentas só aparecem nas URLs diretas, não no conector do diretório do Claude).
 - Listar, criar, editar e excluir posts (rascunho, agendado ou imediato).
 - Consultar as métricas de canais e de posts.
 - Transformar um vídeo longo do YouTube em cortes curtos (clipping).
@@ -75,24 +75,16 @@ Os endereços abaixo já mostram o MCP da sua instância do Postiz.
 3. Cole a URL \`{{MCP_URL}}/mcp-oauth-dynamic\`.
 4. Entre no Postiz quando a janela de login abrir e escolha a organização que o Claude vai usar.
 
+> [!TIP]
+> Quando a tela de Configurações, na seção MCP do Postiz, mostrar a opção de um clique "Claude" do diretório de conectores, você também pode usá-la no lugar dos passos acima.
+
 ## 2. Claude Desktop
 
-1. Abra o arquivo \`claude_desktop_config.json\`:
-   - macOS: \`~/Library/Application Support/Claude/claude_desktop_config.json\`
-   - Windows: \`%APPDATA%\\Claude\\claude_desktop_config.json\`
-2. Adicione o Postiz com a URL de OAuth:
+1. No Claude Desktop, vá em **Configurações > Conectores > Adicionar conector personalizado**.
+2. Cole a URL \`{{MCP_URL}}/mcp-oauth-dynamic\`.
+3. Entre no Postiz quando a janela de login abrir e escolha a organização.
 
-\`\`\`json
-{
-  "mcpServers": {
-    "postiz": {
-      "url": "{{MCP_URL}}/mcp-oauth-dynamic"
-    }
-  }
-}
-\`\`\`
-
-3. Reinicie o Claude Desktop e entre no Postiz quando o login abrir.
+É o mesmo caminho do claude.ai: conectores adicionados no claude.ai também aparecem no aplicativo Desktop.
 
 ## 3. Claude Code
 
