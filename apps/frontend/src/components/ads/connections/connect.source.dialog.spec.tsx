@@ -271,6 +271,54 @@ describe('ConnectSourceDialog', () => {
     expect(copy).toHaveBeenCalledWith(url);
   });
 
+  it('Mercado Pago reads the steps in order and asks to replace the address', async () => {
+    const mercadopago: AdSalesGatewayView = {
+      gateway: 'MERCADOPAGO',
+      name: 'Mercado Pago',
+      fields: ['apiKey', 'hookSecret'],
+      pastesUrl: true,
+    };
+    const url = 'https://api.example.com/ads-hooks/sales/mp';
+    actions.connect.mockResolvedValue({
+      ok: true,
+      data: {
+        ok: true,
+        source: source({
+          gateway: 'MERCADOPAGO',
+          name: 'Gamelo MP',
+          externalLabel: '123456',
+          hookUrl: url,
+        }),
+      },
+    });
+    render(<ConnectSourceDialog gateway={mercadopago} close={close} />);
+    expect(
+      screen.getAllByRole('listitem').map(({ textContent }) => textContent)
+    ).toEqual([
+      'In Mercado Pago → Your integrations → your application → Webhooks, save the notification with your own site address for now. This reveals the secret signature.',
+      'Paste the production access token and the secret signature here, then connect.',
+      'Copy the Postiz address shown after connecting, and replace your site address with it in Mercado Pago → Webhooks. The signature stays the same.',
+    ]);
+    paste('Production access token', 'APP_USR-1');
+    paste('Webhook secret signature', 'sig');
+    fireEvent.click(screen.getByText('Connect'));
+    await waitFor(() =>
+      expect(actions.connect).toHaveBeenCalledWith({
+        organizationId: 'o1',
+        gateway: 'MERCADOPAGO',
+        apiKey: 'APP_USR-1',
+        hookSecret: 'sig',
+      })
+    );
+    expect(await screen.findByText(url)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Replace your site address with this one in Mercado Pago → Webhooks, with the topic Payments. The signature stays the same.'
+      )
+    ).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain('APP_USR-1');
+  });
+
   it('the first order turns the step green', async () => {
     actions.connect.mockResolvedValue({
       ok: true,

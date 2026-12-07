@@ -30,6 +30,8 @@ interface GatewayCopy {
   fields: Partial<Record<Field, { label: string; helper: string }>>;
   reads: string;
   cannot: string;
+  // What to do in the gateway, in order, before the fields are filled
+  steps?: string[];
   // Where the person adds the hook address, for the gateways that paste it
   where?: string;
 }
@@ -84,10 +86,26 @@ const useGatewayCopy = (): Record<AdSalesGateway, GatewayCopy> => {
           label: t('ads_mercadopago_secret', 'Webhook secret signature'),
           helper: t(
             'ads_mercadopago_secret_helper',
-            'In Your integrations → Webhooks, under the notifications of your application.'
+            'In Mercado Pago → Your integrations → your application → Webhooks, once the notification is saved.'
           ),
         },
       },
+      // The signature belongs to the application and never expires, so the
+      // webhook is saved with any address first and its address replaced later
+      steps: [
+        t(
+          'ads_mercadopago_step_save',
+          'In Mercado Pago → Your integrations → your application → Webhooks, save the notification with your own site address for now. This reveals the secret signature.'
+        ),
+        t(
+          'ads_mercadopago_step_paste',
+          'Paste the production access token and the secret signature here, then connect.'
+        ),
+        t(
+          'ads_mercadopago_step_replace',
+          'Copy the Postiz address shown after connecting, and replace your site address with it in Mercado Pago → Webhooks. The signature stays the same.'
+        ),
+      ],
       reads: t(
         'ads_mercadopago_reads',
         'Postiz reads each payment Mercado Pago tells it about.'
@@ -98,7 +116,7 @@ const useGatewayCopy = (): Record<AdSalesGateway, GatewayCopy> => {
       ),
       where: t(
         'ads_mercadopago_where',
-        'Add it in Your integrations → Webhooks, with the topic Payments.'
+        'Replace your site address with this one in Mercado Pago → Webhooks, with the topic Payments. The signature stays the same.'
       ),
     },
   };
@@ -335,6 +353,13 @@ export const ConnectSourceDialog: FC<{
         onChange={setOrgId}
         disabled={!!source}
       />
+      {!source && !!copyOf.steps?.length && (
+        <ol className="flex list-decimal flex-col gap-[6px] ps-[18px] text-[13px] text-textItemBlur">
+          {copyOf.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
       {!source &&
         gateway.fields.map((field, index) => {
           const copyField = copyOf.fields[field];

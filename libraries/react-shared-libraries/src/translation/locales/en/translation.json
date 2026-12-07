@@ -2290,10 +2290,10 @@
   "ads_mercadopago_key": "Production access token",
   "ads_mercadopago_key_helper": "In Mercado Pago → Your integrations → your application → Production credentials.",
   "ads_mercadopago_secret": "Webhook secret signature",
-  "ads_mercadopago_secret_helper": "In Your integrations → Webhooks, under the notifications of your application.",
+  "ads_mercadopago_secret_helper": "In Mercado Pago → Your integrations → your application → Webhooks, once the notification is saved.",
   "ads_mercadopago_reads": "Postiz reads each payment Mercado Pago tells it about.",
   "ads_mercadopago_cannot": "It cannot charge, refund or pay out, and it never stores customer data.",
-  "ads_mercadopago_where": "Add it in Your integrations → Webhooks, with the topic Payments.",
+  "ads_mercadopago_where": "Replace your site address with this one in Mercado Pago → Webhooks, with the topic Payments. The signature stays the same.",
   "ads_connect_it_to": "Connect it to",
   "ads_address_copied": "Address copied",
   "ads_copy": "Copy",
@@ -2383,5 +2383,8 @@
   "ads_line_sales_source_ok": "{{org}} has a sales source.",
   "ads_line_lead_source_ok": "{{org}} has a lead source.",
   "ads_failed_sales_source": "sales source",
-  "ads_failed_lead_source": "lead source"
+  "ads_failed_lead_source": "lead source",
+  "ads_mercadopago_step_save": "In Mercado Pago → Your integrations → your application → Webhooks, save the notification with your own site address for now. This reveals the secret signature.",
+  "ads_mercadopago_step_paste": "Paste the production access token and the secret signature here, then connect.",
+  "ads_mercadopago_step_replace": "Copy the Postiz address shown after connecting, and replace your site address with it in Mercado Pago → Webhooks. The signature stays the same."
 }
