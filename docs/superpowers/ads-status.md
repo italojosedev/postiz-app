@@ -25,7 +25,7 @@ Last update: 2026-12-07
 | 1 | Data model (sales sources, orders, lead sources, leads), gateway contract, sales repository | Done, review pending | |
 | 2 | Stripe: restricted key, webhook created by Postiz, paid and refunded orders | Done, review pending | |
 | 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Done, review pending | |
-| 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Not started | |
+| 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Done, review pending | |
 | 5 | Sales and lead sources API, orders without tracking | Not started | |
 | 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Not started | |
 | 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Not started | |
@@ -153,3 +153,5 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C2: the limit reached banner count includes campaigns left off from last month.
 - C2: one hour's pulls share one workflow history (~51k events ceiling, about 15k deployments).
 - C2: paused and off-limit deployments are pulled every hour forever.
+- C3: whoever has a Pagar.me or lead-source address can send false orders or leads (Pagar.me v5 documents no signature).
+- C3: a Stripe merchant who does not use Stripe Checkout is not tracked.

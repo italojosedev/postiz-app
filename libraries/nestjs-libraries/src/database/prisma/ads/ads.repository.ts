@@ -1047,6 +1047,15 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // C3-7: the campaign an order or a lead names in utm_campaign, only in this
+  // organization
+  campaignByTrackingKey(orgId: string, trackingKey: string) {
+    return this._campaign.model.adCampaign.findFirst({
+      where: { organizationId: orgId, trackingKey, deletedAt: null },
+      select: { id: true, variants: { select: { code: true } } },
+    });
+  }
+
   // The names behind authorId and editedByIds
   userNames(ids: string[]) {
     return this._user.model.user.findMany({
