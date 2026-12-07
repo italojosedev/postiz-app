@@ -43,11 +43,14 @@ describe('AdsService running edit', () => {
       ctx.repository,
       {} as MediaService,
       { request: async () => undefined } as unknown as AdsSyncService,
-      ctx.metrics
+      ctx.metrics,
+      ctx.sales
     );
     imageA1 = await ctx.seedMedia(ctx.a.id, 'image');
     imageA2 = await ctx.seedMedia(ctx.a.id, 'image');
     imageB = await ctx.seedMedia(ctx.b.id, 'image');
+    // org A sells through a gateway, so its Sales campaigns can go out
+    await ctx.seedSalesSource(ctx.a.id);
   });
 
   beforeEach(async () => {

@@ -163,8 +163,16 @@ describe('AdsSyncService', () => {
       manager,
       temporal as unknown as TemporalService
     );
-    ads = new AdsService(ctx.repository, {} as MediaService, sync, ctx.metrics);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      sync,
+      ctx.metrics,
+      ctx.sales
+    );
     image = await ctx.seedMedia(ctx.a.id, 'image');
+    // org A sells through a gateway, so its Sales campaigns can go out
+    await ctx.seedSalesSource(ctx.a.id);
   });
 
   beforeEach(async () => {

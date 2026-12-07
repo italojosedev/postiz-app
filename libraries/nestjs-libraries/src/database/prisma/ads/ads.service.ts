@@ -33,6 +33,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
 import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
+import { AdsSalesRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sales.repository';
 import {
   AdDraftDto,
   AdDraftStartDto,
@@ -156,7 +157,9 @@ export interface AdCheck {
     | 'landing'
     | 'variants'
     | 'google_length'
-    | 'platform_connected';
+    | 'platform_connected'
+    | 'sales_source'
+    | 'lead_source';
   ok: boolean;
   blocking: boolean;
   params?: Record<string, string | number>;
@@ -287,7 +290,8 @@ export class AdsService {
     private _adsRepository: AdsRepository,
     private _mediaService: MediaService,
     private _adsSyncService: AdsSyncService,
-    private _adsMetricsRepository: AdsMetricsRepository
+    private _adsMetricsRepository: AdsMetricsRepository,
+    private _adsSalesRepository: AdsSalesRepository
   ) {}
 
   organizations(userId: string) {
@@ -307,11 +311,20 @@ export class AdsService {
     });
 
     const { from, to } = adRange(query.range ?? '7d');
+    const ids = rows.map(({ id }) => id);
     const totals = await this._adsMetricsRepository.campaignTotals(
-      rows.map(({ id }) => id),
+      ids,
       from,
       to
     );
+    // C3-10: confirmed numbers where the objective has them and the
+    // organization ever had a source to confirm them
+    const selling = await this._adsSalesRepository.everHadSource(allowed);
+    const collecting = await this._adsSalesRepository.everHadLeadSource(
+      allowed
+    );
+    const confirmed = await this._adsSalesRepository.confirmed(ids, from, to);
+    const leads = await this._adsSalesRepository.leads(ids, from, to);
     const views = await this._toViews(
       [...rows].sort(
         (a, b) =>
@@ -324,7 +337,15 @@ export class AdsService {
       ...view,
       metrics: view.deployments.length
         ? adMetricsNumbers(
-            totals[view.id] ?? { spendCents: 0, impressions: 0, clicks: 0 }
+            totals[view.id] ?? { spendCents: 0, impressions: 0, clicks: 0 },
+            view.objective === AdObjective.SALES &&
+              selling.has(view.organization.id)
+              ? confirmed[view.id] ?? { purchases: 0, revenueCents: 0 }
+              : null,
+            view.objective === AdObjective.LEAD_GENERATION &&
+              collecting.has(view.organization.id)
+              ? leads[view.id] ?? 0
+              : null
           )
         : null,
     }));
@@ -1014,6 +1035,28 @@ export class AdsService {
         blocking: true,
       },
     ];
+
+    // C3-13: what confirms the results must be connected before it goes out
+    if (view.objective === AdObjective.SALES) {
+      checks.push({
+        key: 'sales_source',
+        ok: !!(await this._adsSalesRepository.activeSource(
+          view.organization.id
+        )),
+        blocking: true,
+        params: { org: view.organization.name },
+      });
+    }
+    if (view.objective === AdObjective.LEAD_GENERATION) {
+      checks.push({
+        key: 'lead_source',
+        ok: !!(await this._adsSalesRepository.activeLeadSource(
+          view.organization.id
+        )),
+        blocking: true,
+        params: { org: view.organization.name },
+      });
+    }
 
     if (view.platforms.includes(AdPlatform.GOOGLE_ADS)) {
       checks.push({

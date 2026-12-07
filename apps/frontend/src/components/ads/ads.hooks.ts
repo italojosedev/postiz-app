@@ -203,7 +203,9 @@ export interface AdCheck {
     | 'landing'
     | 'variants'
     | 'google_length'
-    | 'platform_connected';
+    | 'platform_connected'
+    | 'sales_source'
+    | 'lead_source';
   ok: boolean;
   blocking: boolean;
   params?: Record<string, string | number>;
@@ -238,12 +240,20 @@ export interface AdLimitView {
 export type AdRange = 'today' | '7d' | '30d' | 'month';
 
 // Mirrors AdMetricsNumbers of the backend AdsMetricsService: money in minor
-// units; clicks are link clicks, CPC is null without clicks
+// units; clicks are link clicks, CPC is null without clicks. C3-10:
+// purchases, revenue and ROAS are null outside Sales campaigns, leads and
+// cost per lead outside Lead generation ones, and both when the organization
+// never had a source to confirm them; ROAS is null without spend
 export interface AdMetricsNumbers {
   spendCents: number;
   impressions: number;
   clicks: number;
   cpcCents: number | null;
+  purchases: number | null;
+  revenueCents: number | null;
+  roas: number | null;
+  leads: number | null;
+  cplCents: number | null;
 }
 
 // Mirrors AdMetricsView of the backend AdsMetricsService. pulledAt is null
@@ -253,6 +263,9 @@ export interface AdMetricsView {
   currency: AdCurrency;
   range: { from: string; to: string };
   pulledAt: string | null;
+  objective: AdObjective | null;
+  // The name of the gateway that confirms the purchases
+  gateway: string | null;
   platforms: AdPlatform[];
   totals: AdMetricsNumbers;
   byPlatform: (AdMetricsNumbers & {
@@ -265,12 +278,20 @@ export interface AdMetricsView {
     copyName: string | null;
     assetLabel: string | null;
   })[];
+  // What each platform says it sold: never a purchase (Sales only)
+  claims: { platform: AdPlatform; claimedPurchases: number }[];
+  // C3-19: per UTC hour of the range, the ROAS of the 48 hours ending there;
+  // empty unless a Sales campaign with a sales source
+  roasHours: { hour: string; roas: number | null }[];
 }
 
 // Mirrors the summary of the backend AdsMetricsService (C2-12): one amount
-// per currency of the organizations asked for
+// per currency of the organizations asked for. C3-20: purchases and ROAS of
+// the Sales campaigns, null when no organization ever had a sales source
 export interface AdSummary {
   spend: { currency: AdCurrency; cents: number }[];
+  purchases: number | null;
+  roas: { currency: AdCurrency; roas: number | null }[];
 }
 
 export type AdDecision =

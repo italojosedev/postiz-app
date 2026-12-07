@@ -54,7 +54,13 @@ describe('AdsLimitService', () => {
         return true;
       },
     } as unknown as AdsSyncService;
-    ads = new AdsService(ctx.repository, {} as MediaService, sync, ctx.metrics);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      sync,
+      ctx.metrics,
+      ctx.sales
+    );
     limit = new AdsLimitService(ads, ctx.repository, sync);
   });
 

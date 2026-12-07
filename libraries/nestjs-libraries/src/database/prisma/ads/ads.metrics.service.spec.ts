@@ -16,7 +16,10 @@ import {
   AdAuthor,
   AdCampaignStatus,
   AdCurrency,
+  AdMatch,
+  AdObjective,
   AdPlatform,
+  AdSalesGateway,
   Prisma,
   Role,
 } from '@prisma/client';
@@ -40,6 +43,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
+import { AdsSalesProviderManager } from '@gitroom/nestjs-libraries/ads/sales/ads.sales.provider.manager';
 import {
   AdsAuthExpiredError,
   AdsInsightHour,
@@ -63,6 +67,14 @@ const providers = {
 const manager = {
   get: (platform: AdPlatform) => providers[platform],
 } as unknown as AdsProviderManager;
+const gatewayNames: Record<AdSalesGateway, string> = {
+  [AdSalesGateway.STRIPE]: 'Stripe',
+  [AdSalesGateway.PAGARME]: 'Pagar.me',
+  [AdSalesGateway.MERCADOPAGO]: 'Mercado Pago',
+};
+const salesManager = {
+  get: (gateway: AdSalesGateway) => ({ gateway, name: gatewayNames[gateway] }),
+} as unknown as AdsSalesProviderManager;
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -146,17 +158,26 @@ describe('AdsMetricsService', () => {
         new PrismaTransaction(ctx.prisma)
       ),
       accounts,
-      manager
+      manager,
+      ctx.sales,
+      salesManager
     );
     ads = new AdsService(
       ctx.repository,
       {} as MediaService,
       { request: async () => undefined } as unknown as AdsSyncService,
-      ctx.metrics
+      ctx.metrics,
+      ctx.sales
     );
   });
 
   beforeEach(async () => {
+    const where = { organizationId: { in: [ctx.a.id, ctx.b.id] } };
+    // orders and leads point at their source
+    await ctx.prisma.adOrder.deleteMany({ where });
+    await ctx.prisma.adLead.deleteMany({ where });
+    await ctx.prisma.adSalesSource.deleteMany({ where });
+    await ctx.prisma.adLeadSource.deleteMany({ where });
     await ctx.prisma.adDeployment.deleteMany({
       where: { adAccount: { organizationId: { in: [ctx.a.id, ctx.b.id] } } },
     });
@@ -504,6 +525,11 @@ describe('AdsMetricsService', () => {
         impressions: 3600,
         clicks: 35,
         cpcCents: 27,
+        purchases: null,
+        revenueCents: null,
+        roas: null,
+        leads: null,
+        cplCents: null,
       });
       expect(view.byVariant).toEqual([
         {
@@ -515,6 +541,11 @@ describe('AdsMetricsService', () => {
           impressions: 1500,
           clicks: 15,
           cpcCents: 33,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: null,
+          cplCents: null,
         },
         {
           platform: AdPlatform.GOOGLE_ADS,
@@ -525,6 +556,11 @@ describe('AdsMetricsService', () => {
           impressions: 2000,
           clicks: 20,
           cpcCents: 20,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: null,
+          cplCents: null,
         },
         {
           platform: AdPlatform.META,
@@ -535,6 +571,11 @@ describe('AdsMetricsService', () => {
           impressions: 100,
           clicks: 0,
           cpcCents: null,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: null,
+          cplCents: null,
         },
       ]);
     });
@@ -557,6 +598,11 @@ describe('AdsMetricsService', () => {
           impressions: 10,
           clicks: 0,
           cpcCents: null,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: null,
+          cplCents: null,
         }
       );
     });
@@ -582,6 +628,11 @@ describe('AdsMetricsService', () => {
           impressions: 14,
           clicks: 1,
           cpcCents: 370,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: null,
+          cplCents: null,
         },
       ]);
       expect(view.byVariant.map(({ code }) => code).sort()).toEqual([
@@ -630,6 +681,11 @@ describe('AdsMetricsService', () => {
         impressions: 100,
         clicks: 4,
         cpcCents: 150,
+        purchases: null,
+        revenueCents: null,
+        roas: null,
+        leads: null,
+        cplCents: null,
       });
       expect(metricsOf(month, withResults)).toMatchObject({
         spendCents: 1600,
@@ -666,9 +722,12 @@ describe('AdsMetricsService', () => {
             { currency: AdCurrency.BRL, cents: 12000 },
           ])
         );
-        // the spend only: nothing on the screen reads a variant count
+        // nothing on the screen reads a variant count; without a sales
+        // source there are no purchases and no ROAS
         expect(onlyA).toEqual({
           spend: [{ currency: AdCurrency.USD, cents: 4000 }],
+          purchases: null,
+          roas: [{ currency: AdCurrency.USD, roas: null }],
         });
       } finally {
         await ctx.prisma.userOrganization.delete({
@@ -691,6 +750,433 @@ describe('AdsMetricsService', () => {
       expect(adRange('7d', now).from).toEqual(new Date(2026, 11, 9));
       expect(adRange('30d', now).from).toEqual(new Date(2026, 10, 16));
       expect(adRange('month', now).from).toEqual(new Date(2026, 11, 1));
+    });
+
+    describe('confirmed numbers (C3-10)', () => {
+      const HOUR = 60 * 60 * 1000;
+
+      // A running campaign of org A with these objective and platforms
+      const campaignOf = async (
+        objective: AdObjective | null,
+        platforms: AdPlatform[] = [AdPlatform.META]
+      ) => {
+        const campaign = await ctx.seedCampaign(ctx.a.id, {
+          status: AdCampaignStatus.ACTIVE,
+          objective,
+        });
+        for (const platform of platforms) {
+          await deploy(
+            campaign,
+            await ctx.seedAccount(ctx.a.id, platform),
+            platform
+          );
+        }
+
+        return campaign;
+      };
+
+      const order = (
+        source: string,
+        campaign: string,
+        amountCents: number,
+        overrides: {
+          paidAt?: Date;
+          refundedCents?: number;
+          match?: AdMatch;
+          platform?: AdPlatform | null;
+          variantCode?: string;
+        } = {}
+      ) =>
+        ctx.seedOrder(source, {
+          campaign,
+          paidAt: overrides.paidAt ?? at(1),
+          amountCents,
+          refundedCents: overrides.refundedCents,
+          match: overrides.match,
+          platform:
+            overrides.platform === null
+              ? undefined
+              : overrides.platform ?? AdPlatform.META,
+          variantCode: overrides.variantCode ?? 'v-01',
+        });
+
+      it('purchases and ROAS come from matched orders', async () => {
+        const campaign = await campaignOf(AdObjective.SALES);
+        const other = await campaignOf(AdObjective.SALES);
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 2000, 100, 10);
+        await order(source, campaign, 1000);
+        // a partial refund lowers the revenue and keeps the purchase
+        await order(source, campaign, 800, { refundedCents: 300 });
+        // none of these is a purchase of this campaign in the range
+        await order(source, campaign, 700, { refundedCents: 700 });
+        await order(source, campaign, 9999, { match: AdMatch.NO_TRACKING });
+        await order(source, campaign, 9999, {
+          match: AdMatch.VARIANT_MISSING,
+        });
+        await order(source, campaign, 9999, { paidAt: at(24 * 20) });
+        await order(source, other, 9999);
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+        expect(view.objective).toBe(AdObjective.SALES);
+        expect(view.gateway).toBe('Stripe');
+        expect(view.totals).toEqual({
+          spendCents: 2000,
+          impressions: 100,
+          clicks: 10,
+          cpcCents: 200,
+          purchases: 2,
+          revenueCents: 1500,
+          roas: 0.75,
+          leads: null,
+          cplCents: null,
+        });
+      });
+
+      it('spend without orders is ROAS 0', async () => {
+        const campaign = await campaignOf(AdObjective.SALES);
+        await ctx.seedSalesSource(ctx.a.id);
+        await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 2000);
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+        expect(view.totals).toMatchObject({
+          purchases: 0,
+          revenueCents: 0,
+          roas: 0,
+        });
+        expect(view.byPlatform[0]).toMatchObject({ purchases: 0, roas: 0 });
+      });
+
+      it('no spend is no ROAS', async () => {
+        const campaign = await campaignOf(AdObjective.SALES);
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        await order(source, campaign, 1500);
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+        expect(view.totals).toMatchObject({
+          spendCents: 0,
+          purchases: 1,
+          revenueCents: 1500,
+          roas: null,
+        });
+      });
+
+      it('an organization that never had a sales source shows no purchases', async () => {
+        const campaign = await campaignOf(AdObjective.SALES);
+        await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 2000);
+
+        const never = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+        expect(never.gateway).toBeNull();
+        expect(never.totals).toMatchObject({
+          spendCents: 2000,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+        });
+        expect(never.byPlatform[0].purchases).toBeNull();
+        expect(never.byVariant[0].roas).toBeNull();
+        expect(never.roasHours).toEqual([]);
+
+        // a disconnected source still counts as had: its name stays, and
+        // purchases are 0, not unknown
+        await ctx.seedSalesSource(ctx.a.id, {
+          gateway: AdSalesGateway.PAGARME,
+          deleted: true,
+        });
+        const had = await metrics.campaign(ctx.a.admin, campaign, '7d');
+        expect(had.gateway).toBe('Pagar.me');
+        expect(had.totals).toMatchObject({
+          purchases: 0,
+          revenueCents: 0,
+          roas: 0,
+        });
+
+        // with a source, a campaign that does not sell shows none either
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        const awareness = await campaignOf(AdObjective.AWARENESS);
+        await seedHour(awareness, AdPlatform.META, 'v-01', at(2), 2000);
+        await order(source, awareness, 1500);
+        const view = await metrics.campaign(ctx.a.admin, awareness, '7d');
+        expect(view.gateway).toBe('Stripe');
+        expect(view.totals).toMatchObject({
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: null,
+          cplCents: null,
+        });
+        expect(view.roasHours).toEqual([]);
+        expect(view.claims).toEqual([]);
+      });
+
+      it('leads and cost per lead for lead generation', async () => {
+        const campaign = await campaignOf(AdObjective.LEAD_GENERATION);
+        await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 1500);
+        await seedHour(campaign, AdPlatform.META, '', at(2), 500);
+
+        // no lead source ever: unknown, not 0
+        expect(
+          (await metrics.campaign(ctx.a.admin, campaign, '7d')).totals
+        ).toMatchObject({ leads: null, cplCents: null });
+
+        // a disconnected one counts: 0 leads, and no cost per lead
+        const retired = await ctx.seedLeadSource(ctx.a.id, { deleted: true });
+        expect(
+          (await metrics.campaign(ctx.a.admin, campaign, '7d')).totals
+        ).toMatchObject({ leads: 0, cplCents: null });
+
+        const lead = (overrides: {
+          match?: AdMatch;
+          createdAt?: Date;
+          variantCode?: string;
+        }) =>
+          ctx.seedLead(retired, {
+            campaign,
+            createdAt: overrides.createdAt ?? at(1),
+            match: overrides.match,
+            platform: AdPlatform.META,
+            variantCode: overrides.variantCode ?? 'v-01',
+          });
+        await lead({});
+        await lead({});
+        await lead({ variantCode: '' });
+        await lead({ match: AdMatch.NO_TRACKING });
+        await lead({ createdAt: at(24 * 20) });
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+        expect(view.totals).toEqual({
+          spendCents: 2000,
+          impressions: 0,
+          clicks: 0,
+          cpcCents: null,
+          purchases: null,
+          revenueCents: null,
+          roas: null,
+          leads: 3,
+          cplCents: 667,
+        });
+        expect(view.byPlatform[0]).toMatchObject({ leads: 3, cplCents: 667 });
+        expect(view.byVariant).toMatchObject([
+          { code: 'v-01', leads: 2, cplCents: 750 },
+          { code: '', leads: 1, cplCents: 500 },
+        ]);
+        expect(view.roasHours).toEqual([]);
+      });
+
+      it('the variant rows carry their purchases', async () => {
+        const campaign = await campaignOf(AdObjective.SALES, [
+          AdPlatform.META,
+          AdPlatform.GOOGLE_ADS,
+        ]);
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        await seedHour(campaign, AdPlatform.META, 'v-01', at(2), 1000);
+        await seedHour(campaign, AdPlatform.META, '', at(2), 100);
+        await seedHour(campaign, AdPlatform.GOOGLE_ADS, '', at(2), 500);
+        await order(source, campaign, 600);
+        // Google does not track variants: its orders sit on its '' row
+        await order(source, campaign, 400, {
+          platform: AdPlatform.GOOGLE_ADS,
+          variantCode: '',
+        });
+        // no known platform: in the totals only
+        await order(source, campaign, 300, { platform: null });
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+        const row = (platform: AdPlatform, code: string) =>
+          view.byVariant.find(
+            (variant) => variant.platform === platform && variant.code === code
+          );
+
+        expect(row(AdPlatform.META, 'v-01')).toMatchObject({
+          purchases: 1,
+          revenueCents: 600,
+          roas: 0.6,
+        });
+        expect(row(AdPlatform.GOOGLE_ADS, '')).toMatchObject({
+          purchases: 1,
+          revenueCents: 400,
+          roas: 0.8,
+        });
+        expect(row(AdPlatform.META, '')).toMatchObject({
+          purchases: 0,
+          revenueCents: 0,
+          roas: 0,
+        });
+        expect(view.byPlatform).toMatchObject([
+          { platform: AdPlatform.META, purchases: 1, roas: 0.55 },
+          { platform: AdPlatform.GOOGLE_ADS, purchases: 1, roas: 0.8 },
+        ]);
+        expect(view.totals).toMatchObject({
+          spendCents: 1600,
+          purchases: 3,
+          revenueCents: 1300,
+          roas: 0.81,
+        });
+      });
+
+      it('claims are kept apart', async () => {
+        const campaign = await campaignOf(AdObjective.SALES, [
+          AdPlatform.META,
+          AdPlatform.GOOGLE_ADS,
+        ]);
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        const claimed = (
+          platform: AdPlatform,
+          variantCode: string,
+          hour: Date,
+          claimedPurchases: number
+        ) =>
+          ctx.seedMetricHour(campaign, {
+            platform,
+            variantCode,
+            hour,
+            spendCents: 100,
+            claimedPurchases,
+          });
+        await claimed(AdPlatform.META, 'v-01', at(2), 5);
+        await claimed(AdPlatform.META, '', at(2), 2);
+        await claimed(AdPlatform.GOOGLE_ADS, '', at(2), 3);
+        await claimed(AdPlatform.META, 'v-01', at(24 * 20), 9);
+        await order(source, campaign, 1000);
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+
+        expect(view.claims).toEqual([
+          { platform: AdPlatform.META, claimedPurchases: 7 },
+          { platform: AdPlatform.GOOGLE_ADS, claimedPurchases: 3 },
+        ]);
+        // what the platforms claim is never a purchase
+        expect(view.totals.purchases).toBe(1);
+        expect(view.byPlatform.map(({ purchases }) => purchases)).toEqual([
+          1, 0,
+        ]);
+      });
+
+      it('the ROAS hours look back 48 hours', async () => {
+        const campaign = await campaignOf(AdObjective.SALES, [
+          AdPlatform.META,
+          AdPlatform.GOOGLE_ADS,
+        ]);
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        const { from } = adRange('7d');
+        const start = Math.floor(from.getTime() / HOUR) * HOUR;
+        const iso = (time: number) => new Date(time).toISOString();
+        // spent before the range: the first hours of the range see it
+        await seedHour(
+          campaign,
+          AdPlatform.META,
+          'v-01',
+          new Date(start - 10 * HOUR),
+          1000
+        );
+        // one stretch in the range, on both platforms, with one order
+        const spent = hourAgo(60).getTime();
+        await seedHour(campaign, AdPlatform.META, 'v-01', new Date(spent), 600);
+        await seedHour(
+          campaign,
+          AdPlatform.GOOGLE_ADS,
+          '',
+          new Date(spent),
+          400
+        );
+        await order(source, campaign, 500, {
+          paidAt: new Date(spent + 30 * 60 * 1000),
+        });
+
+        const view = await metrics.campaign(ctx.a.admin, campaign, '7d');
+        const roasAt = (time: number) =>
+          view.roasHours.find(({ hour }) => hour === iso(time))?.roas;
+
+        // every UTC hour of the range, oldest first, up to this hour
+        expect(view.roasHours[0].hour).toBe(iso(start));
+        expect(view.roasHours.at(-1)!.hour).toBe(
+          iso(Math.floor(Date.now() / HOUR) * HOUR)
+        );
+        expect(view.roasHours).toHaveLength(
+          Math.floor(Date.now() / HOUR) - start / HOUR + 1
+        );
+        expect(roasAt(start)).toBe(0);
+        expect(roasAt(start + 37 * HOUR)).toBe(0);
+        expect(roasAt(start + 38 * HOUR)).toBeNull();
+        expect(roasAt(spent - HOUR)).toBeNull();
+        expect(roasAt(spent)).toBe(0.5);
+        expect(roasAt(spent + 47 * HOUR)).toBe(0.5);
+        expect(roasAt(spent + 48 * HOUR)).toBeNull();
+      });
+
+      it('the list and the summary carry purchases and ROAS', async () => {
+        const sales = await campaignOf(AdObjective.SALES);
+        const awareness = await campaignOf(AdObjective.AWARENESS);
+        const leadGeneration = await campaignOf(AdObjective.LEAD_GENERATION);
+        const source = await ctx.seedSalesSource(ctx.a.id);
+        const leadSource = await ctx.seedLeadSource(ctx.a.id);
+        await seedHour(sales, AdPlatform.META, 'v-01', at(2), 2000, 100, 10);
+        await seedHour(awareness, AdPlatform.META, 'v-01', at(2), 1000);
+        await seedHour(leadGeneration, AdPlatform.META, 'v-01', at(2), 1000);
+        await order(source, sales, 1500);
+        // matched to a campaign that does not sell: not in the tiles
+        await order(source, awareness, 800);
+        for (let i = 0; i < 2; i++) {
+          await ctx.seedLead(leadSource, {
+            campaign: leadGeneration,
+            createdAt: at(1),
+            platform: AdPlatform.META,
+            variantCode: 'v-01',
+          });
+        }
+
+        const list = await ads.list(ctx.a.admin, {
+          orgs: ctx.a.id,
+          range: '7d',
+        });
+        const metricsOf = (id: string) =>
+          list.find((row) => row.id === id)!.metrics;
+
+        expect(metricsOf(sales)).toEqual({
+          spendCents: 2000,
+          impressions: 100,
+          clicks: 10,
+          cpcCents: 200,
+          purchases: 1,
+          revenueCents: 1500,
+          roas: 0.75,
+          leads: null,
+          cplCents: null,
+        });
+        expect(metricsOf(awareness)).toMatchObject({
+          purchases: null,
+          roas: null,
+          leads: null,
+        });
+        expect(metricsOf(leadGeneration)).toMatchObject({
+          purchases: null,
+          roas: null,
+          leads: 2,
+          cplCents: 500,
+        });
+
+        expect(await metrics.summary(ctx.a.admin, [ctx.a.id], '7d')).toEqual({
+          spend: [{ currency: AdCurrency.USD, cents: 4000 }],
+          purchases: 1,
+          roas: [{ currency: AdCurrency.USD, roas: 0.75 }],
+        });
+        // org B never had a sales source
+        const b = await ctx.seedCampaign(ctx.b.id, {
+          status: AdCampaignStatus.ACTIVE,
+          objective: AdObjective.SALES,
+        });
+        await seedHour(b, AdPlatform.META, 'v-01', at(2), 700);
+        expect(await metrics.summary(ctx.b.admin, [ctx.b.id], '7d')).toEqual({
+          spend: [{ currency: AdCurrency.USD, cents: 700 }],
+          purchases: null,
+          roas: [{ currency: AdCurrency.USD, roas: null }],
+        });
+      });
     });
   });
 });

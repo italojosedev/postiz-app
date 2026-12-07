@@ -119,6 +119,28 @@ describe('AdsMetricsRepository', () => {
     expect(find(AdPlatform.GOOGLE_ADS, '')?.spendCents).toBe(70);
   });
 
+  it('campaignHours sums every platform and variant of each hour', async () => {
+    const id = await ctx.seedCampaign(ctx.a.id);
+    const other = await ctx.seedCampaign(ctx.a.id);
+    await repository.saveHours(id, ctx.a.id, AdPlatform.META, [
+      row({ hour: hour(9, 2), variantCode: 'v-01', spendCents: 100 }),
+      row({ hour: hour(9, 2), variantCode: '', spendCents: 20 }),
+      row({ hour: hour(9, 1), variantCode: 'v-01', spendCents: 5 }),
+      row({ hour: hour(9, 5), variantCode: 'v-01', spendCents: 999 }),
+    ]);
+    await repository.saveHours(id, ctx.a.id, AdPlatform.GOOGLE_ADS, [
+      row({ hour: hour(9, 2), variantCode: '', spendCents: 70 }),
+    ]);
+    await repository.saveHours(other, ctx.a.id, AdPlatform.META, [
+      row({ hour: hour(9, 2), variantCode: 'v-01', spendCents: 999 }),
+    ]);
+
+    expect(await repository.campaignHours(id, hour(9, 1), hour(9, 5))).toEqual([
+      { hour: hour(9, 1), spendCents: 5 },
+      { hour: hour(9, 2), spendCents: 190 },
+    ]);
+  });
+
   it('campaignTotals sums every platform of a campaign', async () => {
     const id = await ctx.seedCampaign(ctx.a.id);
     await ctx.seedMetricHour(id, {

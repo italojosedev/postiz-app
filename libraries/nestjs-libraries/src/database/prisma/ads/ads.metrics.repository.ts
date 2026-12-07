@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AdPlatform } from '@prisma/client';
+import { AdObjective, AdPlatform } from '@prisma/client';
 import {
   PrismaRepository,
   PrismaTransaction,
@@ -61,11 +61,16 @@ export class AdsMetricsRepository {
     );
   }
 
-  // Hours >= from and < to, summed by organization
-  async spent(orgIds: string[], from: Date, to: Date) {
+  // Hours >= from and < to, summed by organization; with an objective, of
+  // its campaigns only
+  async spent(orgIds: string[], from: Date, to: Date, objective?: AdObjective) {
     const rows = await this._metric.model.adMetricHour.groupBy({
       by: ['organizationId'],
-      where: { organizationId: { in: orgIds }, hour: { gte: from, lt: to } },
+      where: {
+        organizationId: { in: orgIds },
+        hour: { gte: from, lt: to },
+        ...(objective ? { adCampaign: { objective } } : {}),
+      },
       _sum: { spendCents: true },
     });
 
@@ -97,7 +102,12 @@ export class AdsMetricsRepository {
     const rows = await this._metric.model.adMetricHour.groupBy({
       by: ['platform', 'variantCode'],
       where: { adCampaignId: campaignId, hour: { gte: from, lt: to } },
-      _sum: { spendCents: true, impressions: true, clicks: true },
+      _sum: {
+        spendCents: true,
+        impressions: true,
+        clicks: true,
+        claimedPurchases: true,
+      },
     });
 
     return rows.map((row) => ({
@@ -106,6 +116,26 @@ export class AdsMetricsRepository {
       spendCents: row._sum.spendCents ?? 0,
       impressions: row._sum.impressions ?? 0,
       clicks: row._sum.clicks ?? 0,
+      claimedPurchases: row._sum.claimedPurchases ?? 0,
+    }));
+  }
+
+  // The spend of each hour, every platform and variant summed, oldest first
+  async campaignHours(
+    campaignId: string,
+    from: Date,
+    to: Date
+  ): Promise<{ hour: Date; spendCents: number }[]> {
+    const rows = await this._metric.model.adMetricHour.groupBy({
+      by: ['hour'],
+      where: { adCampaignId: campaignId, hour: { gte: from, lt: to } },
+      _sum: { spendCents: true },
+      orderBy: { hour: 'asc' },
+    });
+
+    return rows.map((row) => ({
+      hour: row.hour,
+      spendCents: row._sum.spendCents ?? 0,
     }));
   }
 

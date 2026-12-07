@@ -2,6 +2,7 @@ import {
   AdCampaignStatus,
   AdCurrency,
   AdMatch,
+  AdObjective,
   AdPlatform,
   AdSalesGateway,
   Prisma,
@@ -33,6 +34,7 @@ export interface SeedOverrides {
   createdById?: string;
   deletedAt?: Date | null;
   brief?: string | null;
+  objective?: AdObjective | null;
 }
 
 export interface AccountOverrides {
@@ -55,6 +57,7 @@ export interface MetricHourSeed {
   spendCents: number;
   impressions?: number;
   clicks?: number;
+  claimedPurchases?: number;
 }
 
 export interface SalesSourceOverrides {
@@ -284,6 +287,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
         createdById: overrides.createdById,
         deletedAt: overrides.deletedAt,
         brief: overrides.brief,
+        objective: overrides.objective,
       } satisfies Prisma.AdCampaignUncheckedCreateInput,
       select: { id: true },
     });
@@ -306,7 +310,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
         spendCents: seed.spendCents,
         impressions: seed.impressions ?? 0,
         clicks: seed.clicks ?? 0,
-        claimedPurchases: 0,
+        claimedPurchases: seed.claimedPurchases ?? 0,
       },
     });
   };

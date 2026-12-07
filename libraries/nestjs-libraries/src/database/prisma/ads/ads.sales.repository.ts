@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { AdMatch, AdPlatform, AdSalesGateway, Prisma } from '@prisma/client';
+import {
+  AdMatch,
+  AdObjective,
+  AdPlatform,
+  AdSalesGateway,
+  Prisma,
+} from '@prisma/client';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { AdsPaidOrder } from '@gitroom/nestjs-libraries/ads/sales/ads.sales.provider.interface';
 
@@ -100,6 +106,17 @@ export class AdsSalesRepository {
   activeSource(organizationId: string) {
     return this._source.model.adSalesSource.findFirst({
       where: { organizationId, deletedAt: null },
+      select: sourceSelect,
+    });
+  }
+
+  // Retired ones too, null when the organization never had one. One is
+  // connected at a time, after the last was retired, so the newest is the
+  // connected one when there is one
+  newestSource(organizationId: string) {
+    return this._source.model.adSalesSource.findFirst({
+      where: { organizationId },
+      orderBy: { connectedAt: 'desc' },
       select: sourceSelect,
     });
   }
@@ -362,12 +379,19 @@ export class AdsSalesRepository {
       .map(([hour, revenueCents]) => ({ hour: new Date(hour), revenueCents }));
   }
 
-  async confirmedByOrg(organizationIds: string[], from: Date, to: Date) {
+  // With an objective, of its campaigns only
+  async confirmedByOrg(
+    organizationIds: string[],
+    from: Date,
+    to: Date,
+    objective?: AdObjective
+  ) {
     const rows = await this._order.model.adOrder.groupBy({
       by: ['organizationId'],
       where: {
         ...this._purchases(from, to),
         organizationId: { in: organizationIds },
+        ...(objective ? { adCampaign: { objective } } : {}),
       },
       _count: { _all: true },
       _sum: { amountCents: true, refundedCents: true },
