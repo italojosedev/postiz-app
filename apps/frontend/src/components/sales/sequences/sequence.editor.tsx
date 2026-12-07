@@ -230,7 +230,10 @@ const Editor: FC<{
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  // what would be sent, so the server's normalized copy of a saved draft
+  // (trimmed subjects, none on a task) does not count as an edit
+  const dirty =
+    JSON.stringify(toBody(draft)) !== JSON.stringify(toBody(initial));
   const days = draft.steps.length
     ? draft.steps[draft.steps.length - 1].dayOffset
     : 0;

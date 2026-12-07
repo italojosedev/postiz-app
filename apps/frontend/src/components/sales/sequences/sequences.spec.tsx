@@ -245,6 +245,32 @@ describe('sequences', () => {
     );
   });
 
+  it('Enroll deals is enabled after saving a TASK step that had a subject', () => {
+    const sequenceOf = (task: object) => ({
+      id: 's1',
+      name: 'Clinics',
+      locale: 'pt',
+      planId: null as string | null,
+      warning: null as string | null,
+      steps: defaults.map((step, position) => ({
+        ...step,
+        ...(step.kind === 'TASK' ? task : {}),
+        id: `st${position}`,
+        position,
+      })),
+    });
+    // what the person had when saving: a subject on the task
+    state.sequence = sequenceOf({ subject: 'Call ' });
+    const { rerender } = render(<SequenceEditor id="s1" />);
+    // the server saved it normalized: no subject on a task
+    state.sequence = sequenceOf({ subject: null });
+    rerender(<SequenceEditor id="s1" />);
+    const enrollButton = screen.getByRole('button', {
+      name: 'Enroll deals',
+    }) as HTMLButtonElement;
+    expect(enrollButton.disabled).toBe(false);
+  });
+
   it('adds steps up to seven and no more', () => {
     render(<SequenceEditor id="new" />);
     const add = screen.getByRole('button', { name: 'Add a step' });

@@ -39,8 +39,8 @@ const footerOf = (locale: string) =>
     ? "We found your business on (source). Don't want these e-mails? Reply STOP or visit (unsubscribe link)"
     : 'Encontramos sua empresa em (origem). Não quer mais receber? Responda SAIR ou acesse (link para descadastro)';
 
-// The text with each {{variable}} drawn as a chip. It has the same metrics as
-// the field above it, so the chips line up with what is typed
+// The text with each {{variable}} drawn as a chip. In a field it sits under a
+// transparent textarea with the same box, so the chips line up with the typing
 export const Chips: FC<{ text: string; className?: string }> = ({
   text,
   className,
@@ -48,55 +48,60 @@ export const Chips: FC<{ text: string; className?: string }> = ({
   <div className={clsx('whitespace-pre-wrap break-words', className)}>
     {text.split(VARIABLE).map((part, index) =>
       index % 2 ? (
-        <mark key={index} className="rounded-[4px] bg-btnPrimary/30 text-white">
+        <mark
+          key={index}
+          className="rounded-[4px] bg-[#612bd3]/30 text-newTextColor"
+        >
           {part}
         </mark>
       ) : (
         <span key={index}>{part}</span>
       )
     )}
-    {'\n'}
+    {/* keeps the last line when the text ends with a line break */}{' '}
   </div>
 );
+
+// Mirror and textarea share one grid cell and the same padding, font and
+// wrapping: the mirror sets the height, so the textarea never scrolls
+const FIELD_TEXT =
+  'px-[12px] py-[8px] text-[14px] leading-[20px] [font:inherit]';
 
 const ChipField: FC<{
   label: string;
   value: string;
-  rows?: number;
+  // a subject is one line: line breaks are dropped
+  single?: boolean;
   onChange: (value: string) => void;
   onCursor: (position: number) => void;
-}> = ({ label, value, rows, onChange, onCursor }) => {
-  const shared = 'px-[10px] py-[8px] text-[14px] leading-[20px]';
-  const props = {
-    'aria-label': label,
-    value,
-    onChange: (event: { target: { value: string } }) =>
-      onChange(event.target.value),
-    onSelect: (event: { currentTarget: { selectionStart: number } }) =>
-      onCursor(event.currentTarget.selectionStart),
-    onBlur: (event: { currentTarget: { selectionStart: number } }) =>
-      onCursor(event.currentTarget.selectionStart),
-    className: clsx(
-      inputClass,
-      shared,
-      'relative w-full resize-none bg-transparent text-transparent caret-white'
-    ),
-  };
-
-  return (
-    <div className="relative">
-      <Chips
-        text={value}
-        className={clsx(
-          shared,
-          'pointer-events-none absolute inset-0 border border-transparent',
-          !rows && 'overflow-hidden whitespace-nowrap'
-        )}
-      />
-      {rows ? <textarea {...props} rows={rows} /> : <input {...props} />}
-    </div>
-  );
-};
+}> = ({ label, value, single, onChange, onCursor }) => (
+  <div className="grid rounded-[8px] border border-newTableBorder bg-newBgColor text-newTextColor">
+    <Chips
+      text={value}
+      className={clsx(
+        FIELD_TEXT,
+        'pointer-events-none col-start-1 row-start-1',
+        !single && 'min-h-[76px]'
+      )}
+    />
+    <textarea
+      aria-label={label}
+      value={value}
+      rows={1}
+      onChange={(event) =>
+        onChange(
+          single ? event.target.value.replace(/\n/g, ' ') : event.target.value
+        )
+      }
+      onSelect={(event) => onCursor(event.currentTarget.selectionStart)}
+      onBlur={(event) => onCursor(event.currentTarget.selectionStart)}
+      className={clsx(
+        FIELD_TEXT,
+        'col-start-1 row-start-1 h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent text-transparent caret-newTextColor outline-none'
+      )}
+    />
+  </div>
+);
 
 const VariableMenu: FC<{ onPick: (name: string) => void }> = ({ onPick }) => {
   const t = useT();
@@ -281,6 +286,7 @@ export const StepCard: FC<{
           <ChipField
             label={t('sales_step_subject', 'Subject')}
             value={step.subject}
+            single
             onChange={(subject) => onChange({ ...step, subject })}
             onCursor={remember('subject')}
           />
@@ -288,7 +294,6 @@ export const StepCard: FC<{
         <ChipField
           label={t('sales_step_message', 'Message')}
           value={step.body}
-          rows={Math.max(3, step.body.split('\n').length + 1)}
           onChange={(body) => onChange({ ...step, body })}
           onCursor={remember('body')}
         />
