@@ -12,7 +12,7 @@ Last update: 2026-12-07
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
-| C2 | Hourly metrics, hard spending limit, monthly reset | Plan written, waiting for approval, on `feat/ads-c2-metrics`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
+| C2 | Hourly metrics, hard spending limit, monthly reset | Tasks 1-8 done and reviewed; final review running, on `feat/ads-c2-metrics`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
@@ -23,14 +23,14 @@ Last update: 2026-12-07
 | # | Task | Status | Commits |
 |---|---|---|---|
 | 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Done, review clean | `1aca4cbd` |
-| 2 | Meta: hourly results | Done, review pending | |
-| 3 | Google Ads: hourly results | Done, review pending | |
-| 4 | The hourly pull and the metrics workflow | Done, review pending | |
+| 2 | Meta: hourly results | Done, review clean | `c14d032a` |
+| 3 | Google Ads: hourly results | Done, review clean | `6d8c580c` |
+| 4 | The hourly pull and the metrics workflow | Done, review clean | `b639f6e5` |
 | 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, 1 fix round | `94403e8e`, `88cf0d5d` |
 | 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review clean | `bfffafea` |
 | 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review clean | `57c9bf73` |
-| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review pending | |
-| — | Final review of the whole branch, full test suite | Not started | |
+| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review clean | `6c6f56cd` |
+| — | Final review of the whole branch, full test suite | Running | |
 
 ## C1 tasks (branch `feat/ads-c1-platforms`, merged)
 
