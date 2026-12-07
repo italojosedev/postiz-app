@@ -1,0 +1,307 @@
+import { HelpPage } from '@gitroom/frontend/components/help/help.pages';
+
+export const mcpIntroPage: HelpPage = {
+  slug: 'mcp',
+  title: 'MCP e Claude',
+  body: `# MCP e Claude
+
+Conecte o Claude ao Postiz para consultar e organizar sua organização conversando.
+
+## O que é o MCP
+
+O MCP é um endereço que o Postiz oferece para assistentes como o Claude. Depois de conectado, o Claude passa a usar as ferramentas do Postiz: listar canais, ler a marca, criar posts, consultar métricas e mais. Você pede em linguagem natural e o Claude executa.
+
+Cada conexão pertence a **uma organização**: o login por OAuth ou a chave de API que você usa define qual organização o Claude enxerga. Não existe uma ferramenta para trocar de organização dentro da conversa.
+
+## O que o Claude faz hoje
+
+- Ler o contexto da marca (voz, posicionamento, identidade visual e produtos).
+- Listar canais e clientes, e gerar o link para conectar um novo canal.
+- Listar a biblioteca de mídia e enviar imagens e vídeos a partir de uma URL ou do seu computador.
+- Gerar imagens e vídeos com IA, quando o conector permite.
+- Listar, criar, editar e excluir posts (rascunho, agendado ou imediato).
+- Consultar as métricas de canais e de posts.
+- Transformar um vídeo longo do YouTube em cortes curtos (clipping).
+
+A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/help/mcp-acoes).
+
+## O que está chegando
+
+> [!NOTE]
+> Tudo o que está nesta seção está marcado como **Em breve**. Ainda não está disponível: o Claude não faz isso hoje.
+
+- **Configuração guiada**: o Claude verifica o que falta na organização, nesta ordem: marca, canais e contas de ads.
+- **Escrever a marca** conversando com o Claude.
+- **Criar a arte** dos posts com o logo, as cores e as fontes da marca.
+- **Posts com aprovação**: aprovar na conversa, com confirmação dupla, ou deixar na fila de Aprovações.
+- **Ads**: listar campanhas, criar rascunhos para um administrador aprovar e pausar campanhas.
+
+## Permissões
+
+A tabela abaixo mostra o que cada tipo de conexão poderá fazer quando os recursos chegarem. O que já existe hoje não muda por causa dela.
+
+| Ação pelo MCP | Conexão OAuth, administrador | Conexão OAuth, outro membro | Conexão por chave de API |
+|---|---|---|---|
+| Ler status da configuração, marca, canais, mídia, posts e métricas (Em breve para o status da configuração) | Sim | Sim | Sim |
+| Criar rascunhos, gerar arte e enviar um post para a fila de Aprovações (Em breve) | Sim | Sim | Sim |
+| Aprovar um post na conversa ou aprovar um post em espera (Em breve) | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
+| Editar a Central da Marca (Em breve) | Conforme a permissão de editor da marca, como no app | Conforme a permissão de editor da marca | Não |
+| Ads: listar, ver resultados, criar rascunho e pausar (Em breve) | Sim, a pausa com confirmação dupla | Não: o Claude avisa que é preciso um administrador | Não |
+| Ads: aprovar, iniciar, retomar e mudar o limite | Nunca pelo MCP, só no app | Nunca pelo MCP | Nunca pelo MCP |
+
+Aprovar um post na conversa segue a mesma regra da tela de Aprovações, então o MCP nunca é um caminho para contornar quem pode aprovar.
+
+## Próximos passos
+
+1. [Conecte o Postiz ao Claude](/help/mcp-conectar).
+2. Veja [tudo o que o MCP pode fazer](/help/mcp-acoes).
+3. Inspire-se nos [exemplos de conversa](/help/mcp-exemplos).
+`,
+};
+
+export const mcpConnectPage: HelpPage = {
+  slug: 'mcp-conectar',
+  title: 'Conectar ao Claude',
+  body: `# Conectar ao Claude
+
+Escolha o jeito de conectar o Postiz ao Claude: claude.ai, Claude Desktop, Claude Code ou chave de API.
+
+Os endereços abaixo já mostram o MCP da sua instância do Postiz.
+
+## 1. claude.ai
+
+1. Abra o Claude em claude.ai.
+2. Vá em **Configurações > Conectores > Adicionar conector personalizado**.
+3. Cole a URL \`{{MCP_URL}}/mcp-oauth-dynamic\`.
+4. Entre no Postiz quando a janela de login abrir e escolha a organização que o Claude vai usar.
+
+## 2. Claude Desktop
+
+1. Abra o arquivo \`claude_desktop_config.json\`:
+   - macOS: \`~/Library/Application Support/Claude/claude_desktop_config.json\`
+   - Windows: \`%APPDATA%\\Claude\\claude_desktop_config.json\`
+2. Adicione o Postiz com a URL de OAuth:
+
+\`\`\`json
+{
+  "mcpServers": {
+    "postiz": {
+      "url": "{{MCP_URL}}/mcp-oauth-dynamic"
+    }
+  }
+}
+\`\`\`
+
+3. Reinicie o Claude Desktop e entre no Postiz quando o login abrir.
+
+## 3. Claude Code
+
+Rode este comando no terminal:
+
+\`\`\`bash
+claude mcp add postiz --transport http "{{MCP_URL}}/mcp-oauth-dynamic"
+\`\`\`
+
+Na primeira vez, use o comando \`/mcp\` no Claude Code para entrar no Postiz.
+
+## 4. Chave de API
+
+Use este jeito apenas se o seu cliente não aceitar login por OAuth. A chave fica em [Configurações]({{APP_URL}}/settings).
+
+- URL com a chave: \`{{MCP_URL}}/mcp/SUA_API_KEY\`
+- Ou, em clientes que aceitam cabeçalhos, a URL \`{{MCP_URL}}/mcp\` com o cabeçalho \`Authorization: Bearer SUA_API_KEY\`.
+
+No Claude Code, por exemplo:
+
+\`\`\`bash
+claude mcp add --transport http postiz {{MCP_URL}}/mcp --header "Authorization: Bearer SUA_API_KEY"
+\`\`\`
+
+> [!WARNING]
+> Conexões por chave de API não aprovam posts, não editam a marca e não mexem em ads (recursos Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
+
+## Teste a conexão
+
+Depois de conectar, envie esta primeira mensagem ao Claude:
+
+> Meu Postiz está configurado?
+
+> [!NOTE]
+> A verificação guiada da configuração (\`setupStatusTool\`) é **Em breve**. Por enquanto, o Claude responde com o que consegue ler hoje, como a marca e a lista de canais.
+`,
+};
+
+export const mcpActionsPage: HelpPage = {
+  slug: 'mcp-acoes',
+  title: 'O que o MCP pode fazer',
+  body: `# O que o MCP pode fazer
+
+Todas as ações que o Claude executa no Postiz, com exemplos de pedido e o que ainda está por vir.
+
+Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o Claude não consegue fazer isso agora. A coluna Confirmação indica se a ação pede confirmação extra.
+
+> [!NOTE]
+> As ferramentas \`generateImageTool\`, \`generateVideoTool\`, \`videoStatusTool\`, \`generateVideoOptions\`, \`videoFunctionTool\`, \`clippingTool\` e \`clippingStatusTool\` não aparecem no conector do diretório do Claude, mas aparecem nas URLs diretas (veja [Conectar ao Claude](/help/mcp-conectar)).
+
+## Configuração
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Verificar o que falta configurar (marca, canais, contas de ads) | "Meu Postiz está configurado?" | \`setupStatusTool\` | Em breve | — |
+
+## Marca
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Ler a voz, o posicionamento, a identidade visual e os produtos | "Resuma o tom de voz da minha marca" | \`brandContextTool\` | Disponível | — |
+| Escrever e atualizar a Central da Marca conversando | "Anote que nosso público é de pequenas lojas" | — | Em breve | — |
+
+## Canais
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Listar os clientes (grupos) | "Quais clientes eu tenho?" | \`groupList\` | Disponível | — |
+| Listar os canais, com filtro por cliente | "Quais canais estão conectados?" | \`integrationList\` | Disponível | — |
+| Gerar o link para conectar um novo canal | "Quero conectar minha página do LinkedIn" | \`integrationConnectTool\` | Disponível | — |
+| Ver as regras e os campos de cada canal antes de postar | "Que campos o YouTube exige?" | \`integrationSchema\` | Disponível | — |
+| Buscar dados do canal usados nas configurações, como ids ou resultados de busca | "Busque o quadro do Pinterest chamado Receitas" | \`triggerTool\` | Disponível | — |
+| Conectar contas de ads (Meta e Google) | "Conecte minha conta de anúncios" | — | Em breve | — |
+
+## Mídia e arte
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Listar a biblioteca de mídia | "Mostre as últimas imagens da biblioteca" | \`mediaListTool\` | Disponível | — |
+| Enviar uma imagem ou vídeo a partir de uma URL pública | "Suba esta imagem: https://exemplo.com/foto.png" | \`uploadFromUrlTool\` | Disponível | — |
+| Abrir o widget para enviar arquivos do seu computador | "Quero enviar uma foto do meu computador" | \`uploadWidgetTool\` | Disponível | — |
+| Ver os arquivos enviados pelo widget | "Já terminei de enviar" | \`uploadWidgetStatusTool\` | Disponível | — |
+| Verificar se uma mídia terminou de ser ajustada | "A mídia já está pronta?" | \`mediaStatusTool\` | Disponível | — |
+| Gerar uma imagem com IA | "Crie uma imagem de um café com folhas de outono" | \`generateImageTool\` | Disponível | — |
+| Montar a arte do post com o logo, as cores e as fontes da marca | "Crie a arte do post de sexta" | \`renderArtTool\` | Em breve | — |
+
+## Posts e aprovações
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Listar posts entre duas datas | "O que está agendado para a semana que vem?" | \`postsListTool\` | Disponível | — |
+| Criar um rascunho, agendar ou publicar agora | "Agende um post no Instagram amanhã às 10h" | \`integrationSchedulePostTool\` | Disponível | — |
+| Alterar as configurações de um post que não foi publicado | "Mude o título do vídeo do YouTube" | \`postSettingsTool\` | Disponível | — |
+| Trocar as mídias de um post que não foi publicado | "Troque a imagem desse post" | \`postAttachmentsTool\` | Disponível | — |
+| Excluir um post | "Apague o post de ontem no LinkedIn" | \`deletePostTool\` | Disponível | — |
+| Aprovar um post na conversa | "Pode aprovar esse post" | — | Em breve | dupla, na conversa |
+| Enviar um post para a fila de Aprovações | "Deixe esse post aguardando aprovação" | — | Em breve | — |
+| Aprovar depois um post que está em espera | "Aprove o post que ficou aguardando" | — | Em breve | dupla, na conversa |
+
+## Análises
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Ver as métricas de um canal | "Como foram os seguidores do Instagram esta semana?" | \`integrationAnalyticsTool\` | Disponível | — |
+| Ver as métricas de um post publicado | "Quantas curtidas teve o post de ontem?" | \`postAnalyticsTool\` | Disponível | — |
+
+## Ads
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Listar as campanhas de ads e seus resultados | "Como estão minhas campanhas?" | \`adCampaignListTool\` | Em breve | — |
+| Criar o rascunho de uma campanha para um administrador aprovar | "Monte uma campanha para o lançamento" | \`adCampaignDraftTool\` | Em breve | admin no app |
+| Pausar uma campanha ativa | "Pause a campanha de verão" | \`adCampaignPauseTool\` | Em breve | dupla, na conversa |
+| Propor melhorias em uma campanha | "Sugira ajustes na campanha de verão" | — | Em breve | admin no app |
+
+## Vídeo e clipping
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Ver os tipos de vídeo que podem ser gerados | "Que tipos de vídeo você consegue gerar?" | \`generateVideoOptions\` | Disponível | — |
+| Buscar dados extras de um tipo de vídeo, como a voz | "Quais vozes posso usar?" | \`videoFunctionTool\` | Disponível | — |
+| Gerar um vídeo com IA | "Gere um vídeo curto do nosso produto" | \`generateVideoTool\` | Disponível | — |
+| Acompanhar a geração do vídeo | "O vídeo já ficou pronto?" | \`videoStatusTool\` | Disponível | — |
+| Transformar um vídeo longo do YouTube em cortes curtos com legenda | "Faça cortes deste vídeo: https://youtu.be/exemplo" | \`clippingTool\` | Disponível | — |
+| Acompanhar o clipping e pegar os cortes | "Como está o clipping?" | \`clippingStatusTool\` | Disponível | — |
+
+Hoje o Claude cria o post e o agenda ou publica na hora que você pedir. A confirmação dupla e a fila de Aprovações pelo MCP chegam com os recursos marcados como Em breve. Saiba mais em [MCP e Claude](/help/mcp).
+`,
+};
+
+export const mcpExamplesPage: HelpPage = {
+  slug: 'mcp-exemplos',
+  title: 'Exemplos de conversa',
+  body: `# Exemplos de conversa
+
+Pedidos reais que você pode fazer ao Claude, com o que acontece em cada um.
+
+Os exemplos marcados com **Em breve** mostram como será quando o recurso chegar. Hoje o Claude não os executa. Veja a lista completa em [O que o MCP pode fazer](/help/mcp-acoes).
+
+## 1. Verificar a configuração (Em breve)
+
+> **Você:** Meu Postiz está configurado?
+>
+> **Claude:** Sua marca está preenchida e você tem 3 canais conectados, mas falta conectar uma conta de ads. Quer começar por ela?
+
+Hoje o Claude responde com o que consegue ler (marca e canais). A verificação guiada, que segue a ordem marca, canais e contas de ads, chega com a \`setupStatusTool\`.
+
+## 2. Escrever uma semana de posts
+
+> **Você:** Escreva 5 posts para o Instagram da próxima semana sobre o lançamento do nosso novo sabor, e deixe como rascunho.
+>
+> **Claude:** Li o tom de voz da marca e criei 5 rascunhos, de segunda a sexta às 10h. Você pode abrir cada um no calendário para revisar.
+
+Disponível hoje. O Claude usa \`brandContextTool\` e \`integrationSchedulePostTool\` com o tipo rascunho, que não publica nada.
+
+## 3. Criar uma arte (Em breve)
+
+> **Você:** Crie a arte do post de sexta, no formato 1080x1350.
+>
+> **Claude:** Montei a arte com o logo, as cores e a fonte da marca. Veja o resultado e me diga se posso usá-la no post.
+
+Hoje você pode gerar uma imagem com IA (\`generateImageTool\`) ou enviar a sua (\`uploadFromUrlTool\` ou \`uploadWidgetTool\`). A arte com a identidade da marca chega com a \`renderArtTool\`.
+
+## 4. Aprovar um post com confirmação dupla (Em breve)
+
+> **Você:** Agende esse post para amanhã às 9h.
+>
+> **Claude:** Aqui está o resumo: texto, canais e horário. Confirma que este post está aprovado e pode ser agendado?
+>
+> **Você:** Sim.
+>
+> **Claude:** Agendado.
+
+Só administradores aprovam na conversa, e só em conexões por OAuth. Para os demais, o post vai para a fila de Aprovações como em espera.
+
+## 5. Enviar um post para a fila (Em breve)
+
+> **Você:** Deixe esse post aguardando aprovação.
+>
+> **Claude:** Enviei para a fila de Aprovações. Um administrador pode aprová-lo no app ou em outra conversa.
+
+Um post na fila tem um texto e uma imagem. Posts com textos diferentes por canal, várias mídias ou threads precisam ser aprovados na hora ou simplificados.
+
+## 6. Consultar métricas
+
+> **Você:** Como foi o desempenho do Instagram nos últimos dias?
+>
+> **Claude:** Aqui estão os seguidores, as impressões e o engajamento do canal no período.
+
+Disponível hoje, com \`integrationList\` e \`integrationAnalyticsTool\`. Para um post específico, o Claude usa \`postAnalyticsTool\`. Os números de ads chegam com as ferramentas de Ads.
+
+## 7. Pausar um anúncio (Em breve)
+
+> **Você:** Pause a campanha de verão.
+>
+> **Claude:** Vou pausar a campanha de verão, que hoje gasta R$ 50 por dia. Confirma?
+>
+> **Você:** Confirmo.
+>
+> **Claude:** Campanha pausada.
+
+Só administradores pausam, por OAuth, e com confirmação dupla. Aprovar, iniciar, retomar e mudar o limite de gasto são feitos apenas no app.
+
+## 8. Transformar um vídeo em cortes
+
+> **Você:** Faça cortes deste vídeo do YouTube para o TikTok: https://youtu.be/exemplo
+>
+> **Claude:** Antes de começar: você prefere que o vídeo horizontal preencha o corte com desfoque ao fundo ou cortando as laterais?
+
+Disponível hoje nas URLs diretas (o conector do diretório do Claude não inclui o clipping). O Claude acompanha o andamento com \`clippingStatusTool\`.
+`,
+};

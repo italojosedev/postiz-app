@@ -25,6 +25,6 @@ Você cria um post, escolhe os canais e o horário, e o Postiz publica na hora c
 
 ## Use o Postiz com o Claude
 
-Você pode conectar o Postiz ao Claude para consultar e organizar seu conteúdo conversando. As páginas desta seção explicam como conectar e o que é possível fazer.
+Você pode conectar o Postiz ao Claude para consultar e organizar seu conteúdo conversando. Veja [MCP e Claude](/help/mcp) para entender como conectar e o que é possível fazer.
 `,
 };

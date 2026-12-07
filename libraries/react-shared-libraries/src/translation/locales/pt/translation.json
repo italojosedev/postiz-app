@@ -1182,5 +1182,6 @@
   "agent_approval_details": "Detalhes",
   "agent_approval_approve": "Aprovar",
   "agent_approval_decline": "Recusar",
-  "help": "Ajuda"
+  "help": "Ajuda",
+  "mcp_help_link": "Veja tudo o que o MCP pode fazer"
 }
