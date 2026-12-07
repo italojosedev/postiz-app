@@ -16,7 +16,7 @@ import {
   SalesDnsStatus,
   SalesMailboxView,
   useMailboxes,
-  useReplies,
+  useMailboxSummary,
   useSalesActions,
 } from '@gitroom/frontend/components/sales/sales.hooks';
 import { failureReason } from '@gitroom/frontend/components/sales/sales.format';
@@ -399,21 +399,12 @@ export const Mailboxes: FC = () => {
   const user = useUser();
   const admin = user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
   const { data } = useMailboxes();
-  const { data: replies } = useReplies({ days: 1 });
+  const { data: summary } = useMailboxSummary();
   const [open, setOpen] = useState(false);
 
   const rows = data ?? [];
-  const cap = rows.reduce((sum, row) => sum + row.dailyCap, 0);
-  const sent = rows.reduce((sum, row) => sum + row.sentToday, 0);
-  // the list has each mailbox's rate and not its counts, so this is their mean
-  const bounce = rows.length
-    ? rows.reduce((sum, row) => sum + row.bounceRate7d, 0) / rows.length
-    : 0;
-  const polled = rows
-    .map((row) => row.lastPolledAt)
-    .filter((at): at is string => !!at)
-    .sort()
-    .pop();
+  const bounce = summary?.bounceRate7d ?? 0;
+  const polled = summary?.lastPolledAt;
   const showForm = admin && !!data && (!rows.length || open);
 
   const filters = (
@@ -473,9 +464,9 @@ export const Mailboxes: FC = () => {
           <div className="flex gap-[12px]">
             <Kpi
               label={t('sales_mailbox_kpi_sent', 'Sent today')}
-              value={`${sent} / ${cap}`}
+              value={`${summary?.sentToday ?? 0} / ${summary?.totalCap ?? 0}`}
               note={t('sales_mailbox_kpi_count', '{{n}} mailboxes', {
-                n: rows.length,
+                n: summary?.mailboxes ?? 0,
               })}
             />
             <Kpi
@@ -489,8 +480,8 @@ export const Mailboxes: FC = () => {
               )}
             />
             <Kpi
-              label={t('sales_mailbox_kpi_replies', 'Replies read, 24 hours')}
-              value={String(replies?.length ?? 0)}
+              label={t('sales_mailbox_kpi_replies', 'Replies read today')}
+              value={String(summary?.repliesToday ?? 0)}
               note={
                 polled
                   ? t('sales_mailbox_last_check', 'Last check {{time}}', {

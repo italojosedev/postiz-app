@@ -166,6 +166,7 @@ describe('SalesController', () => {
     ['updatePlan', RequestMethod.PUT, '/plans/:id'],
     ['deletePlan', RequestMethod.DELETE, '/plans/:id'],
     ['mailboxes', RequestMethod.GET, '/mailboxes'],
+    ['mailboxSummary', RequestMethod.GET, '/mailboxes/summary'],
     ['connectMailbox', RequestMethod.POST, '/mailboxes'],
     ['updateMailbox', RequestMethod.PUT, '/mailboxes/:id'],
     ['testMailbox', RequestMethod.POST, '/mailboxes/:id/test'],
@@ -376,6 +377,26 @@ describe('SalesController', () => {
     expect(bodies[0]).toEqual([view]);
   });
 
+  it('the mailbox summary is open to a USER and holds no credentials', async () => {
+    const summary = {
+      mailboxes: 2,
+      sentToday: 12,
+      totalCap: 60,
+      bounceRate7d: 0.004,
+      repliesToday: 3,
+      lastPolledAt: '2026-12-06T10:00:00.000Z',
+    };
+    const mailboxes = stub<SalesMailboxService>();
+    mailboxes.summary.mockResolvedValue(summary);
+    const { controller } = build({ mailboxes });
+
+    const body = await controller.mailboxSummary(orgAs('USER'));
+
+    expect(body).toEqual(summary);
+    expect(mailboxes.summary).toHaveBeenCalledWith('org');
+    expect(JSON.stringify(body)).not.toMatch(/credentials|password|secret/i);
+  });
+
   it('a USER can approve the outbox', async () => {
     const outbox = stub<SalesOutboxService>();
     const { controller } = build({ outbox });
@@ -517,13 +538,11 @@ describe('SalesController', () => {
       {} as never
     ) as any;
     real._cnpjProvider = vi.fn().mockResolvedValue('cnpja');
-    real.estimate = vi
-      .fn()
-      .mockResolvedValue({
-        passesFree: false,
-        passesHard: false,
-        noKey: false,
-      });
+    real.estimate = vi.fn().mockResolvedValue({
+      passesFree: false,
+      passesHard: false,
+      noKey: false,
+    });
     real._refusal = vi.fn().mockReturnValue(null);
 
     const err = await errorOf(() =>

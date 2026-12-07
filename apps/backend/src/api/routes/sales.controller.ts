@@ -489,6 +489,12 @@ export class SalesController {
     return this._mailboxService.mailboxes(org.id);
   }
 
+  // before the /mailboxes/:id routes
+  @Get('/mailboxes/summary')
+  async mailboxSummary(@GetOrgFromRequest() org: Organization) {
+    return this._mailboxService.summary(org.id);
+  }
+
   @Post('/mailboxes')
   async connectMailbox(
     @GetOrgFromRequest() org: Organization,

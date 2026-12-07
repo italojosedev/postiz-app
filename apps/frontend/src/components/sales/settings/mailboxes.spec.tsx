@@ -19,7 +19,7 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
 const state = vi.hoisted(() => ({
   role: 'ADMIN',
   mailboxes: [] as any[],
-  replies: [] as any[],
+  summary: undefined as any,
 }));
 const connectMailbox = vi.hoisted(() => vi.fn());
 const updateMailbox = vi.hoisted(() => vi.fn());
@@ -61,7 +61,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
     typeof import('@gitroom/frontend/components/sales/sales.hooks')
   >()),
   useMailboxes: () => ({ data: state.mailboxes, mutate: vi.fn() }),
-  useReplies: () => ({ data: state.replies }),
+  useMailboxSummary: () => ({ data: state.summary }),
   useSalesActions: () => ({
     connectMailbox,
     updateMailbox,
@@ -106,7 +106,14 @@ describe('mailboxes', () => {
   beforeEach(() => {
     state.role = 'ADMIN';
     state.mailboxes = [];
-    state.replies = [];
+    state.summary = {
+      mailboxes: 1,
+      sentToday: 18,
+      totalCap: 30,
+      bounceRate7d: 0.009,
+      repliesToday: 5,
+      lastPolledAt: '2026-12-06T10:00:00.000Z',
+    };
     connectMailbox.mockResolvedValue({ ok: true, data: mailbox() });
   });
   afterEach(() => {
@@ -225,15 +232,35 @@ describe('mailboxes', () => {
     expect(screen.getByText('DMARC').getAttribute('data-dns')).toBe('unknown');
   });
 
-  it('shows the totals and the near-cap note', () => {
-    state.mailboxes = [
-      mailbox(),
-      mailbox({ id: 'm2', address: 'b@x.com', sentToday: 26 }),
-    ];
+  it('shows the near-cap note', () => {
+    state.mailboxes = [mailbox({ sentToday: 26 })];
     render(<Mailboxes />);
 
-    expect(screen.getByText('44 / 60')).toBeTruthy();
     expect(screen.getByText('4 left, the rest go tomorrow')).toBeTruthy();
+  });
+
+  it('the bounce KPI uses the weighted rate from the summary', () => {
+    // 1 of 1 bounced on one mailbox and 0 of 500 on the other: the rows alone
+    // would average 50%, the server's weighted rate is 0.2%
+    state.mailboxes = [
+      mailbox({ bounceRate7d: 1 }),
+      mailbox({ id: 'm2', address: 'b@x.com', bounceRate7d: 0 }),
+    ];
+    state.summary = {
+      mailboxes: 2,
+      sentToday: 44,
+      totalCap: 60,
+      bounceRate7d: 1 / 501,
+      repliesToday: 7,
+      lastPolledAt: null,
+    };
+    render(<Mailboxes />);
+
+    expect(screen.getByText('0.2%').className).toContain('text-[#32d583]');
+    expect(screen.queryByText('50.0%')).toBeNull();
+    expect(screen.getByText('44 / 60')).toBeTruthy();
+    expect(screen.getByText('7')).toBeTruthy();
+    expect(screen.getByText('Not checked yet')).toBeTruthy();
   });
 
   it('a USER sees no Connect form', () => {

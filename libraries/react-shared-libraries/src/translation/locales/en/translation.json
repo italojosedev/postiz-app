@@ -2128,7 +2128,7 @@
   "sales_mailbox_kpi_count": "{{n}} mailboxes",
   "sales_mailbox_kpi_bounce": "Bounce rate, 7 days",
   "sales_mailbox_kpi_bounce_note": "A mailbox pauses itself above 2% in a day",
-  "sales_mailbox_kpi_replies": "Replies read, 24 hours",
+  "sales_mailbox_kpi_replies": "Replies read today",
   "sales_mailbox_last_check": "Last check {{time}}",
   "sales_mailbox_no_check": "Not checked yet",
   "sales_mailbox_connected_title": "Connected",

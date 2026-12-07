@@ -432,6 +432,15 @@ export interface SalesMailboxView {
   lastPolledAt: string | null;
 }
 
+export interface SalesMailboxSummary {
+  mailboxes: number;
+  sentToday: number;
+  totalCap: number;
+  bounceRate7d: number;
+  repliesToday: number;
+  lastPolledAt: string | null;
+}
+
 export interface SalesMailboxBody {
   address: string;
   fromName: string;
@@ -745,6 +754,12 @@ export const useSalesSuppression = () => {
 export const useMailboxes = () => {
   const load = useSalesLoad();
   return useSWR<SalesMailboxView[]>('/sales/mailboxes', load);
+};
+
+// The mailbox actions refresh this key too: it starts with /sales/mailboxes
+export const useMailboxSummary = () => {
+  const load = useSalesLoad();
+  return useSWR<SalesMailboxSummary>('/sales/mailboxes/summary', load);
 };
 
 export const useSequences = () => {
