@@ -91,7 +91,6 @@ type Deps = {
   outbox: SalesOutboxService;
   replies: SalesReplyService;
   privacy: SalesPrivacyService;
-  ibge: IbgeDirectory;
 };
 
 const build = (over: Partial<Deps> = {}) => {
@@ -103,7 +102,6 @@ const build = (over: Partial<Deps> = {}) => {
     outbox: stub<SalesOutboxService>(),
     replies: stub<SalesReplyService>(),
     privacy: stub<SalesPrivacyService>(),
-    ibge: stub<IbgeDirectory>(),
     ...over,
   };
   return {
@@ -115,8 +113,7 @@ const build = (over: Partial<Deps> = {}) => {
       deps.sequences,
       deps.outbox,
       deps.replies,
-      deps.privacy,
-      deps.ibge
+      deps.privacy
     ),
   };
 };
@@ -544,6 +541,7 @@ describe('SalesController', () => {
       {} as never,
       { memberRole: async () => 'ADMIN' } as never,
       { get: () => undefined } as never,
+      {} as never,
       {} as never
     );
     const { controller } = build({ prospect: real });
@@ -558,12 +556,16 @@ describe('SalesController', () => {
     expect(key.getStatus()).toBe(404);
   });
 
-  it('a search by CNAE without the IBGE directory is a 503', async () => {
+  it('a search by CNAE is a 503 when the IBGE list cannot be read', async () => {
+    const ibge = new IbgeDirectory();
+    vi.spyOn(ibge, 'fetch').mockRejectedValue(new Error('IBGE is down'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const real = new ProspectService(
       {} as never,
       {} as never,
       {} as never,
-      {} as never
+      {} as never,
+      ibge
     ) as any;
     real._cnpjProvider = vi.fn().mockResolvedValue('cnpja');
     real.estimate = vi.fn().mockResolvedValue({
@@ -585,19 +587,19 @@ describe('SalesController', () => {
     expect(err.getStatus()).toBe(503);
   });
 
-  it('the IBGE routes pass the text and answer from the directory', async () => {
-    const ibge = stub<IbgeDirectory>();
-    ibge.municipalities.mockResolvedValue([
+  it('the IBGE routes pass the text to the prospect service', async () => {
+    const prospect = stub<ProspectService>();
+    prospect.municipalities.mockResolvedValue([
       { code: '3550308', name: 'Sao Paulo', state: 'SP' },
     ]);
-    const { controller } = build({ ibge });
+    const { controller } = build({ prospect });
 
     expect(await controller.ibgeMunicipalities({ q: 'sao' })).toEqual([
       { code: '3550308', name: 'Sao Paulo', state: 'SP' },
     ]);
     await controller.ibgeCnaes({ q: '5611' });
-    expect(ibge.municipalities).toHaveBeenCalledWith('sao');
-    expect(ibge.cnaes).toHaveBeenCalledWith('5611');
+    expect(prospect.municipalities).toHaveBeenCalledWith('sao');
+    expect(prospect.cnaes).toHaveBeenCalledWith('5611');
   });
 
   it('a sequence preview and the default steps reach the service', async () => {

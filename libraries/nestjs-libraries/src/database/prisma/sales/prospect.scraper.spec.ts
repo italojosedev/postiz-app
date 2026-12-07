@@ -16,6 +16,7 @@ import {
   createSalesOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
 import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
@@ -52,7 +53,13 @@ describe('Free scraper source', () => {
   beforeAll(async () => {
     process.env.JWT_SECRET = process.env.JWT_SECRET || 'prospect-scraper-spec';
     ctx = await createSalesOrgs();
-    service = new ProspectService(ctx.prospect, ctx.sales, manager, temporal);
+    service = new ProspectService(
+      ctx.prospect,
+      ctx.sales,
+      manager,
+      temporal,
+      {} as IbgeDirectory
+    );
   });
 
   beforeEach(() => {

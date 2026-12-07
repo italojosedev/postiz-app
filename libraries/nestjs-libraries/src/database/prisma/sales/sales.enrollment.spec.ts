@@ -17,6 +17,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
@@ -73,7 +74,8 @@ describe('Sales enrollment', () => {
       ctx.prospect,
       ctx.sales,
       {} as ProspectSourceManager,
-      {} as TemporalService
+      {} as TemporalService,
+      {} as IbgeDirectory
     );
     service = new SalesSequenceService(
       ctx.outreach,

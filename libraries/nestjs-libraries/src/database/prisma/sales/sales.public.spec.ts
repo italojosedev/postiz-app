@@ -12,6 +12,7 @@ import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sal
 import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { SalesChannelManager } from '@gitroom/nestjs-libraries/sales-channels/sales.channel.manager';
@@ -51,7 +52,8 @@ describe('SalesOutboxService public links', () => {
       ctx.prospect,
       ctx.sales,
       { list: () => [] } as unknown as ProspectSourceManager,
-      {} as TemporalService
+      {} as TemporalService,
+      {} as IbgeDirectory
     );
     const sequences = new SalesSequenceService(
       ctx.outreach,

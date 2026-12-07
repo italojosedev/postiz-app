@@ -340,8 +340,7 @@ export class ProspectService {
     private _salesRepository: SalesRepository,
     private _prospectSourceManager: ProspectSourceManager,
     private _temporalService: TemporalService,
-    // Only the search by CNAE and city reads the IBGE lists
-    private _ibgeDirectory?: IbgeDirectory
+    private _ibgeDirectory: IbgeDirectory
   ) {}
 
   private _month() {
@@ -739,6 +738,16 @@ export class ProspectService {
     });
   }
 
+  // The IBGE cities and CNAEs the search by CNAE and city picks from. A list
+  // that cannot be read is a 503
+  municipalities(q: string) {
+    return this._ibgeDirectory.municipalities(q);
+  }
+
+  cnaes(q: string) {
+    return this._ibgeDirectory.cnaes(q);
+  }
+
   // A search by CNAE and city, through the organization's CNPJ source, runs
   // in the same workflow as a search on Google
   private async _startCnpjSearch(
@@ -768,9 +777,6 @@ export class ProspectService {
       return { ok: false, reason, estimate };
     }
 
-    if (!this._ibgeDirectory) {
-      throw new HttpException('The IBGE list is not available right now', 503);
-    }
     const city = await this._ibgeDirectory.municipality(body.municipalityCode);
     if (!city) {
       throw new HttpException('City not found', 400);

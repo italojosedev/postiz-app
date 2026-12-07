@@ -19,6 +19,7 @@ import {
   createSalesOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import { SalesPrivacyRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.repository';
@@ -71,7 +72,8 @@ describe('Sales privacy (LGPD)', () => {
       ctx.prospect,
       ctx.sales,
       {} as ProspectSourceManager,
-      {} as TemporalService
+      {} as TemporalService,
+      {} as IbgeDirectory
     );
     sales = new SalesService(prospect, ctx.sales, ctx.outreach);
     const organizations = {

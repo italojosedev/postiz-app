@@ -28,6 +28,7 @@ import {
   SHARED_HOSTS,
   WEBSITE_MAX_BYTES,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
 import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
@@ -107,7 +108,13 @@ describe('ProspectService search', () => {
   beforeAll(async () => {
     process.env.JWT_SECRET = process.env.JWT_SECRET || 'prospect-search-spec';
     ctx = await createSalesOrgs();
-    service = new ProspectService(ctx.prospect, ctx.sales, manager, temporal);
+    service = new ProspectService(
+      ctx.prospect,
+      ctx.sales,
+      manager,
+      temporal,
+      {} as IbgeDirectory
+    );
     for (const org of [ctx.a.id, ctx.b.id]) {
       await ctx.prospect.saveAccount(
         org,

@@ -22,7 +22,6 @@ import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/
 import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
 import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
 import { SalesPrivacyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.service';
-import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import {
   SalesCnpjProviderDto,
   SalesGoogleKeyDto,
@@ -90,8 +89,7 @@ export class SalesController {
     private _sequenceService: SalesSequenceService,
     private _outboxService: SalesOutboxService,
     private _replyService: SalesReplyService,
-    private _privacyService: SalesPrivacyService,
-    private _ibgeDirectory: IbgeDirectory
+    private _privacyService: SalesPrivacyService
   ) {}
 
   // The Google key, the settings, the opt-out list and deletes stay with the
@@ -183,12 +181,12 @@ export class SalesController {
 
   @Get('/ibge/municipalities')
   async ibgeMunicipalities(@Query() query: SalesIbgeQueryDto) {
-    return this._ibgeDirectory.municipalities(query.q);
+    return this._prospectService.municipalities(query.q);
   }
 
   @Get('/ibge/cnaes')
   async ibgeCnaes(@Query() query: SalesIbgeQueryDto) {
-    return this._ibgeDirectory.cnaes(query.q);
+    return this._prospectService.cnaes(query.q);
   }
 
   @Get('/settings')

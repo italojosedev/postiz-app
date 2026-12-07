@@ -10,6 +10,7 @@ import {
 } from 'vitest';
 import dayjs from 'dayjs';
 import { ModuleRef } from '@nestjs/core';
+import { HttpException } from '@nestjs/common';
 import { SalesPlan } from '@prisma/client';
 import { TemporalService } from 'nestjs-temporal-core';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
@@ -419,6 +420,24 @@ describe('CNPJ search by CNAE and city', () => {
   });
 
   describe('Service', () => {
+    it('the IBGE lookups go through the service, and a list that is down is a 503', async () => {
+      vi.spyOn(ibge, 'municipalities').mockResolvedValue([
+        { code: '3550308', name: 'São Paulo', state: 'SP' },
+      ]);
+      vi.spyOn(ibge, 'cnaes').mockRejectedValue(
+        new HttpException('The IBGE list is not available right now', 503)
+      );
+
+      expect(await service.municipalities('sao')).toEqual([
+        { code: '3550308', name: 'São Paulo', state: 'SP' },
+      ]);
+      expect(ibge.municipalities).toHaveBeenCalledWith('sao');
+      await expect(service.cnaes('5611')).rejects.toMatchObject({
+        status: 503,
+        message: 'The IBGE list is not available right now',
+      });
+    });
+
     it('a CNPJ search without a connected source is refused', async () => {
       await expect(
         service.startSearch(ctx.b.id, ctx.b.user, {
