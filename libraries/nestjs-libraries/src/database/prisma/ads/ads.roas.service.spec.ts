@@ -185,9 +185,11 @@ describe('AdsRoasService', () => {
 
   it('a campaign younger than 48 hours is not judged', async () => {
     await ctx.seedSalesSource(ctx.a.id);
-    const young = await campaign({ startedHoursAgo: 47 });
+    // started after the window opened (12:00 on the 13th): 48 hours ago at
+    // 12:30 is still too young
+    const young = await campaign({ startedHoursAgo: 48 });
     await spend(young, 10, 1000);
-    const old = await campaign({ startedHoursAgo: 48 });
+    const old = await campaign({ startedHoursAgo: 48.5 });
     await spend(old, 10, 1000);
 
     expect(await roas.check(ctx.a.id)).toEqual({ alerted: [old] });
@@ -366,5 +368,58 @@ describe('AdsRoasService', () => {
     // the banner shows while the campaign is ACTIVE
     await ads.pause(ctx.a.admin, paused);
     expect((await ads.get(ctx.a.admin, paused)).losingMoney).toBeNull();
+  });
+
+  // At 12:30 the window is the 48 whole hours [10:00 on the 13th, 12:00 on
+  // the 15th): the hour still running counts next hour, like the chart
+  describe('the window is 48 whole hours', () => {
+    it('spend of hour H-48 counts, of the running hour H does not', async () => {
+      const source = await ctx.seedSalesSource(ctx.a.id);
+      const id = await campaign();
+      await spend(id, 48, 1000);
+      await spend(id, 0, 99000);
+      await order(source, id, 24, 600);
+
+      expect(await roas.check(ctx.a.id)).toEqual({ alerted: [id] });
+      expect((await alerts(id))[0].data).toMatchObject({
+        spentCents: 1000,
+        revenueCents: 600,
+      });
+    });
+
+    it('an order at H-48:10 counts, one at H:10 does not', async () => {
+      const source = await ctx.seedSalesSource(ctx.a.id);
+      const id = await campaign();
+      await spend(id, 10, 1000);
+      await ctx.seedOrder(source, {
+        campaign: id,
+        paidAt: new Date(hour(48).getTime() + 10 * 60 * 1000),
+        amountCents: 400,
+      });
+      await ctx.seedOrder(source, {
+        campaign: id,
+        paidAt: new Date(hour(0).getTime() + 10 * 60 * 1000),
+        amountCents: 5000,
+      });
+
+      expect(await roas.check(ctx.a.id)).toEqual({ alerted: [id] });
+      expect((await alerts(id))[0].data).toMatchObject({
+        spentCents: 1000,
+        revenueCents: 400,
+      });
+    });
+
+    it('spend and revenue are read over the same aligned range', async () => {
+      await ctx.seedSalesSource(ctx.a.id);
+      const id = await campaign();
+      const totals = vi.spyOn(ctx.metrics, 'campaignTotals');
+      const confirmed = vi.spyOn(ctx.sales, 'confirmed');
+
+      await roas.check(ctx.a.id);
+
+      const range = [hour(48), hour(0)];
+      expect(totals).toHaveBeenCalledWith([id], ...range);
+      expect(confirmed).toHaveBeenCalledWith([id], ...range);
+    });
   });
 });

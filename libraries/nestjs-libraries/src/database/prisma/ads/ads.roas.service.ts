@@ -8,7 +8,8 @@ import { adRoas } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metric
 import { AdLosingMoneyChoice } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 // C3-11: what the loss alert watches, and how long a choice silences it
-const WINDOW = 48 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const WINDOW = 48 * HOUR;
 
 export type AdLosingMoneyResult =
   | { ok: true }
@@ -40,8 +41,10 @@ export class AdsRoasService {
       return { alerted };
     }
 
-    const now = new Date();
-    const from = new Date(now.getTime() - WINDOW);
+    // 48 whole hours, like the ROAS chart: the hour still running is
+    // counted next hour, so spend and revenue cover the same hours
+    const to = new Date(Math.floor(Date.now() / HOUR) * HOUR);
+    const from = new Date(to.getTime() - WINDOW);
     const campaigns = await this._adsRepository.salesCampaigns(orgId, from);
     if (!campaigns.length) {
       return { alerted };
@@ -51,9 +54,9 @@ export class AdsRoasService {
     const spent = await this._adsMetricsRepository.campaignTotals(
       ids,
       from,
-      now
+      to
     );
-    const confirmed = await this._adsSalesRepository.confirmed(ids, from, now);
+    const confirmed = await this._adsSalesRepository.confirmed(ids, from, to);
     const alerts = await this._adsRepository.losingMoneyAlerts(ids);
     for (const campaign of campaigns) {
       // none while the last one waits for a choice or was chosen less than
@@ -74,7 +77,7 @@ export class AdsRoasService {
         organizationId: orgId,
         adCampaignId: campaign.id,
         kind: AdAlertKind.LOSING_MONEY,
-        key: `losing-money:${campaign.id}:${now.toISOString().slice(0, 13)}`,
+        key: `losing-money:${campaign.id}:${to.toISOString().slice(0, 13)}`,
         data: {
           roas: adRoas(revenueCents, spentCents),
           spentCents,
