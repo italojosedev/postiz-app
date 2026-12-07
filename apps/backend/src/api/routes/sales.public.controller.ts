@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Headers,
   HttpException,
   Param,
   Post,
@@ -34,9 +35,26 @@ export class SalesPublicController {
     res.redirect(302, url);
   }
 
+  // The List-Unsubscribe link, opened in a browser by a mail client without
+  // one-click unsubscribe, goes to the page that asks to confirm. The page's
+  // own fetch gets the sender as JSON
   @Get('/u/:messageId')
-  unsubscribeInfo(@Param('messageId') messageId: string) {
-    return this._salesOutboxService.unsubscribeInfo(messageId);
+  async unsubscribeInfo(
+    @Param('messageId') messageId: string,
+    @Headers('accept') accept: string | undefined,
+    @Res() res: Response
+  ) {
+    if (accept?.includes('text/html')) {
+      res.redirect(
+        302,
+        `${process.env.FRONTEND_URL}/p/unsubscribe/${encodeURIComponent(
+          messageId
+        )}`
+      );
+      return;
+    }
+
+    res.json(await this._salesOutboxService.unsubscribeInfo(messageId));
   }
 
   @Post('/u/:messageId')

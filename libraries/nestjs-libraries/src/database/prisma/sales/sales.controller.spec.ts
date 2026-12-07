@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common/constants';
 import { Organization, User } from '@prisma/client';
 import { SalesController } from '@gitroom/backend/api/routes/sales.controller';
+import { SalesPublicController } from '@gitroom/backend/api/routes/sales.public.controller';
 import { AdminController } from '@gitroom/backend/api/routes/admin.controller';
 import { SalesEnabledGuard } from '@gitroom/backend/services/auth/sales.enabled.guard';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
@@ -701,5 +702,53 @@ describe('SalesController', () => {
       enabled: true,
     });
     expect(organizations.setSalesEnabled).toHaveBeenCalledWith('org', true);
+  });
+});
+
+describe('SalesPublicController', () => {
+  const frontend = process.env.FRONTEND_URL;
+  const id = '0b7c4a52-6d1e-4c8f-9a3b-2f5e8d1c7a90';
+
+  afterEach(() => {
+    process.env.FRONTEND_URL = frontend;
+  });
+
+  const response = () => ({ redirect: vi.fn(), json: vi.fn() });
+
+  it('a browser opening the List-Unsubscribe link is sent to the page', async () => {
+    process.env.FRONTEND_URL = 'https://app.postiz.test';
+    const outbox = stub<SalesOutboxService>();
+    const res = response();
+
+    await new SalesPublicController(outbox).unsubscribeInfo(
+      id,
+      'text/html,application/xhtml+xml,*/*;q=0.8',
+      res as any
+    );
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      302,
+      `https://app.postiz.test/p/unsubscribe/${id}`
+    );
+    expect(res.json).not.toHaveBeenCalled();
+    expect(outbox.unsubscribeInfo).not.toHaveBeenCalled();
+  });
+
+  it("the page's own fetch still gets the sender as JSON", async () => {
+    const outbox = stub<SalesOutboxService>();
+    outbox.unsubscribeInfo.mockResolvedValue({ sender: 'Acme' });
+
+    for (const accept of ['application/json', undefined]) {
+      const res = response();
+      await new SalesPublicController(outbox).unsubscribeInfo(
+        id,
+        accept,
+        res as any
+      );
+
+      expect(res.json).toHaveBeenCalledWith({ sender: 'Acme' });
+      expect(res.redirect).not.toHaveBeenCalled();
+    }
+    expect(outbox.unsubscribeInfo).toHaveBeenCalledWith(id);
   });
 });
