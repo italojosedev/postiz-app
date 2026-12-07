@@ -13,7 +13,7 @@ Last update: 2026-12-07
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
-| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Plan written, waiting for approval, on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | In progress (tasks 1-8 done), on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
@@ -22,14 +22,14 @@ Last update: 2026-12-07
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | Data model (sales sources, orders, lead sources, leads), gateway contract, sales repository | Done, review pending | |
-| 2 | Stripe: restricted key, webhook created by Postiz, paid and refunded orders | Done, review pending | |
-| 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Done, review pending | |
-| 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Done, review pending | |
-| 5 | Sales and lead sources API, orders without tracking | Done, review pending | |
-| 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Done, review pending | |
-| 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Done, review pending | |
-| 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Done, review pending | |
+| 1 | Data model (sales sources, orders, lead sources, leads), gateway contract, sales repository | Done, review clean | `6305c20c` |
+| 2 | Stripe: restricted key, webhook created by Postiz, paid and refunded orders | Done, review clean | `f52d4c79` |
+| 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Done, review clean | `96b862ab` |
+| 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Done, review clean | `aff9cc95` |
+| 5 | Sales and lead sources API, orders without tracking | Done, review clean | `f63b49aa` |
+| 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Done, review clean | `1c43b61f` |
+| 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Done, 1 fix round | `fa56d5b7`, `a15fa74e` |
+| 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Done, 1 fix round | `ccc0b581`, `06fd3774`, `cd404b56` |
 | 9 | Purchases, ROAS and the loss alert on screen (frontend) | Not started | |
 | — | Final review of the whole branch, full test suite | Not started | |
 
