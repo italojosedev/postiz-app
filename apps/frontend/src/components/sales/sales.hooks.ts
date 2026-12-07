@@ -590,6 +590,15 @@ export type SalesReplyKind =
   | 'OUT_OF_OFFICE'
   | 'BOUNCE';
 
+// Copied from SalesReplyService: the days an opt-out detected from words can
+// be undone, and the kinds a person can still classify or link
+export const OPT_OUT_UNDO_DAYS = 7;
+export const REPLY_CLASSIFIABLE: SalesReplyKind[] = [
+  'NEW',
+  'INTERESTED',
+  'NOT_NOW',
+];
+
 export interface SalesReplyFilter {
   kind?: SalesReplyKind;
   days?: number;
