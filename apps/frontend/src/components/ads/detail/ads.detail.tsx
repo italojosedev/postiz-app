@@ -295,8 +295,8 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       endButton,
     ],
     // C2-7: it comes back when the limit allows it, never by Resume; it is
-    // edited while off, as a PAUSED one
-    OFF_LIMIT: [edit, pauseButton, endButton],
+    // edited while off, as a PAUSED one, with ACTIVE's order
+    OFF_LIMIT: [pauseButton, edit, endButton],
   };
   const pendingButtons =
     campaign.hasPendingChanges &&

@@ -445,7 +445,7 @@ describe('AdsDetail', () => {
     expect(screen.getByText('Resume')).toBeTruthy();
   });
 
-  it('an OFF_LIMIT campaign offers Edit, Pause and End, not Resume', async () => {
+  it('an OFF_LIMIT campaign offers Pause, Edit and End, not Resume', async () => {
     state.limits = [
       {
         organization: { id: 'o1', name: 'ALYA' },
@@ -492,7 +492,7 @@ describe('AdsDetail', () => {
         .getAllByRole('button')
         .map(({ textContent }) => textContent)
         .filter((label) => ['Edit', 'Pause', 'End'].includes(label || ''))
-    ).toEqual(['Edit', 'Pause', 'End']);
+    ).toEqual(['Pause', 'Edit', 'End']);
     // the 1st brings it back only if its budget fits the limit
     expect(
       screen.getByText(
@@ -511,7 +511,7 @@ describe('AdsDetail', () => {
     state.mobile = true;
     render(<AdsDetail campaign={{ ...approved(), status: 'OFF_LIMIT' }} />);
     expect(screen.getByTestId('ads-detail-footer').textContent).toBe(
-      'EditPauseEnd'
+      'PauseEditEnd'
     );
   });
 

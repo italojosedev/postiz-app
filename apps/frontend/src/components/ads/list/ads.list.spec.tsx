@@ -408,7 +408,7 @@ describe('AdsList results and the spending limit', () => {
     expect(text(banner)).toContain(
       `$600.00 for ${dayjs().format(
         'MMMM'
-      )} was reached today at 2:10 PM. Postiz turned off 2 campaigns on Meta and Google Ads. They come back on Jan 1, or as soon as an admin raises the limit.`
+      )} was reached today at 2:10 PM. Postiz turned off 2 campaigns on Meta and Google Ads. They come back on Jan 1 if their daily budget fits the monthly limit, or sooner if an admin raises the limit.`
     );
     // the rail card says when, and what went over
     expect(
@@ -439,7 +439,7 @@ describe('AdsList results and the spending limit', () => {
     state.off = [];
     render(<AdsList />);
     expect(text(screen.getByRole('alert'))).toContain(
-      'Postiz turned off 2 campaigns. They come back on Jan 1, or as soon as an admin raises the limit.'
+      'Postiz turned off 2 campaigns. They come back on Jan 1 if their daily budget fits the monthly limit, or sooner if an admin raises the limit.'
     );
     expect(text(screen.getByRole('alert'))).not.toContain(' on .');
   });
@@ -457,7 +457,7 @@ describe('AdsList results and the spending limit', () => {
     ];
     render(<AdsList />);
     expect(text(screen.getByRole('alert'))).toContain(
-      'Postiz turned off 1 campaign on Meta. It comes back on Jan 1, or as soon as an admin raises the limit.'
+      'Postiz turned off 1 campaign on Meta. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if an admin raises the limit.'
     );
   });
 
@@ -467,7 +467,7 @@ describe('AdsList results and the spending limit', () => {
     state.off = [];
     render(<AdsList />);
     expect(text(screen.getByRole('alert'))).toContain(
-      'Postiz turned off 1 campaign. It comes back on Jan 1, or as soon as an admin raises the limit.'
+      'Postiz turned off 1 campaign. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if an admin raises the limit.'
     );
   });
 

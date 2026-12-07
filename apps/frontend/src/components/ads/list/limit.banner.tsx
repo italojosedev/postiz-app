@@ -100,23 +100,23 @@ export const LimitReachedBanner: FC<{
               ? platforms
                 ? t(
                     'ads_limit_reached_text_one',
-                    '{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign on {{platforms}}. It comes back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                    '{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign on {{platforms}}. It comes back on {{resetsOn}} if its daily budget fits the monthly limit, or sooner if an admin raises the limit.',
                     values
                   )
                 : t(
                     'ads_limit_reached_text_no_platforms_one',
-                    '{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign. It comes back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                    '{{limit}} for {{month}} was reached {{when}}. Postiz turned off 1 campaign. It comes back on {{resetsOn}} if its daily budget fits the monthly limit, or sooner if an admin raises the limit.',
                     values
                   )
               : platforms
               ? t(
                   'ads_limit_reached_text',
-                  '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns on {{platforms}}. They come back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                  '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns on {{platforms}}. They come back on {{resetsOn}} if their daily budget fits the monthly limit, or sooner if an admin raises the limit.',
                   values
                 )
               : t(
                   'ads_limit_reached_text_no_platforms',
-                  '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns. They come back on {{resetsOn}}, or as soon as an admin raises the limit.',
+                  '{{limit}} for {{month}} was reached {{when}}. Postiz turned off {{n}} campaigns. They come back on {{resetsOn}} if their daily budget fits the monthly limit, or sooner if an admin raises the limit.',
                   values
                 )}
           </span>
