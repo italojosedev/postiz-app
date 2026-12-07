@@ -1,7 +1,9 @@
 import {
   AdCampaignStatus,
   AdCurrency,
+  AdMatch,
   AdPlatform,
+  AdSalesGateway,
   Prisma,
   Provider,
   Role,
@@ -13,6 +15,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
+import { AdsSalesRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sales.repository';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 export interface FixtureOrg {
@@ -54,10 +57,34 @@ export interface MetricHourSeed {
   clicks?: number;
 }
 
+export interface SalesSourceOverrides {
+  gateway?: AdSalesGateway;
+  deleted?: boolean;
+}
+
+export interface OrderSeed {
+  campaign?: string;
+  match?: AdMatch;
+  paidAt: Date;
+  amountCents: number;
+  refundedCents?: number;
+  platform?: AdPlatform;
+  variantCode?: string;
+}
+
+export interface LeadSeed {
+  campaign?: string;
+  match?: AdMatch;
+  createdAt: Date;
+  platform?: AdPlatform;
+  variantCode?: string;
+}
+
 export interface AdsOrgs {
   prisma: PrismaService;
   repository: AdsRepository;
   metrics: AdsMetricsRepository;
+  sales: AdsSalesRepository;
   a: FixtureOrg;
   b: FixtureOrg;
   seedMedia: (orgId: string, type: 'image' | 'video') => Promise<string>;
@@ -68,6 +95,16 @@ export interface AdsOrgs {
     overrides?: AccountOverrides
   ) => Promise<string>;
   seedMetricHour: (campaignId: string, seed: MetricHourSeed) => Promise<void>;
+  seedSalesSource: (
+    orgId: string,
+    overrides?: SalesSourceOverrides
+  ) => Promise<string>;
+  seedOrder: (sourceId: string, seed: OrderSeed) => Promise<string>;
+  seedLeadSource: (
+    orgId: string,
+    overrides?: { deleted?: boolean }
+  ) => Promise<string>;
+  seedLead: (sourceId: string, seed: LeadSeed) => Promise<string>;
   cleanup: () => Promise<void>;
 }
 
@@ -92,6 +129,14 @@ export const buildAdsMetrics = (prisma: PrismaService) =>
     new PrismaRepository<'adMetricHour'>(prisma),
     new PrismaRepository<'adDeployment'>(prisma),
     new PrismaTransaction(prisma)
+  );
+
+export const buildAdsSales = (prisma: PrismaService) =>
+  new AdsSalesRepository(
+    new PrismaRepository<'adSalesSource'>(prisma),
+    new PrismaRepository<'adOrder'>(prisma),
+    new PrismaRepository<'adLeadSource'>(prisma),
+    new PrismaRepository<'adLead'>(prisma)
   );
 
 const createMember = async (
@@ -159,6 +204,19 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
   const orgAdmins: Record<string, string> = {};
 
   const cleanup = async () => {
+    // orders and leads point at their source
+    await prisma.adOrder.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.adLead.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.adSalesSource.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.adLeadSource.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
     // deployments point at both a campaign and an account
     await prisma.adDeployment.deleteMany({
       where: { adAccount: { organizationId: { in: orgIds } } },
@@ -281,6 +339,93 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return id;
   };
 
+  const seedSalesSource = async (
+    orgId: string,
+    overrides: SalesSourceOverrides = {}
+  ) => {
+    const { id } = await prisma.adSalesSource.create({
+      data: {
+        organizationId: orgId,
+        gateway: overrides.gateway ?? AdSalesGateway.STRIPE,
+        name: `Sales source ${makeId(6)}`,
+        externalId: `acct_${makeId(8)}`,
+        hookToken: makeId(32),
+        apiKey: `enc-${makeId(10)}`,
+        hookSecret: `enc-${makeId(10)}`,
+        connectedById: orgAdmins[orgId],
+        deletedAt: overrides.deleted ? new Date() : undefined,
+      } satisfies Prisma.AdSalesSourceUncheckedCreateInput,
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedOrder = async (sourceId: string, seed: OrderSeed) => {
+    const { organizationId } = await prisma.adSalesSource.findUniqueOrThrow({
+      where: { id: sourceId },
+      select: { organizationId: true },
+    });
+    const { id } = await prisma.adOrder.create({
+      data: {
+        organizationId,
+        salesSourceId: sourceId,
+        externalId: `order_${makeId(10)}`,
+        paidAt: seed.paidAt,
+        amountCents: seed.amountCents,
+        currency: 'USD',
+        refundedCents: seed.refundedCents,
+        match: seed.match ?? AdMatch.MATCHED,
+        adCampaignId: seed.campaign,
+        platform: seed.platform,
+        variantCode: seed.variantCode,
+      } satisfies Prisma.AdOrderUncheckedCreateInput,
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedLeadSource = async (
+    orgId: string,
+    overrides: { deleted?: boolean } = {}
+  ) => {
+    const { id } = await prisma.adLeadSource.create({
+      data: {
+        organizationId: orgId,
+        name: `Lead source ${makeId(6)}`,
+        hookToken: makeId(32),
+        connectedById: orgAdmins[orgId],
+        deletedAt: overrides.deleted ? new Date() : undefined,
+      } satisfies Prisma.AdLeadSourceUncheckedCreateInput,
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedLead = async (sourceId: string, seed: LeadSeed) => {
+    const { organizationId } = await prisma.adLeadSource.findUniqueOrThrow({
+      where: { id: sourceId },
+      select: { organizationId: true },
+    });
+    const { id } = await prisma.adLead.create({
+      data: {
+        organizationId,
+        leadSourceId: sourceId,
+        leadId: `lead_${makeId(10)}`,
+        createdAt: seed.createdAt,
+        match: seed.match ?? AdMatch.MATCHED,
+        adCampaignId: seed.campaign,
+        platform: seed.platform,
+        variantCode: seed.variantCode,
+      } satisfies Prisma.AdLeadUncheckedCreateInput,
+      select: { id: true },
+    });
+
+    return id;
+  };
+
   try {
     const a = await createOrg(prisma, 'a', orgIds, userIds);
     const b = await createOrg(prisma, 'b', orgIds, userIds);
@@ -291,12 +436,17 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
       prisma,
       repository: buildAds(prisma),
       metrics: buildAdsMetrics(prisma),
+      sales: buildAdsSales(prisma),
       a,
       b,
       seedMedia,
       seedCampaign,
       seedAccount,
       seedMetricHour,
+      seedSalesSource,
+      seedOrder,
+      seedLeadSource,
+      seedLead,
       cleanup,
     };
   } catch (err) {

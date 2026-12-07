@@ -74,6 +74,8 @@ describe('AdsAccountsService', () => {
     platform: AdPlatform.META,
     name: 'Meta',
     needsPage: false,
+    utmSource: 'meta',
+    variantTracked: true,
     available: () => true,
     authUrl: (state: string) => `https://platform.test/auth?state=${state}`,
     authenticate: (code: string) => authenticate(code),

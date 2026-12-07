@@ -56,6 +56,8 @@ export class MetaAdsProvider implements AdsProvider {
   name = 'Meta';
   // object_story_spec.page_id is mandatory on every Meta ad
   needsPage = true;
+  utmSource = 'meta';
+  variantTracked = true;
 
   available() {
     return !!process.env.META_ADS_APP_ID && !!process.env.META_ADS_APP_SECRET;
@@ -394,7 +396,7 @@ export class MetaAdsProvider implements AdsProvider {
         const media = await this._media(input, variant, ids, save);
         const link = adTrackingUrl(
           campaign.landingUrl,
-          'meta',
+          this.utmSource,
           campaign.trackingKey,
           variant.code
         );

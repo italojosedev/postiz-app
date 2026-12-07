@@ -55,6 +55,8 @@ model Organization {
   adsCurrency         AdCurrency           @default(USD)
   adCampaigns         AdCampaign[]
   adAccounts          AdAccount[]
+  adSalesSources      AdSalesSource[]
+  adLeadSources       AdLeadSource[]
   campaigns           Campaign[]
   campaignRenderWorker CampaignRenderWorker?
   salesEnabled        Boolean              @default(false)
@@ -151,6 +153,8 @@ model User {
   adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
   adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
   adAccounts            AdAccount[]
+  adSalesSources        AdSalesSource[]
+  adLeadSources         AdLeadSource[]
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -2190,6 +2194,8 @@ model AdCampaign {
   variants                AdVariant[]
   deployments             AdDeployment[]
   metrics                 AdMetricHour[]
+  orders                  AdOrder[]
+  leads                   AdLead[]
 
   @@index([organizationId])
   @@index([status])
@@ -2200,6 +2206,7 @@ enum AdAlertKind {
   LIMIT_WARNING
   LIMIT_REACHED
   TURN_OFF_FAILED
+  LOSING_MONEY
 }
 
 model AdMetricHour {
@@ -2229,9 +2236,118 @@ model AdAlert {
   kind           AdAlertKind
   key            String      @unique
   data           Json        @default("{}")
+  choice         String?
+  choiceById     String?
+  choiceAt       DateTime?
   createdAt      DateTime    @default(now())
 
   @@index([organizationId, kind, createdAt])
+}
+
+enum AdSalesGateway {
+  STRIPE
+  PAGARME
+  MERCADOPAGO
+}
+
+enum AdMatch {
+  MATCHED
+  NO_TRACKING
+  NOT_FROM_POSTIZ
+  VARIANT_MISSING
+  OTHER_CURRENCY
+}
+
+model AdSalesSource {
+  id             String         @id @default(uuid())
+  organizationId String
+  gateway        AdSalesGateway
+  // account label shown on screen
+  name           String
+  externalId     String         @default("")
+  hookToken      String         @unique
+  // encrypted (Stripe restricted key, Mercado Pago token)
+  apiKey         String?
+  // encrypted (Stripe whsec, Mercado Pago signature secret)
+  hookSecret     String?
+  // Stripe webhook endpoint id
+  remoteHookId   String?
+  connectedById  String?
+  connectedAt    DateTime       @default(now())
+  lastOrderAt    DateTime?
+  deletedAt      DateTime?
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  connectedBy    User?          @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  orders         AdOrder[]
+
+  @@index([organizationId])
+}
+
+model AdOrder {
+  id             String        @id @default(uuid())
+  organizationId String
+  salesSourceId  String
+  externalId     String
+  paidAt         DateTime
+  amountCents    Int
+  // ISO upper case, as the gateway sent it
+  currency       String
+  refundedCents  Int           @default(0)
+  utmSource      String?
+  utmCampaign    String?
+  utmContent     String?
+  referrer       String?
+  match          AdMatch
+  adCampaignId   String?
+  platform       AdPlatform?
+  // '' = the campaign on a platform that does not track variants
+  variantCode    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  salesSource    AdSalesSource @relation(fields: [salesSourceId], references: [id])
+  adCampaign     AdCampaign?   @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@unique([salesSourceId, externalId])
+  @@index([organizationId, paidAt])
+  @@index([adCampaignId, paidAt])
+}
+
+model AdLeadSource {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  hookToken      String       @unique
+  connectedById  String?
+  connectedAt    DateTime     @default(now())
+  lastLeadAt     DateTime?
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  connectedBy    User?        @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  leads          AdLead[]
+
+  @@index([organizationId])
+}
+
+model AdLead {
+  id             String       @id @default(uuid())
+  organizationId String
+  leadSourceId   String
+  leadId         String
+  createdAt      DateTime
+  utmSource      String?
+  utmCampaign    String?
+  utmContent     String?
+  match          AdMatch
+  adCampaignId   String?
+  platform       AdPlatform?
+  variantCode    String?
+  receivedAt     DateTime     @default(now())
+  leadSource     AdLeadSource @relation(fields: [leadSourceId], references: [id])
+  adCampaign     AdCampaign?  @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@unique([leadSourceId, leadId])
+  @@index([organizationId, createdAt])
+  @@index([adCampaignId, createdAt])
 }
 
 model AdCopy {

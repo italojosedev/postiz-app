@@ -111,6 +111,10 @@ export interface AdsProvider {
   // The ads speak as one of the pages accounts() returns, so an account can
   // only be connected with one of them
   needsPage: boolean;
+  // The utm_source its ads carry, so an order can be tied back to it
+  utmSource: string;
+  // Whether its ads carry a variant code in utm_content
+  variantTracked: boolean;
   available(): boolean;
   authUrl(state: string): string;
   authenticate(code: string): Promise<AdsAuth>;
@@ -132,7 +136,7 @@ export class AdsSyncError extends Error {
 
 export const adTrackingUrl = (
   landingUrl: string,
-  source: 'meta' | 'google',
+  source: string,
   trackingKey: string,
   code: string
 ) => {
