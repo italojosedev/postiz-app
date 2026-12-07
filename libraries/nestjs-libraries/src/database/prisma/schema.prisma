@@ -2490,6 +2490,7 @@ model SalesSuppression {
   organization   Organization         @relation(fields: [organizationId], references: [id])
 
   @@unique([organizationId, kind, valueHash])
+  @@index([replyId])
 }
 
 model SalesPlan {

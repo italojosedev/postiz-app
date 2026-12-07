@@ -751,6 +751,175 @@ describe('SalesReplyService', () => {
     ).toBe(2);
   });
 
+  it('undo is refused for a USER', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const mail = incoming({ from: e.email, text: 'STOP' });
+    await poll(box.id, [mail]);
+    const reply = await replyOf(box.id, mail.messageId);
+
+    expect(
+      await status(service.undoOptOut(ctx.a.id, ctx.a.user, reply.id, NOW))
+    ).toBe(403);
+
+    expect((await replyOf(box.id, mail.messageId)).kind).toBe('OPT_OUT');
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: { organizationId: ctx.a.id, replyId: reply.id },
+      })
+    ).toBe(1);
+  });
+
+  it('undo is refused for an unsubscribe-link opt-out', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const reply = await ctx.prisma.salesReply.create({
+      data: {
+        organizationId: ctx.a.id,
+        mailboxId: box.id,
+        dealId: e.dealId,
+        messageId: `<reply-${makeId(10)}@acme.test>`,
+        fromEmail: e.email,
+        subject: 'Re: An idea',
+        snippet: 'Thanks',
+        kind: 'OPT_OUT',
+        detected: null,
+        receivedAt: NOW,
+      },
+    });
+    await ctx.prisma.salesSuppression.create({
+      data: {
+        organizationId: ctx.a.id,
+        kind: 'EMAIL',
+        valueHash: prospect.hashKey('EMAIL', e.email),
+        valueHint: 'a***@acme.test',
+        reason: 'UNSUBSCRIBE_LINK',
+        replyId: reply.id,
+      },
+    });
+
+    expect(
+      await status(service.undoOptOut(ctx.a.id, ctx.a.admin, reply.id, NOW))
+    ).toBe(400);
+
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: { organizationId: ctx.a.id, replyId: reply.id },
+      })
+    ).toBe(1);
+    expect(
+      (
+        await ctx.prisma.salesReply.findUniqueOrThrow({
+          where: { id: reply.id },
+        })
+      ).kind
+    ).toBe('OPT_OUT');
+  });
+
+  it('undo is refused after 7 days and for a reply that is not an opt-out', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const mail = incoming({ from: e.email, text: 'STOP' });
+    await poll(box.id, [mail]);
+    const reply = await replyOf(box.id, mail.messageId);
+    const plain = incoming({ from: 'x@else.test', text: 'Thanks' });
+    await poll(box.id, [plain]);
+
+    expect(
+      await status(
+        service.undoOptOut(
+          ctx.a.id,
+          ctx.a.admin,
+          reply.id,
+          dayjs(NOW).add(8, 'day').toDate()
+        )
+      )
+    ).toBe(400);
+    expect(
+      await status(
+        service.undoOptOut(
+          ctx.a.id,
+          ctx.a.admin,
+          (
+            await replyOf(box.id, plain.messageId)
+          ).id,
+          NOW
+        )
+      )
+    ).toBe(400);
+    expect((await replyOf(box.id, mail.messageId)).kind).toBe('OPT_OUT');
+  });
+
+  it('undo removes only the row the reply created and keeps the history', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    const mail = incoming({ from: e.email, text: 'STOP' });
+    await poll(box.id, [mail]);
+    const reply = await replyOf(box.id, mail.messageId);
+    const otherHash = prospect.hashKey('EMAIL', `other-${makeId(6)}@else.test`);
+    await ctx.sales.addSuppression(ctx.a.id, {
+      kind: 'EMAIL',
+      valueHash: otherHash,
+      valueHint: 'o***@else.test',
+      reason: 'MANUAL',
+    });
+
+    const view = await service.undoOptOut(ctx.a.id, ctx.a.admin, reply.id, NOW);
+
+    expect(view.kind).toBe('NEW');
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: { organizationId: ctx.a.id, replyId: reply.id },
+      })
+    ).toBe(0);
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: { organizationId: ctx.a.id, valueHash: otherHash },
+      })
+    ).toBe(1);
+    const [undone] = await activities(e.dealId, 'OPT_OUT_UNDONE');
+    expect(undone).toMatchObject({ byId: ctx.a.admin });
+    expect(undone.meta).toMatchObject({ replyId: reply.id, removed: 1 });
+    expect(await activities(e.dealId, 'OPT_OUT')).toHaveLength(1);
+    expect(await deal(e.dealId)).toMatchObject({ stage: 'LOST' });
+    expect(await enrollment(e.enrollmentId)).toMatchObject({
+      status: 'STOPPED',
+    });
+    expect((await message(e.d5)).status).toBe('BLOCKED');
+    // a second undo finds a reply that is no longer an opt-out
+    expect(
+      await status(service.undoOptOut(ctx.a.id, ctx.a.admin, reply.id, NOW))
+    ).toBe(400);
+  });
+
+  it('undo of an opt-out of an e-mail already on the list keeps that row', async () => {
+    const box = await mailbox();
+    const e = await enrolled(box.id);
+    await ctx.sales.addSuppression(ctx.a.id, {
+      kind: 'EMAIL',
+      valueHash: prospect.hashKey('EMAIL', e.email),
+      valueHint: 'a***@acme.test',
+      reason: 'MANUAL',
+    });
+    const mail = incoming({ from: e.email, text: 'STOP' });
+    await poll(box.id, [mail]);
+    const reply = await replyOf(box.id, mail.messageId);
+
+    const view = await service.undoOptOut(ctx.a.id, ctx.a.admin, reply.id, NOW);
+
+    expect(view.kind).toBe('NEW');
+    expect(
+      await ctx.prisma.salesSuppression.count({
+        where: {
+          organizationId: ctx.a.id,
+          valueHash: prospect.hashKey('EMAIL', e.email),
+        },
+      })
+    ).toBe(1);
+    const [undone] = await activities(e.dealId, 'OPT_OUT_UNDONE');
+    expect(undone.meta).toMatchObject({ removed: 0 });
+  });
+
   it('engagement 60 decays to 36 after 30 days', () => {
     const at = new Date('2026-11-08T13:00:00.000Z');
 

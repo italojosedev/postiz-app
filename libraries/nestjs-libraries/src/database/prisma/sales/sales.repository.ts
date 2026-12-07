@@ -514,6 +514,16 @@ export class SalesRepository {
     return row?.user.timezoneName ?? null;
   }
 
+  // The member's role in the organization, null when not an enabled member
+  async memberRole(orgId: string, userId: string) {
+    const row = await this._userOrganization.model.userOrganization.findFirst({
+      where: { organizationId: orgId, userId, disabled: false },
+      select: { role: true },
+    });
+
+    return row?.role ?? null;
+  }
+
   // Enabled members of the organization
   async members(orgId: string) {
     const rows = await this._userOrganization.model.userOrganization.findMany({

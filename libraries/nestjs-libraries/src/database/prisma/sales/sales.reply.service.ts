@@ -52,6 +52,9 @@ export const ENGAGEMENT_POINTS = {
   CLICK: 10,
   MEETING: 40,
 };
+// An opt-out detected from words can be undone for this many days after the
+// reply was received
+export const OPT_OUT_UNDO_DAYS = 7;
 export const ENGAGEMENT_DECAY_MONTHLY = 0.4;
 
 // A sender is matched with enrollments that are ACTIVE or ended this recently
@@ -531,6 +534,52 @@ export class SalesReplyService {
           byId: userId,
         });
       }
+    }
+
+    return this.reply(orgId, id);
+  }
+
+  // An admin's "not an opt-out": allowed for a reply of kind OPT_OUT that
+  // Postiz detected from words (`detected`; an unsubscribe link writes no
+  // reply, and a suppression with another reason is never touched) received
+  // at most OPT_OUT_UNDO_DAYS ago. Deletes only the suppression rows this
+  // reply created (none when the e-mail was on the list before); the deal
+  // stays Lost and the enrollments stopped, a person enrolls again by hand
+  async undoOptOut(
+    orgId: string,
+    userId: string,
+    id: string,
+    now = new Date()
+  ) {
+    const role = await this._salesRepository.memberRole(orgId, userId);
+    if (!role || !['ADMIN', 'SUPERADMIN'].includes(role)) {
+      throw new HttpException(
+        'Only an admin of this organization can do this.',
+        403
+      );
+    }
+
+    const reply = await this._get(orgId, id);
+    if (reply.kind !== 'OPT_OUT' || !reply.detected) {
+      throw new HttpException(
+        'Only an opt-out detected from the words of a reply can be undone',
+        400
+      );
+    }
+    if (dayjs(now).diff(reply.receivedAt, 'day', true) > OPT_OUT_UNDO_DAYS) {
+      throw new HttpException(
+        `An opt-out can be undone for ${OPT_OUT_UNDO_DAYS} days`,
+        400
+      );
+    }
+
+    const undone = await this._outreachRepository.undoOptOut(
+      orgId,
+      reply,
+      userId
+    );
+    if (!undone) {
+      throw new HttpException('This reply was changed by someone else', 409);
     }
 
     return this.reply(orgId, id);

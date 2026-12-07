@@ -796,4 +796,41 @@ export class SalesOutreachRepository {
       return { replyId: reply?.id ?? null, stopped };
     });
   }
+
+  // Undoes the opt-out of a reply in one transaction: the suppression rows
+  // that this reply created are deleted (never another row), the reply goes
+  // back to NEW and OPT_OUT_UNDONE is written. Nothing is written, and null
+  // returned, when the reply is no longer an OPT_OUT
+  undoOptOut(
+    orgId: string,
+    reply: { id: string; dealId: string | null; contactId: string | null },
+    byId: string
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.salesReply.updateMany({
+        where: { id: reply.id, organizationId: orgId, kind: 'OPT_OUT' },
+        data: { kind: 'NEW' },
+      });
+      if (!count) {
+        return null;
+      }
+
+      const { count: removed } = await tx.salesSuppression.deleteMany({
+        where: { organizationId: orgId, replyId: reply.id },
+      });
+      await tx.salesActivity.create({
+        data: {
+          organizationId: orgId,
+          dealId: reply.dealId,
+          contactId: reply.contactId,
+          kind: 'OPT_OUT_UNDONE',
+          meta: { replyId: reply.id, removed },
+          byId,
+        },
+        select: { id: true },
+      });
+
+      return { removed };
+    });
+  }
 }
