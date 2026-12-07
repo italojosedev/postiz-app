@@ -419,7 +419,7 @@ export class ProspectService {
   // Admin only: the organization chooses to use the scraper, and who and
   // when is kept
   async setScraper(orgId: string, userId: string, on: boolean) {
-    await this._assertAdmin(orgId, userId);
+    await this.assertAdmin(orgId, userId);
 
     const scraper = this._scraperSource();
     if (on && !scraper?.instance.isAvailable?.()) {
@@ -442,7 +442,9 @@ export class ProspectService {
     return this.sources(orgId);
   }
 
-  private async _assertAdmin(orgId: string, userId: string) {
+  // ADMIN or SUPERADMIN of the organization, for the admin-only service
+  // methods of every sales service
+  async assertAdmin(orgId: string, userId: string) {
     const role = await this._salesRepository.memberRole(orgId, userId);
     if (!role || !ADMIN_ROLES.includes(role)) {
       throw new HttpException(
@@ -472,19 +474,19 @@ export class ProspectService {
     provider: string,
     apiKey: string
   ) {
-    await this._assertAdmin(orgId, userId);
+    await this.assertAdmin(orgId, userId);
     return this._saveKey(orgId, this._keySource(provider), apiKey);
   }
 
   // Admin only: checks the stored key again; the key itself never leaves
   async testSourceKey(orgId: string, userId: string, provider: string) {
-    await this._assertAdmin(orgId, userId);
+    await this.assertAdmin(orgId, userId);
     return this._testKey(orgId, this._keySource(provider));
   }
 
   // Admin only
   async removeSourceKey(orgId: string, userId: string, provider: string) {
-    await this._assertAdmin(orgId, userId);
+    await this.assertAdmin(orgId, userId);
     await this._removeKey(orgId, this._keySource(provider).identifier);
   }
 
@@ -495,7 +497,7 @@ export class ProspectService {
     userId: string,
     provider: string | null
   ) {
-    await this._assertAdmin(orgId, userId);
+    await this.assertAdmin(orgId, userId);
     if (
       provider &&
       (!this._cnpjSources().some((s) => s.identifier === provider) ||

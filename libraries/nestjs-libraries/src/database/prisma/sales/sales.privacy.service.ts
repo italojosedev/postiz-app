@@ -21,7 +21,6 @@ export const ERASED_NAME = 'Erased';
 export const ERASE_BATCH = 200;
 const ERASED_REASON = 'Erased on request';
 const ERASURES_SHOWN = 50;
-const ADMIN_ROLES = ['ADMIN', 'SUPERADMIN'];
 const BACKGROUND_KINDS = ['DELETED_ROWS', 'EVERYTHING'];
 const ERASED = { name: ERASED_NAME, reason: ERASED_REASON };
 // A lookup by one of these domains would reach every person who uses it
@@ -117,7 +116,7 @@ export class SalesPrivacyService {
 
   // Counts and masked hints only, never a name or a full value
   async find(orgId: string, userId: string, lookup: PrivacyLookup) {
-    await this._assertAdmin(orgId, userId);
+    await this._prospectService.assertAdmin(orgId, userId);
     const { counts, companies, contacts } = await this._match(
       orgId,
       this._keys(lookup)
@@ -137,7 +136,7 @@ export class SalesPrivacyService {
   // Synchronous: opts the e-mails, phones and domains out so the person is
   // never contacted again, then scrubs every match
   async erasePerson(orgId: string, userId: string, lookup: PrivacyLookup) {
-    await this._assertAdmin(orgId, userId);
+    await this._prospectService.assertAdmin(orgId, userId);
     const keys = this._keys(lookup);
     const { counts, companies, contacts, rows, emails } = await this._match(
       orgId,
@@ -212,7 +211,7 @@ export class SalesPrivacyService {
     userId: string,
     body: { kind: 'DELETED_ROWS' | 'EVERYTHING'; confirm?: string }
   ) {
-    await this._assertAdmin(orgId, userId);
+    await this._prospectService.assertAdmin(orgId, userId);
     if (!BACKGROUND_KINDS.includes(body.kind)) {
       throw new HttpException('Pick what to erase', 400);
     }
@@ -271,7 +270,7 @@ export class SalesPrivacyService {
   }
 
   async erasures(orgId: string, userId: string): Promise<ErasureView[]> {
-    await this._assertAdmin(orgId, userId);
+    await this._prospectService.assertAdmin(orgId, userId);
     const [rows, members] = await Promise.all([
       this._privacyRepository.listErasures(orgId, ERASURES_SHOWN),
       this._salesRepository.members(orgId),
@@ -491,16 +490,6 @@ export class SalesPrivacyService {
       return !handle || (await handle.describe()).status.name === 'RUNNING';
     } catch (err) {
       return !(err instanceof WorkflowNotFoundError);
-    }
-  }
-
-  private async _assertAdmin(orgId: string, userId: string) {
-    const role = await this._salesRepository.memberRole(orgId, userId);
-    if (!role || !ADMIN_ROLES.includes(role)) {
-      throw new HttpException(
-        'Only an admin of this organization can do this.',
-        403
-      );
     }
   }
 }

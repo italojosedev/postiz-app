@@ -19,12 +19,16 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
-import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
+import {
+  ON_OPT_OUT_LIST,
+  SalesSequenceService,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import type { ActivityView } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import {
   IncomingMail,
   SalesChannelError,
 } from '@gitroom/nestjs-libraries/sales-channels/sales.channel.interface';
+import { withoutAccents } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
 
 export const OPT_OUT_WORDS = [
   'sair',
@@ -63,7 +67,6 @@ const REPLIES_DAYS_DEFAULT = 30;
 const REPLIES_DAYS_MAX = 365;
 const REPLIED = 'Replied';
 const BOUNCED = 'E-mail bounced';
-const ON_OPT_OUT_LIST = 'On the opt-out list';
 const REPLY_OPT_OUT = 'REPLY_OPT_OUT';
 const EMAIL_INVALID = 'invalid';
 // What a person can say about a reply: the others were decided by Postiz
@@ -138,10 +141,7 @@ export const engagementAfter = (
 // each side, so a word or phrase is found only whole ("sair" is not in
 // "saira")
 const plain = (text: string) =>
-  ` ${text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
+  ` ${withoutAccents(text)
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()} `;
 
@@ -550,13 +550,7 @@ export class SalesReplyService {
     id: string,
     now = new Date()
   ) {
-    const role = await this._salesRepository.memberRole(orgId, userId);
-    if (!role || !['ADMIN', 'SUPERADMIN'].includes(role)) {
-      throw new HttpException(
-        'Only an admin of this organization can do this.',
-        403
-      );
-    }
+    await this._prospectService.assertAdmin(orgId, userId);
 
     const reply = await this._get(orgId, id);
     if (reply.kind !== 'OPT_OUT' || !reply.detected) {

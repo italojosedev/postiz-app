@@ -25,8 +25,11 @@ import {
   SendSlot,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
 import {
+  DEAL_DELETED,
   LINK,
   LINK_END,
+  ON_OPT_OUT_LIST,
+  SEQUENCE_DELETED,
   SalesSequenceService,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
 import {
@@ -41,12 +44,9 @@ dayjs.extend(timezone);
 export const SENDING_STALE_MINUTES = 10;
 
 const STALE_SENDING = "Not sure it was sent; check the mailbox's Sent folder.";
-const ON_OPT_OUT_LIST = 'On the opt-out list';
 const MAILBOX_PAUSED = 'Mailbox paused';
 const MAILBOX_REMOVED = 'Mailbox removed';
 const ENROLLMENT_STOPPED = 'The enrollment is no longer active';
-const SEQUENCE_DELETED = 'Sequence deleted';
-const DEAL_DELETED = 'Deal deleted';
 const NOT_APPROVED = 'Not approved by a person';
 const SKIPPED = 'Skipped';
 const MISSING_VARIABLE = 'MISSING_VARIABLE:';

@@ -55,10 +55,12 @@ export const TASK_DONE_AFTER_DAYS = 2;
 export const LINK = /https?:\/\/[^\s<>"']+/g;
 export const LINK_END = /[.,;:!?)\]]+$/;
 
-const SEQUENCE_DELETED = 'Sequence deleted';
-const DEAL_DELETED = 'Deal deleted';
+// Why an enrollment stopped or a message was not sent, stored on the row and
+// compared across the sales services
+export const SEQUENCE_DELETED = 'Sequence deleted';
+export const DEAL_DELETED = 'Deal deleted';
+export const ON_OPT_OUT_LIST = 'On the opt-out list';
 const COULD_NOT_START = 'Could not start';
-const ON_OPT_OUT_LIST = 'On the opt-out list';
 const NO_EMAIL = 'The contact has no e-mail';
 // An e-mail in one of these is never resent, so its enrollment stops
 const EMAIL_ENDED: Partial<Record<SalesOutboxStatus, string>> = {
