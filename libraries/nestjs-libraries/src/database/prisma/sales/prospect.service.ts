@@ -104,6 +104,7 @@ export const WIN_BACK_DAYS: Record<SalesLostReason, number | null> = {
   COMPETITOR: 180,
   NOT_ICP: null,
   OTHER: null,
+  OPTED_OUT: null,
 };
 
 const NEAR_RATIO = 0.8;

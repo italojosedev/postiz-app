@@ -68,6 +68,11 @@ model Organization {
   salesSuppressions   SalesSuppression[]
   salesPlans          SalesPlan[]
   salesSettings       SalesSettings?
+  salesMailboxes      SalesMailbox[]
+  salesSequences      SalesSequence[]
+  salesEnrollments    SalesEnrollment[]
+  salesOutbox         SalesOutboxMessage[]
+  salesReplies        SalesReply[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -2230,6 +2235,39 @@ enum SalesLostReason {
   COMPETITOR
   NOT_ICP
   OTHER
+  OPTED_OUT
+}
+
+enum SalesMailboxStatus {
+  ACTIVE
+  PAUSED
+  INVALID
+}
+
+enum SalesEnrollmentStatus {
+  ACTIVE
+  STOPPED
+  DONE
+}
+
+enum SalesOutboxStatus {
+  WAITING_APPROVAL
+  APPROVED
+  SENDING
+  SENT
+  SKIPPED
+  BLOCKED
+  BOUNCED
+  FAILED
+}
+
+enum SalesReplyKind {
+  NEW
+  INTERESTED
+  NOT_NOW
+  OPT_OUT
+  OUT_OF_OFFICE
+  BOUNCE
 }
 
 enum ProspectSearchStatus {
@@ -2374,6 +2412,8 @@ model SalesContact {
   company             SalesCompany? @relation(fields: [companyId], references: [id])
   deals               SalesDeal[]
   activities          SalesActivity[]
+  enrollments         SalesEnrollment[]
+  outbox              SalesOutboxMessage[]
 
   @@index([organizationId, companyId])
 }
@@ -2401,6 +2441,7 @@ model SalesDeal {
   fitScore       Int                @default(0)
   fitParts       Json?
   engagement     Int                @default(0)
+  engagementAt   DateTime?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   deletedAt      DateTime?
@@ -2411,6 +2452,8 @@ model SalesDeal {
   winBackOf      SalesDeal?         @relation("salesWinBack", fields: [winBackOfId], references: [id])
   winBack        SalesDeal?         @relation("salesWinBack")
   activities     SalesActivity[]
+  enrollments    SalesEnrollment[]
+  outbox         SalesOutboxMessage[]
 
   @@index([organizationId, pipeline, stage])
   @@index([organizationId, planId])
@@ -2441,6 +2484,7 @@ model SalesSuppression {
   valueHash      String
   valueHint      String
   reason         String
+  replyId        String?
   byId           String?
   at             DateTime             @default(now())
   organization   Organization         @relation(fields: [organizationId], references: [id])
@@ -2483,4 +2527,152 @@ model SalesSettings {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   organization    Organization @relation(fields: [organizationId], references: [id])
+}
+
+model SalesMailbox {
+  id             String             @id @default(uuid())
+  organizationId String
+  channel        String
+  address        String
+  fromName       String
+  credentials    String
+  dailyCap       Int                @default(30)
+  timezone       String             @default("America/Sao_Paulo")
+  status         SalesMailboxStatus @default(ACTIVE)
+  statusReason   String?
+  dns            Json               @default("{}")
+  dkimSelector   String?
+  lastUid        Int?
+  lastPolledAt   DateTime?
+  createdById    String
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deletedAt      DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  enrollments    SalesEnrollment[]
+  outbox         SalesOutboxMessage[]
+  replies        SalesReply[]
+
+  @@index([organizationId, deletedAt])
+}
+
+model SalesSequence {
+  id             String              @id @default(uuid())
+  organizationId String
+  name           String
+  locale         String              @default("pt")
+  planId         String?
+  createdById    String
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  deletedAt      DateTime?
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  steps          SalesSequenceStep[]
+  enrollments    SalesEnrollment[]
+}
+
+model SalesSequenceStep {
+  id         String        @id @default(uuid())
+  sequenceId String
+  position   Int
+  kind       String
+  dayOffset  Int
+  subject    String?
+  body       String
+  asReply    Boolean       @default(false)
+  sequence   SalesSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+
+  @@unique([sequenceId, position])
+}
+
+model SalesEnrollment {
+  id             String                @id @default(uuid())
+  organizationId String
+  dealId         String
+  sequenceId     String
+  contactId      String
+  mailboxId      String
+  status         SalesEnrollmentStatus @default(ACTIVE)
+  position       Int                   @default(0)
+  stoppedReason  String?
+  startedAt      DateTime              @default(now())
+  lastStepAt     DateTime?
+  createdById    String
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  organization   Organization          @relation(fields: [organizationId], references: [id])
+  deal           SalesDeal             @relation(fields: [dealId], references: [id])
+  sequence       SalesSequence         @relation(fields: [sequenceId], references: [id])
+  contact        SalesContact          @relation(fields: [contactId], references: [id])
+  mailbox        SalesMailbox          @relation(fields: [mailboxId], references: [id])
+  outbox         SalesOutboxMessage[]
+
+  @@unique([dealId, sequenceId])
+  @@index([organizationId, status])
+  @@index([contactId, status])
+}
+
+// stepId is a plain string on purpose: no relation to SalesSequenceStep, so
+// editing or removing steps never blocks or cascades into the sent history
+model SalesOutboxMessage {
+  id             String            @id @default(uuid())
+  organizationId String
+  enrollmentId   String
+  dealId         String
+  contactId      String
+  mailboxId      String
+  stepId         String
+  position       Int
+  toEmail        String
+  subject        String
+  body           String
+  status         SalesOutboxStatus @default(WAITING_APPROVAL)
+  reason         String?
+  problem        String?
+  links          Json              @default("[]")
+  edited         Boolean           @default(false)
+  dueAt          DateTime
+  approvedById   String?
+  approvedAt     DateTime?
+  sendingAt      DateTime?
+  sentAt         DateTime?
+  messageId      String?
+  inReplyTo      String?
+  clicks         Int               @default(0)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  organization   Organization      @relation(fields: [organizationId], references: [id])
+  enrollment     SalesEnrollment   @relation(fields: [enrollmentId], references: [id])
+  deal           SalesDeal         @relation(fields: [dealId], references: [id])
+  contact        SalesContact      @relation(fields: [contactId], references: [id])
+  mailbox        SalesMailbox      @relation(fields: [mailboxId], references: [id])
+
+  @@unique([enrollmentId, stepId])
+  @@index([organizationId, status])
+  @@index([mailboxId, status, sentAt])
+  @@index([messageId])
+}
+
+model SalesReply {
+  id              String         @id @default(uuid())
+  organizationId  String
+  mailboxId       String
+  dealId          String?
+  contactId       String?
+  enrollmentId    String?
+  outboxMessageId String?
+  messageId       String
+  fromEmail       String
+  subject         String
+  snippet         String
+  kind            SalesReplyKind
+  detected        String?
+  receivedAt      DateTime
+  classifiedById  String?
+  createdAt       DateTime       @default(now())
+  organization    Organization   @relation(fields: [organizationId], references: [id])
+  mailbox         SalesMailbox   @relation(fields: [mailboxId], references: [id])
+
+  @@unique([mailboxId, messageId])
+  @@index([organizationId, receivedAt])
 }

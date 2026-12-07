@@ -29,7 +29,8 @@ export type SalesLostReason =
   | 'NO_ANSWER'
   | 'COMPETITOR'
   | 'NOT_ICP'
-  | 'OTHER';
+  | 'OTHER'
+  | 'OPTED_OUT';
 export type SalesPeriod = 'MONTH' | 'QUARTER';
 export type SalesCandidateShow = 'pending' | 'all' | 'discarded';
 

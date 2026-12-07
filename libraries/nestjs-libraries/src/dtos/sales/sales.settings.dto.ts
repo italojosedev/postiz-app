@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { SalesLostReason, SalesStage } from '@prisma/client';
+import { MANUAL_LOST_REASONS } from '@gitroom/nestjs-libraries/dtos/sales/sales.deal.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -94,7 +95,7 @@ export class SalesSettingsDto {
 
   @IsDefined()
   @IsObject()
-  @Validate(mapOf(Object.values(SalesLostReason), 1, 730, true))
+  @Validate(mapOf(MANUAL_LOST_REASONS, 1, 730, true))
   winBackDays: Partial<Record<SalesLostReason, number | null>>;
 
   @IsDefined()

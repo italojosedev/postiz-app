@@ -1,0 +1,323 @@
+import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import { Injectable } from '@nestjs/common';
+import {
+  Prisma,
+  SalesEnrollmentStatus,
+  SalesOutboxStatus,
+} from '@prisma/client';
+
+// Everything but the credentials: only getMailboxSecret reads those
+const MAILBOX_VIEW = {
+  id: true,
+  organizationId: true,
+  channel: true,
+  address: true,
+  fromName: true,
+  dailyCap: true,
+  timezone: true,
+  status: true,
+  statusReason: true,
+  dns: true,
+  dkimSelector: true,
+  lastUid: true,
+  lastPolledAt: true,
+  createdById: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.SalesMailboxSelect;
+
+export type MailboxCreate = Omit<
+  Prisma.SalesMailboxUncheckedCreateInput,
+  'id' | 'organizationId' | 'createdById'
+>;
+export type MailboxUpdate = Prisma.SalesMailboxUncheckedUpdateInput;
+
+export type SequenceStepInput = Omit<
+  Prisma.SalesSequenceStepUncheckedCreateInput,
+  'id' | 'sequenceId'
+>;
+
+export type OutboxCreate = Omit<
+  Prisma.SalesOutboxMessageUncheckedCreateInput,
+  'id' | 'organizationId'
+>;
+export type OutboxData = Prisma.SalesOutboxMessageUncheckedUpdateManyInput;
+
+@Injectable()
+export class SalesOutreachRepository {
+  constructor(
+    private _mailbox: PrismaRepository<'salesMailbox'>,
+    private _sequence: PrismaRepository<'salesSequence'>,
+    private _step: PrismaRepository<'salesSequenceStep'>,
+    private _enrollment: PrismaRepository<'salesEnrollment'>,
+    private _outbox: PrismaRepository<'salesOutboxMessage'>,
+    private _reply: PrismaRepository<'salesReply'>
+  ) {}
+
+  // Mailboxes. Every write selects only the id.
+  listMailboxes(orgId: string) {
+    return this._mailbox.model.salesMailbox.findMany({
+      where: { organizationId: orgId, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: MAILBOX_VIEW,
+    });
+  }
+
+  getMailbox(orgId: string, id: string) {
+    return this._mailbox.model.salesMailbox.findFirst({
+      where: { id, organizationId: orgId, deletedAt: null },
+      select: MAILBOX_VIEW,
+    });
+  }
+
+  // The only read that returns the encrypted credentials; services only
+  async getMailboxSecret(id: string) {
+    const row = await this._mailbox.model.salesMailbox.findFirst({
+      where: { id, deletedAt: null },
+      select: { credentials: true },
+    });
+
+    return row?.credentials ?? null;
+  }
+
+  createMailbox(orgId: string, createdById: string, data: MailboxCreate) {
+    return this._mailbox.model.salesMailbox.create({
+      data: { ...data, organizationId: orgId, createdById },
+      select: { id: true },
+    });
+  }
+
+  async updateMailbox(orgId: string, id: string, data: MailboxUpdate) {
+    const { count } = await this._mailbox.model.salesMailbox.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data,
+    });
+
+    return count ? { id } : null;
+  }
+
+  async deleteMailbox(orgId: string, id: string) {
+    const { count } = await this._mailbox.model.salesMailbox.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+
+    return count;
+  }
+
+  // Sequences
+  listSequences(orgId: string) {
+    return this._sequence.model.salesSequence.findMany({
+      where: { organizationId: orgId, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      include: { steps: { orderBy: { position: 'asc' } } },
+    });
+  }
+
+  getSequence(orgId: string, id: string) {
+    return this._sequence.model.salesSequence.findFirst({
+      where: { id, organizationId: orgId, deletedAt: null },
+      include: { steps: { orderBy: { position: 'asc' } } },
+    });
+  }
+
+  createSequence(
+    orgId: string,
+    createdById: string,
+    data: { name: string; locale?: string; planId?: string | null },
+    steps: SequenceStepInput[]
+  ) {
+    return this._sequence.model.salesSequence.create({
+      data: {
+        ...data,
+        organizationId: orgId,
+        createdById,
+        steps: { create: steps },
+      },
+      select: { id: true },
+    });
+  }
+
+  async updateSequence(
+    orgId: string,
+    id: string,
+    data: { name?: string; locale?: string; planId?: string | null }
+  ) {
+    const { count } = await this._sequence.model.salesSequence.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data,
+    });
+
+    return count;
+  }
+
+  // Soft delete: the messages already sent keep their history
+  async deleteSequence(orgId: string, id: string) {
+    const { count } = await this._sequence.model.salesSequence.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+
+    return count;
+  }
+
+  // A step is kept by position so its id stays the same after an edit
+  upsertStep(sequenceId: string, step: SequenceStepInput) {
+    return this._step.model.salesSequenceStep.upsert({
+      where: {
+        sequenceId_position: { sequenceId, position: step.position },
+      },
+      create: { ...step, sequenceId },
+      update: step,
+      select: { id: true },
+    });
+  }
+
+  async deleteStepsFrom(sequenceId: string, fromPosition: number) {
+    const { count } = await this._step.model.salesSequenceStep.deleteMany({
+      where: { sequenceId, position: { gte: fromPosition } },
+    });
+
+    return count;
+  }
+
+  // Enrollments
+  getEnrollment(orgId: string, id: string) {
+    return this._enrollment.model.salesEnrollment.findFirst({
+      where: { id, organizationId: orgId },
+    });
+  }
+
+  findEnrollment(dealId: string, sequenceId: string) {
+    return this._enrollment.model.salesEnrollment.findUnique({
+      where: { dealId_sequenceId: { dealId, sequenceId } },
+    });
+  }
+
+  listEnrollments(
+    orgId: string,
+    where: { status?: SalesEnrollmentStatus; contactId?: string } = {}
+  ) {
+    return this._enrollment.model.salesEnrollment.findMany({
+      where: { ...where, organizationId: orgId },
+      orderBy: { startedAt: 'asc' },
+    });
+  }
+
+  createEnrollment(
+    orgId: string,
+    createdById: string,
+    data: Omit<
+      Prisma.SalesEnrollmentUncheckedCreateInput,
+      'id' | 'organizationId' | 'createdById'
+    >
+  ) {
+    return this._enrollment.model.salesEnrollment.create({
+      data: { ...data, organizationId: orgId, createdById },
+      select: { id: true },
+    });
+  }
+
+  async updateEnrollment(
+    id: string,
+    from: SalesEnrollmentStatus[],
+    data: Prisma.SalesEnrollmentUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._enrollment.model.salesEnrollment.updateMany({
+      where: { id, status: { in: from } },
+      data,
+    });
+
+    return count;
+  }
+
+  // Outbox
+  getOutboxMessage(orgId: string, id: string) {
+    return this._outbox.model.salesOutboxMessage.findFirst({
+      where: { id, organizationId: orgId },
+    });
+  }
+
+  listOutbox(
+    orgId: string,
+    where: { status?: SalesOutboxStatus[]; enrollmentId?: string } = {}
+  ) {
+    return this._outbox.model.salesOutboxMessage.findMany({
+      where: {
+        organizationId: orgId,
+        enrollmentId: where.enrollmentId,
+        status: where.status ? { in: where.status } : undefined,
+      },
+      orderBy: { dueAt: 'asc' },
+    });
+  }
+
+  createOutboxMessage(orgId: string, data: OutboxCreate) {
+    return this._outbox.model.salesOutboxMessage.create({
+      data: { ...data, organizationId: orgId },
+      select: { id: true },
+    });
+  }
+
+  // The claim before the SMTP call: only one caller gets a 1
+  async claimForSending(id: string) {
+    const { count } = await this._outbox.model.salesOutboxMessage.updateMany({
+      where: { id, status: 'APPROVED' },
+      data: { status: 'SENDING', sendingAt: new Date() },
+    });
+
+    return count;
+  }
+
+  async markSent(
+    id: string,
+    data: { messageId: string; inReplyTo?: string | null }
+  ) {
+    const { count } = await this._outbox.model.salesOutboxMessage.updateMany({
+      where: { id, status: 'SENDING' },
+      data: { ...data, status: 'SENT', sentAt: new Date() },
+    });
+
+    return count;
+  }
+
+  async setStatus(
+    id: string,
+    from: SalesOutboxStatus[],
+    to: SalesOutboxStatus,
+    data: OutboxData = {}
+  ) {
+    const { count } = await this._outbox.model.salesOutboxMessage.updateMany({
+      where: { id, status: { in: from } },
+      data: { ...data, status: to },
+    });
+
+    return count;
+  }
+
+  // Replies
+  findReply(mailboxId: string, messageId: string) {
+    return this._reply.model.salesReply.findUnique({
+      where: { mailboxId_messageId: { mailboxId, messageId } },
+      select: { id: true },
+    });
+  }
+
+  listReplies(orgId: string, take = 100) {
+    return this._reply.model.salesReply.findMany({
+      where: { organizationId: orgId },
+      orderBy: { receivedAt: 'desc' },
+      take,
+    });
+  }
+
+  createReply(
+    orgId: string,
+    data: Omit<Prisma.SalesReplyUncheckedCreateInput, 'id' | 'organizationId'>
+  ) {
+    return this._reply.model.salesReply.create({
+      data: { ...data, organizationId: orgId },
+      select: { id: true },
+    });
+  }
+}
