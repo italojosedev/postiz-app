@@ -23,9 +23,23 @@ const state = vi.hoisted(() => ({
   summary: undefined as any,
   limits: [] as any[],
   mobile: false,
+  accounts: [] as any[],
+  sales: [] as any[],
+  leads: [] as any[],
 }));
+const openModal = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show: vi.fn() }),
+}));
+vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
+  useFetch: () => vi.fn(),
+}));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => ({ openModal, closeCurrent: vi.fn() }),
+}));
 vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
   useAdOrganizations: () => ({
@@ -38,6 +52,27 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useAdCounts,
   useAdSummary,
   useAdLimits,
+  useAdAccounts: () => ({ data: state.accounts }),
+  useAdSalesSources: () => ({ data: state.sales }),
+  useAdLeadSources: () => ({ data: state.leads }),
+  useAdPlatforms: () => ({
+    data: [
+      { platform: 'META', available: true },
+      { platform: 'GOOGLE_ADS', available: true },
+    ],
+  }),
+  useAdSalesGateways: () => ({
+    data: [
+      {
+        gateway: 'STRIPE',
+        name: 'Stripe',
+        fields: ['apiKey'],
+        pastesUrl: false,
+      },
+      { gateway: 'PAGARME', name: 'Pagar.me', fields: [], pastesUrl: true },
+    ],
+  }),
+  adAccountActions: () => ({ auth }),
 }));
 
 import dayjs from 'dayjs';
@@ -80,8 +115,33 @@ const counts = (over: any = {}) => ({
   madeBy: { AI: 1, HUMAN: 6 },
 });
 
+// Both organizations have an ad account and a sales source
+const account = (id: string, org: string, name: string) => ({
+  id,
+  platform: 'META',
+  name,
+  organization: { id: org, name },
+  status: 'CONNECTED',
+});
+const salesSource = (id: string, org: string, name: string) => ({
+  id,
+  gateway: 'STRIPE',
+  name,
+  organization: { id: org, name },
+});
+
 beforeEach(() => {
   state.mobile = false;
+  state.accounts = [
+    account('a1', 'o1', 'ALYA Store'),
+    account('a2', 'o2', 'Gamelo Ads'),
+  ];
+  state.sales = [
+    salesSource('s1', 'o1', 'ALYA Inc.'),
+    salesSource('s2', 'o2', 'Gamelo Inc.'),
+  ];
+  state.leads = [];
+  auth.mockResolvedValue({ ok: false, status: 0 });
   state.rows = [
     campaign(),
     campaign({
@@ -248,6 +308,66 @@ describe('AdsList desktop', () => {
 });
 
 describe('AdsList empty states', () => {
+  const none = () =>
+    counts({ DRAFT: 0, AWAITING_APPROVAL: 0, APPROVED: 0, PAUSED: 0 });
+
+  it('the empty list shows the connection steps', () => {
+    state.rows = [];
+    state.total = none();
+    state.counts = state.total;
+    state.accounts = [account('a1', 'o1', 'ALYA Store')];
+    state.sales = [];
+    render(<AdsList />);
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+    expect(
+      screen.getByText('Two connections before the first campaign')
+    ).toBeTruthy();
+    // Step 1: Meta is done with the account name, Google Ads is not
+    const meta = screen.getByTestId('step-META');
+    expect(meta.textContent).toContain('Connected');
+    expect(meta.textContent).toContain('ALYA Store');
+    fireEvent.click(screen.getByText('Connect Google Ads'));
+    expect(auth).toHaveBeenCalledWith('GOOGLE_ADS', undefined);
+    // Step 2: every gateway can be connected
+    fireEvent.click(screen.getByText('Connect Stripe'));
+    expect(openModal.mock.calls[0][0].title).toBe('Connect Stripe');
+    expect(screen.getByText('Connect Pagar.me')).toBeTruthy();
+    // Step 3
+    fireEvent.click(screen.getByText('Connect a lead source'));
+    expect(openModal.mock.calls[1][0].title).toBe('Connect a lead source');
+    expect(
+      screen.getByText('Nothing is spent until a person approves a campaign.')
+    ).toBeTruthy();
+    // New campaign is not locked (C3-14)
+    fireEvent.click(screen.getByText('New campaign'));
+    expect(push).toHaveBeenCalledWith('/ads/new');
+  });
+
+  it('a done step reads Connected with the source name', () => {
+    state.rows = [];
+    state.total = none();
+    state.counts = state.total;
+    state.sales = [salesSource('s1', 'o1', 'ALYA Inc.')];
+    render(<AdsList />);
+    const stripe = screen.getByTestId('step-STRIPE');
+    expect(stripe.textContent).toContain('Connected');
+    expect(stripe.textContent).toContain('ALYA Inc.');
+    expect(screen.getByText('Connect Pagar.me')).toBeTruthy();
+  });
+
+  it('the phone shows the connection steps too', () => {
+    state.mobile = true;
+    state.rows = [];
+    state.total = none();
+    state.counts = state.total;
+    state.accounts = [];
+    render(<AdsList />);
+    expect(
+      screen.getByText('Two connections before the first campaign')
+    ).toBeTruthy();
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+  });
+
   const zero = () =>
     counts({ DRAFT: 0, AWAITING_APPROVAL: 0, APPROVED: 0, PAUSED: 0 });
 

@@ -6,10 +6,12 @@ import { useRouter } from 'next/navigation';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   AdFilterStatus,
+  useAdAccounts,
   useAdCampaigns,
   useAdCounts,
   useAdLimits,
   useAdOrganizations,
+  useAdSalesSources,
   useAdSummary,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
@@ -33,6 +35,10 @@ import {
   LimitReachedFooter,
 } from '@gitroom/frontend/components/ads/list/limit.banner';
 import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
+import {
+  ConnectSteps,
+  missingConnection,
+} from '@gitroom/frontend/components/ads/list/connect.steps';
 
 const OrganizationFilter: FC<{
   orgIds: string[] | null;
@@ -150,6 +156,13 @@ export const MobileAdsList: FC = () => {
   });
   const rows = data || [];
   const none = t('ads_none', '—');
+  const empty = !!total && adTabCount(total, 'ALL') === 0;
+  // C3-14: #10 instead of "No campaigns yet" while a connection is missing
+  const { data: organizations } = useAdOrganizations();
+  const { data: accounts } = useAdAccounts();
+  const { data: salesSources } = useAdSalesSources();
+  const selected = orgIds || (organizations || []).map(({ id }) => id);
+  const steps = empty && missingConnection(selected, accounts, salesSources);
   const variants = [...(approved || []), ...(active || [])].reduce(
     (sum, c) => sum + c.variants.length,
     0
@@ -231,7 +244,9 @@ export const MobileAdsList: FC = () => {
           </button>
         ))}
       </div>
-      {total && adTabCount(total, 'ALL') === 0 ? (
+      {steps ? (
+        <ConnectSteps orgIds={selected} mobile />
+      ) : empty ? (
         <div className="flex flex-col items-start gap-[12px] py-[16px]">
           <b className="text-[16px] font-semibold">
             {t('ads_no_campaigns', 'No campaigns yet')}

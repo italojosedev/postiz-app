@@ -452,6 +452,102 @@ export interface AdAccountConnectBody {
   pageId?: string;
 }
 
+// Mirrors AdSalesGateway and AdMatch of the backend schema
+export type AdSalesGateway = 'STRIPE' | 'PAGARME' | 'MERCADOPAGO';
+export type AdMatch =
+  | 'MATCHED'
+  | 'NO_TRACKING'
+  | 'NOT_FROM_POSTIZ'
+  | 'VARIANT_MISSING'
+  | 'OTHER_CURRENCY';
+
+// Mirrors AdSalesGatewayView of the backend AdsSourcesService: fields is what
+// the person pastes; pastesUrl, that they add the hook address themselves
+export interface AdSalesGatewayView {
+  gateway: AdSalesGateway;
+  name: string;
+  fields: ('apiKey' | 'hookSecret')[];
+  pastesUrl: boolean;
+}
+
+// Mirrors AdSalesSourceView of the backend AdsSourcesService; externalLabel
+// comes masked, hookUrl only for the gateways where the person pastes it
+export interface AdSalesSourceView {
+  id: string;
+  organization: { id: string; name: string };
+  gateway: AdSalesGateway;
+  name: string;
+  externalLabel: string;
+  currency: AdCurrency;
+  connectedBy: string | null;
+  connectedAt: string;
+  lastOrderAt: string | null;
+  orders30: number;
+  matched30: number;
+  recent: { total: number; tracked: number };
+  hookUrl: string | null;
+}
+
+// Mirrors AdLeadSourceView of the backend AdsSourcesService
+export interface AdLeadSourceView {
+  id: string;
+  organization: { id: string; name: string };
+  name: string;
+  connectedBy: string | null;
+  connectedAt: string;
+  lastLeadAt: string | null;
+  leads30: number;
+  matched30: number;
+  hookUrl: string;
+}
+
+export interface AdSalesSourceConnectBody {
+  organizationId: string;
+  gateway: AdSalesGateway;
+  apiKey?: string;
+  hookSecret?: string;
+}
+
+export type AdSalesSourceConnectResult =
+  | { ok: true; source: AdSalesSourceView }
+  | {
+      ok: false;
+      reason: 'ALREADY_CONNECTED' | 'KEY_REFUSED' | 'NOT_RESTRICTED';
+      message?: string;
+    };
+
+export type AdLeadSourceConnectResult =
+  | { ok: true; source: AdLeadSourceView }
+  | { ok: false; reason: 'ALREADY_CONNECTED' };
+
+// Mirrors AdOrdersView of the backend AdsSourcesService (C3-18): the counts
+// of the range, and its orders that are not MATCHED, newest first
+export interface AdOrdersView {
+  source: {
+    id: string;
+    name: string;
+    gateway: AdSalesGateway;
+    organization: { id: string; name: string };
+  };
+  currency: AdCurrency;
+  range: { from: string; to: string };
+  paid: number;
+  matched: number;
+  without: number;
+  notCreditedCents: number;
+  variantMissing: number;
+  orders: {
+    externalId: string;
+    paidAt: string;
+    amountCents: number;
+    currency: string;
+    match: AdMatch;
+    campaignName: string | null;
+    utmCampaign: string | null;
+    referrer: string | null;
+  }[];
+}
+
 // How the /ads/accounts/:platform routes and the OAuth redirect name each
 // platform
 export const adPlatformSlugs: Record<AdPlatform, string> = {
@@ -635,6 +731,54 @@ export const useAdPlatforms = () => {
   return useSWR<AdPlatformAvailability[]>('ads-platforms', load);
 };
 
+// The gateways the server can connect, and what each one needs
+export const useAdSalesGateways = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/sales-gateways'));
+  }, []);
+  return useSWR<AdSalesGatewayView[]>('ads-sales-gateways', load);
+};
+
+// refresh: read again every that many ms, while a connect dialog waits for
+// the first order
+export const useAdSalesSources = (refresh?: number) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/sales-sources'));
+  }, []);
+  return useSWR<AdSalesSourceView[]>('ads-sales-sources', load, {
+    refreshInterval: refresh || 0,
+  });
+};
+
+export const useAdLeadSources = (refresh?: number) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/lead-sources'));
+  }, []);
+  return useSWR<AdLeadSourceView[]>('ads-lead-sources', load, {
+    refreshInterval: refresh || 0,
+  });
+};
+
+// #24: the paid orders of one sales source that no ad is credited with
+export const useAdOrdersWithoutTracking = (
+  id: string | null,
+  range: AdRange
+) => {
+  const fetch = useFetch();
+  const url = `/ads/sales-sources/${id}/orders?range=${range}`;
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The orders answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<AdOrdersView>(id ? `ads-${url}` : null, load);
+};
+
 // A network failure resolves like any other failure, status 0
 const adsCall = async <T>(
   fetch: ReturnType<typeof useFetch>,
@@ -730,4 +874,27 @@ export const adAccountActions = (fetch: ReturnType<typeof useFetch>) => ({
     adsCall<AdAccountView>(fetch, '/ads/accounts', 'POST', body),
   disconnect: (id: string) =>
     adsCall<AdAccountView[]>(fetch, `/ads/accounts/${id}`, 'DELETE'),
+});
+
+// Same contract as useAdActions; the caller passes its useFetch. A refused
+// connect is a 2xx with ok false and its reason
+export const adSourceActions = (fetch: ReturnType<typeof useFetch>) => ({
+  connect: (body: AdSalesSourceConnectBody) =>
+    adsCall<AdSalesSourceConnectResult>(
+      fetch,
+      '/ads/sales-sources',
+      'POST',
+      body
+    ),
+  disconnect: (id: string) =>
+    adsCall<{ ok: true }>(fetch, `/ads/sales-sources/${id}`, 'DELETE'),
+  connectLead: (body: { organizationId: string; name: string }) =>
+    adsCall<AdLeadSourceConnectResult>(
+      fetch,
+      '/ads/lead-sources',
+      'POST',
+      body
+    ),
+  disconnectLead: (id: string) =>
+    adsCall<{ ok: true }>(fetch, `/ads/lead-sources/${id}`, 'DELETE'),
 });

@@ -9,6 +9,13 @@ const t: any = (_key: string, value: string, vars: any = {}) =>
 vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => t,
 }));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: any) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 import {
   assetLabel,
@@ -24,7 +31,12 @@ import type {
   AdLimitView,
   AdPlatform,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { draftChecks } from '@gitroom/frontend/components/ads/form/form.aside';
+import type { AdObjective } from '@gitroom/frontend/components/ads/ads.hooks';
+import {
+  checkFieldMessage,
+  draftChecks,
+  FormAside,
+} from '@gitroom/frontend/components/ads/form/form.aside';
 
 const limit = (over: Partial<AdLimitView> = {}): AdLimitView => ({
   organization: { id: 'o1', name: 'Gamelo' },
@@ -167,10 +179,14 @@ describe('AdAssetThumb', () => {
 });
 
 describe('draftChecks', () => {
-  const draft = (connectedPlatforms: AdPlatform[]) =>
+  const draft = (
+    connectedPlatforms: AdPlatform[],
+    objective: AdObjective = 'SALES',
+    sources = { org: 'ALYA', sales: true, lead: true }
+  ) =>
     draftChecks({
       name: 'Holiday Drop',
-      objective: 'SALES',
+      objective,
       platforms: ['META', 'GOOGLE_ADS'],
       currency: 'USD',
       dailyBudgetCents: 4000,
@@ -178,6 +194,7 @@ describe('draftChecks', () => {
       copies: [{ text: 'Run faster' }],
       assets: [{}],
       connectedPlatforms,
+      sources,
     });
 
   it('platform_connected is ok for the platforms the organization connected', () => {
@@ -189,5 +206,113 @@ describe('draftChecks', () => {
       ['META', true],
       ['GOOGLE_ADS', false],
     ]);
+  });
+
+  const sourceChecks = (
+    objective: AdObjective,
+    sources: { org: string; sales: boolean; lead: boolean }
+  ) =>
+    draft(['META'], objective, sources)
+      .filter(({ key }) => key === 'sales_source' || key === 'lead_source')
+      .map(({ key, ok, blocking, params }) => [key, ok, blocking, params]);
+
+  it('a Sales campaign needs an active sales source of its organization', () => {
+    expect(
+      sourceChecks('SALES', { org: 'ALYA', sales: false, lead: true })
+    ).toEqual([['sales_source', false, true, { org: 'ALYA' }]]);
+    expect(
+      sourceChecks('SALES', { org: 'ALYA', sales: true, lead: false })
+    ).toEqual([['sales_source', true, true, { org: 'ALYA' }]]);
+  });
+
+  it('a Lead generation campaign needs an active lead source', () => {
+    expect(
+      sourceChecks('LEAD_GENERATION', {
+        org: 'ALYA',
+        sales: false,
+        lead: false,
+      })
+    ).toEqual([['lead_source', false, true, { org: 'ALYA' }]]);
+    expect(
+      sourceChecks('LEAD_GENERATION', { org: 'ALYA', sales: false, lead: true })
+    ).toEqual([['lead_source', true, true, { org: 'ALYA' }]]);
+  });
+
+  it('an Awareness campaign needs neither', () => {
+    expect(
+      sourceChecks('AWARENESS', { org: 'ALYA', sales: false, lead: false })
+    ).toEqual([]);
+  });
+});
+
+describe('Before it goes out: sources', () => {
+  afterEach(cleanup);
+
+  const aside = (checks: any[]) =>
+    render(
+      <FormAside
+        currency="USD"
+        dailyBudgetCents={4000}
+        variants={1}
+        platforms={['META']}
+        madeBy="Lena Park"
+        copies={[]}
+        checks={checks}
+        failed={false}
+        tracking=""
+      />
+    );
+
+  it('a missing sales source reads its line with a Connect link', () => {
+    const check = {
+      key: 'sales_source' as const,
+      ok: false,
+      blocking: true,
+      params: { org: 'ALYA' },
+    };
+    aside([check]);
+    expect(
+      screen.getByText(
+        'ALYA has no sales source. Connect the gateway your store uses.'
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Connect' }).getAttribute('href')
+    ).toBe('/ads/connections');
+    expect(checkFieldMessage(t, check, true)).toBe(
+      'ALYA has no sales source. Connect the gateway your store uses.'
+    );
+  });
+
+  it('a missing lead source reads its line with a Connect link', () => {
+    const check = {
+      key: 'lead_source' as const,
+      ok: false,
+      blocking: true,
+      params: { org: 'ALYA' },
+    };
+    aside([check]);
+    expect(
+      screen.getByText('ALYA has no lead source. Connect your form or CRM.')
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Connect' }).getAttribute('href')
+    ).toBe('/ads/connections');
+    expect(checkFieldMessage(t, check, true)).toBe(
+      'ALYA has no lead source. Connect your form or CRM.'
+    );
+  });
+
+  it('a connected source reads its line without the link', () => {
+    aside([
+      {
+        key: 'sales_source',
+        ok: true,
+        blocking: true,
+        params: { org: 'ALYA' },
+      },
+    ]);
+    expect(screen.getByText('ALYA has a sales source.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Connect' })).toBeNull();
   });
 });

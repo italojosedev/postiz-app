@@ -8,10 +8,12 @@ import {
   AdFilterStatus,
   AdMadeBy,
   AdRange,
+  useAdAccounts,
   useAdCampaigns,
   useAdCounts,
   useAdLimits,
   useAdOrganizations,
+  useAdSalesSources,
   useAdSummary,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
@@ -31,6 +33,10 @@ import {
   LimitReachedFooter,
 } from '@gitroom/frontend/components/ads/list/limit.banner';
 import { AdRangeSelect } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
+import {
+  ConnectSteps,
+  missingConnection,
+} from '@gitroom/frontend/components/ads/list/connect.steps';
 
 // Active variants are the variants of the APPROVED and ACTIVE campaigns
 const countApprovedVariants = (...lists: (AdCampaignView[] | undefined)[]) =>
@@ -100,6 +106,10 @@ const DesktopAdsList: FC = () => {
   const { data } = useAdCampaigns({ status: tab, orgIds, madeBy, range });
   const rows = nothing ? [] : data || [];
   const empty = !!total && adTabCount(total, 'ALL') === 0;
+  // C3-14: #10 instead of "No campaigns yet" while a connection is missing
+  const { data: accounts } = useAdAccounts();
+  const { data: salesSources } = useAdSalesSources();
+  const steps = empty && missingConnection(checked, accounts, salesSources);
   const none = t('ads_none', '—');
 
   const toggleOrganization = (id: string) =>
@@ -160,7 +170,9 @@ const DesktopAdsList: FC = () => {
             onRaise={() => router.push('/ads/limits')}
           />
         ))}
-        {empty ? (
+        {steps ? (
+          <ConnectSteps orgIds={checked} />
+        ) : empty ? (
           <div className="flex flex-col items-start gap-[12px] py-[24px]">
             <b className="text-[16px] font-semibold">
               {t('ads_no_campaigns', 'No campaigns yet')}

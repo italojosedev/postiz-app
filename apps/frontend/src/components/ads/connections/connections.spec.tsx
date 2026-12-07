@@ -56,6 +56,14 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
     error: state.platformsError,
   }),
   adAccountActions: () => actions,
+  useAdOrganizations: () => ({ data: [] as any[] }),
+  useAdSalesGateways: () => ({ data: [] as any[] }),
+  useAdSalesSources: () => ({ data: [] as any[], mutate: vi.fn() }),
+  useAdLeadSources: () => ({ data: [] as any[], mutate: vi.fn() }),
+  adSourceActions: () => ({}),
+}));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => ({ openModal: vi.fn(), closeCurrent: vi.fn() }),
 }));
 
 import { AdsConnections } from '@gitroom/frontend/components/ads/connections/connections';

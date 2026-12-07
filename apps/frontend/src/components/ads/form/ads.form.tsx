@@ -18,8 +18,10 @@ import {
   AdPlatform,
   useAdActions,
   useAdCampaign,
+  useAdLeadSources,
   useAdLimits,
   useAdOrganizations,
+  useAdSalesSources,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
@@ -106,6 +108,8 @@ const useFailedList = (checks: AdCheck[], hasAssets: boolean) => {
     variants: hasAssets
       ? t('ads_failed_copies', 'copies')
       : t('ads_failed_assets', 'assets'),
+    sales_source: t('ads_failed_sales_source', 'sales source'),
+    lead_source: t('ads_failed_lead_source', 'lead source'),
   };
   const list = checks
     .filter(({ ok, blocking }) => !ok && blocking)
@@ -171,6 +175,10 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
   const organization = organizations?.find(({ id }) => id === organizationId);
   const currency = organization?.adsCurrency || campaign?.currency || 'USD';
   const { data: limits } = useAdLimits(organizationId ? [organizationId] : []);
+  const { data: salesSources } = useAdSalesSources();
+  const { data: leadSources } = useAdLeadSources();
+  const ofOrganization = ({ organization }: { organization: { id: string } }) =>
+    organization.id === organizationId;
 
   const cents = budget.trim() === '' ? 0 : parseAdMoney(budget, currency);
   const dailyBudgetCents = cents ?? 0;
@@ -231,6 +239,11 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
       campaign?.organization.id === organizationId
         ? campaign.connectedPlatforms
         : [],
+    sources: {
+      org: organization?.name || '',
+      sales: !!salesSources?.some(ofOrganization),
+      lead: !!leadSources?.some(ofOrganization),
+    },
   });
   const checks = serverChecks || liveChecks;
   const failedChecks = (serverChecks || []).filter(

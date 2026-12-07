@@ -17,15 +17,15 @@ import { PlatformIcons } from '@gitroom/frontend/components/ads/list/ads.table';
 import { platformName } from '@gitroom/frontend/components/ads/form/form.aside';
 import {
   amberBox,
+  connectionColumns,
   ConnectMenu,
   ExpiredBanner,
   StatusDot,
   useStartConnect,
 } from '@gitroom/frontend/components/ads/connections/connect.menu';
 import { MobileAdsConnections } from '@gitroom/frontend/components/ads/connections/mobile.connections';
-
-const columns =
-  'grid grid-cols-[36px_minmax(0,2.6fr)_minmax(0,0.9fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.9fr)] items-center gap-[12px]';
+import { SalesSources } from '@gitroom/frontend/components/ads/connections/sales.sources';
+import { LeadSources } from '@gitroom/frontend/components/ads/connections/lead.sources';
 
 const AccountRow: FC<{
   account: AdAccountView;
@@ -39,7 +39,7 @@ const AccountRow: FC<{
 
   return (
     <div
-      className={`${columns} rounded-[12px] border bg-newTableHeader px-[16px] py-[14px] ${
+      className={`${connectionColumns} rounded-[12px] border bg-newTableHeader px-[16px] py-[14px] ${
         expired ? amberBox : 'border-newTableBorder'
       }`}
     >
@@ -201,7 +201,9 @@ const DesktopAdsConnections: FC<{
         </span>
       ) : accounts.length ? (
         <div className="flex flex-col gap-[12px]">
-          <div className={`${columns} px-[16px] text-[13px] text-textItemBlur`}>
+          <div
+            className={`${connectionColumns} px-[16px] text-[13px] text-textItemBlur`}
+          >
             <span />
             <span>{t('ads_column_account', 'Account')}</span>
             <span>{t('ads_column_organization', 'Organization')}</span>
@@ -225,6 +227,8 @@ const DesktopAdsConnections: FC<{
           {t('ads_accounts_none', 'No ad account is connected yet.')}
         </span>
       )}
+      <SalesSources />
+      <LeadSources />
       <span className="text-[12px] text-textItemBlur">
         {t(
           'ads_accounts_footer',

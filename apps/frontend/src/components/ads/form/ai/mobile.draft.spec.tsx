@@ -65,6 +65,8 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useAdOrganizations: () => ({
     data: [{ id: 'o1', name: 'Gamelo', adsCurrency: 'USD' }],
   }),
+  useAdSalesSources: () => ({ data: [] as any[] }),
+  useAdLeadSources: () => ({ data: [] as any[] }),
   useAdLimits: () => ({
     data: [
       {
