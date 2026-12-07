@@ -1,5 +1,13 @@
 import { introducaoPage } from '@gitroom/frontend/components/help/content/introducao';
 import {
+  analisesPage,
+  calendarioPage,
+  canaisPage,
+  conceitosPage,
+  midiaPage,
+  postsPage,
+} from '@gitroom/frontend/components/help/content/usar';
+import {
   mcpActionsPage,
   mcpConnectPage,
   mcpExamplesPage,
@@ -19,6 +27,17 @@ export interface HelpSection {
 
 export const helpSections: HelpSection[] = [
   { title: 'Primeiros passos', pages: [introducaoPage] },
+  {
+    title: 'Usar o Postiz',
+    pages: [
+      conceitosPage,
+      canaisPage,
+      postsPage,
+      calendarioPage,
+      midiaPage,
+      analisesPage,
+    ],
+  },
   {
     title: 'MCP e Claude',
     pages: [mcpIntroPage, mcpConnectPage, mcpActionsPage, mcpExamplesPage],
