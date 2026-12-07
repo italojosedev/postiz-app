@@ -13,15 +13,15 @@ Você cria um post, escolhe os canais e o horário, e o Postiz publica na hora c
 
 ## Principais áreas
 
-- **Calendário**: crie, edite e acompanhe os posts agendados em uma visão de semana ou mês.
-- **Agente**: converse com o assistente para criar e planejar conteúdo.
-- **Análises**: veja o desempenho dos seus canais e posts.
-- **Mídia**: guarde e reutilize imagens e vídeos.
-- **Ads**: planeje campanhas de anúncios nas plataformas conectadas.
-- **Vendas**: acompanhe contatos e ações de prospecção.
-- **Aprovações**: revise e aprove o que o assistente ou a equipe propõe.
-- **Marca**: guarde o tom de voz, o posicionamento e os materiais da sua marca.
-- **Configurações**: gerencie equipe, canais conectados e preferências da conta.
+- [**Calendário**](/help/calendario): crie, edite e acompanhe os posts agendados em uma visão de semana ou mês.
+- [**Agente**](/help/agente): converse com o assistente para criar e planejar conteúdo.
+- [**Análises**](/help/analises): veja o desempenho dos seus canais e posts.
+- [**Mídia**](/help/midia): guarde e reutilize imagens e vídeos.
+- [**Ads**](/help/ads): planeje campanhas de anúncios nas plataformas conectadas.
+- [**Vendas**](/help/vendas): acompanhe contatos e ações de prospecção.
+- [**Aprovações**](/help/aprovacoes): revise e aprove o que o assistente ou a equipe propõe.
+- [**Marca**](/help/marca): guarde o tom de voz, o posicionamento e os materiais da sua marca.
+- [**Configurações**](/help/configuracoes): gerencie equipe, canais conectados e preferências da conta. As automações ficam em [Automações](/help/automacoes).
 
 ## Use o Postiz com o Claude
 

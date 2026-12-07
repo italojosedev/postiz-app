@@ -19,6 +19,10 @@ import {
   vendasPage,
 } from '@gitroom/frontend/components/help/content/ads';
 import {
+  automacoesPage,
+  configuracoesPage,
+} from '@gitroom/frontend/components/help/content/automacoes';
+import {
   mcpActionsPage,
   mcpConnectPage,
   mcpExamplesPage,
@@ -56,6 +60,10 @@ export const helpSections: HelpSection[] = [
   {
     title: 'Ads e Vendas',
     pages: [adsPage, adsConexoesPage, vendasPage],
+  },
+  {
+    title: 'Automações e configurações',
+    pages: [automacoesPage, configuracoesPage],
   },
   {
     title: 'MCP e Claude',
