@@ -12,6 +12,7 @@ import {
   SalesIbgeCnae,
   SalesIbgeMunicipality,
   SalesSearchBody,
+  SalesStartSearchResult,
   UsageMeterView,
   useSalesActions,
   useSalesPlans,
@@ -106,17 +107,20 @@ export const SearchForm: FC = () => {
     cnpjSources.find((source) => source.provider === chosenProvider) ||
     cnpjSources.find((source) => source.isDefault) ||
     cnpjSources[0];
+  const providerId = provider?.provider;
 
   // the estimate follows the size of the search, once typing settles
   const estimateRef = useRef(actions.estimate);
   estimateRef.current = actions.estimate;
   useEffect(() => {
-    if (!connected || cnpj) {
+    if (cnpj ? !providerId : !connected) {
       return;
     }
     let current = true;
     const timer = setTimeout(async () => {
-      const result = await estimateRef.current(limit);
+      const result = await (cnpj
+        ? estimateRef.current(cnpjLimit, providerId)
+        : estimateRef.current(limit));
       if (current && result.ok) {
         setEstimate(result.data);
       }
@@ -125,7 +129,7 @@ export const SearchForm: FC = () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [limit, connected, cnpj]);
+  }, [limit, cnpjLimit, providerId, connected, cnpj]);
 
   const fillFromPlan = () => {
     if (!plan) {
@@ -182,6 +186,9 @@ export const SearchForm: FC = () => {
   const cnpjMeter = titled.find(
     (meter) => meter.sku === `${provider?.provider}-search`
   );
+  const cnpjLine = estimate?.lines.find(
+    (item) => item.sku === `${providerId}-search`
+  );
   const label = skuName(
     titled.find((meter) => meter.sku === line?.sku)?.label || line?.sku || ''
   );
@@ -217,6 +224,59 @@ export const SearchForm: FC = () => {
     }
   };
 
+  // a CNPJ search past the free quota waits for the person, as on Google
+  const submitRefusedCnpj = (
+    refused: Extract<SalesStartSearchResult, { ok: false }>
+  ) => {
+    if (refused.reason === 'HARD_LIMIT') {
+      return toaster.show(
+        t(
+          'sales_cnpj_hard_limit',
+          'This source reached its monthly limit. An admin can raise it in Sources.'
+        ),
+        'warning'
+      );
+    }
+    if (refused.reason === 'NO_KEY') {
+      return toaster.show(
+        t('sales_cnpj_no_key', 'Connect a CNPJ source in Sources first'),
+        'warning'
+      );
+    }
+    modals.openModal({
+      title: t(
+        'sales_cnpj_quota_title',
+        'This search passes your free quota of {{title}}',
+        { title: provider?.title || '' }
+      ),
+      withCloseButton: true,
+      children: (close) => (
+        <QuotaDialog
+          reason={refused.reason as QuotaReason}
+          estimate={refused.estimate}
+          limit={cnpjLimit}
+          label={cnpjMeter?.label || provider?.title || ''}
+          close={close}
+          continueLabel={t(
+            'sales_cnpj_continue_on_key',
+            'Continue on my {{title}} key',
+            { title: provider?.title || '' }
+          )}
+          onContinue={async () => {
+            const again = await start('continue_on_key');
+            if (again && 'started' in again) {
+              close();
+              return undefined;
+            }
+            return again && again.refused.reason === 'HARD_LIMIT'
+              ? 'HARD_LIMIT'
+              : undefined;
+          }}
+        />
+      ),
+    });
+  };
+
   const submit = async () => {
     setBusy(true);
     const result = await start();
@@ -226,13 +286,7 @@ export const SearchForm: FC = () => {
       return;
     }
     if (cnpj) {
-      return toaster.show(
-        t(
-          'sales_cnpj_hard_limit',
-          'This source reached its monthly limit. An admin can raise it in Sources.'
-        ),
-        'warning'
-      );
+      return submitRefusedCnpj(refused);
     }
     if (refused.reason === 'NO_KEY') {
       return toaster.show(
@@ -292,7 +346,10 @@ export const SearchForm: FC = () => {
             type="button"
             role="radio"
             aria-checked={mode === item}
-            onClick={() => setMode(item)}
+            onClick={() => {
+              setMode(item);
+              setEstimate(undefined);
+            }}
             className={
               mode === item
                 ? 'h-[32px] rounded-[6px] bg-btnPrimary px-[12px] text-[13px] text-white'
@@ -418,11 +475,26 @@ export const SearchForm: FC = () => {
           {!!cnpjMeter && (
             <div className="rounded-[8px] border border-btnPrimary/50 bg-btnPrimary/10 px-[14px] py-[12px] text-[13px]">
               <b className="font-[600]">
-                {t(
-                  'sales_cnpj_estimate',
-                  'Up to {{limit}} businesses · {{label}} counts one record per business',
-                  { limit: cnpjLimit, label: cnpjMeter.label }
-                )}
+                {cnpjLine
+                  ? t(
+                      'sales_cnpj_estimate_needs',
+                      'Up to {{limit}} businesses · uses {{needed}} of your {{cap}} free {{label}} records this month',
+                      {
+                        limit: cnpjLimit,
+                        needed: new Intl.NumberFormat('en-US').format(
+                          cnpjLine.needed
+                        ),
+                        cap: new Intl.NumberFormat('en-US').format(
+                          cnpjLine.freeCap
+                        ),
+                        label: cnpjMeter.label,
+                      }
+                    )
+                  : t(
+                      'sales_cnpj_estimate',
+                      'Up to {{limit}} businesses · {{label}} counts one record per business',
+                      { limit: cnpjLimit, label: cnpjMeter.label }
+                    )}
               </b>
               <UsageMeter meter={cnpjMeter} />
             </div>

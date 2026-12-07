@@ -939,8 +939,11 @@ export const useSalesActions = () => {
     removeGoogleKey: () => call<unknown>('/sales/sources/google', 'DELETE'),
     saveSettings: (body: SalesSettingsView) =>
       call<SalesSettingsView>('/sales/settings', 'PUT', body),
-    estimate: (limit: number) =>
-      call<SalesEstimate>('/sales/searches/estimate', 'POST', { limit }),
+    estimate: (limit: number, provider?: string) =>
+      call<SalesEstimate>('/sales/searches/estimate', 'POST', {
+        limit,
+        ...(provider ? { provider } : {}),
+      }),
     startSearch: (body: SalesSearchBody) =>
       call<SalesStartSearchResult>('/sales/searches', 'POST', body),
     accept: (ids: string[], planId?: string) =>

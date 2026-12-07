@@ -40,6 +40,12 @@ export class ProspectEstimateDto {
   @Min(1)
   @Max(SEARCH_LIMIT_MAX)
   limit: number;
+
+  // the CNPJ source to estimate; none means the search source
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  provider?: string;
 }
 
 export class ProspectSearchDto extends ProspectEstimateDto {
@@ -59,11 +65,6 @@ export class ProspectSearchDto extends ProspectEstimateDto {
   @IsString()
   @Length(1, 120)
   text: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(60)
-  provider?: string;
 
   @ValidateIf(isCnpj)
   @Transform(digitsOnly)

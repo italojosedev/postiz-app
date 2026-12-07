@@ -511,6 +511,17 @@ describe('SalesController', () => {
     );
   });
 
+  it('the estimate for a CNPJ source reaches the service with its provider', async () => {
+    const prospect = stub<ProspectService>();
+    const { controller } = build({ prospect });
+
+    await controller.estimate(orgAs('ADMIN'), { limit: 50, provider: 'cnpja' });
+    await controller.estimate(orgAs('ADMIN'), { limit: 20 });
+
+    expect(prospect.estimate).toHaveBeenNthCalledWith(1, 'org', 50, 'cnpja');
+    expect(prospect.estimate).toHaveBeenNthCalledWith(2, 'org', 20, undefined);
+  });
+
   it('an unknown provider is a 4xx, not a 500', async () => {
     const real = new ProspectService(
       {} as never,

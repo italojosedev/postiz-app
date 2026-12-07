@@ -226,7 +226,7 @@ export class SalesController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: ProspectEstimateDto
   ) {
-    return this._prospectService.estimate(org.id, body.limit);
+    return this._prospectService.estimate(org.id, body.limit, body.provider);
   }
 
   @Post('/searches')

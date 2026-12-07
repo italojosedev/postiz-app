@@ -669,6 +669,71 @@ describe('CNPJ search', () => {
     );
   });
 
+  const cnpjEstimate = {
+    lines: [
+      {
+        sku: 'cnpja-search',
+        needed: 200,
+        used: 900,
+        freeCap: 1000,
+        hardLimit: 1000,
+      },
+    ],
+    passesFree: true,
+    passesHard: false,
+    noKey: false,
+  };
+
+  const fillCnpj = async () => {
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    await pickCnae('rest', /Restaurantes/);
+    await pickCity();
+  };
+
+  it('a CNPJ search past the free quota asks to continue on the key', async () => {
+    startSearch
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { ok: false, reason: 'PASSES_FREE', estimate: cnpjEstimate },
+      })
+      .mockResolvedValueOnce({ ok: true, data: { id: 's9' } });
+    render(<SearchForm />);
+    await fillCnpj();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(modal.open).toHaveBeenCalled());
+    expect(estimate).toHaveBeenCalledWith(200, 'cnpja');
+
+    const { children } = modal.open.mock.calls[0][0];
+    const dialog = render(children(vi.fn()));
+    expect(screen.queryByText('Use the free scraper')).toBeNull();
+    fireEvent.click(
+      dialog.getByRole('button', { name: 'Continue on my CNPJá key' })
+    );
+    await waitFor(() => expect(startSearch).toHaveBeenCalledTimes(2));
+    expect(startSearch.mock.calls[1][0]).toMatchObject({
+      mode: 'cnpj',
+      provider: 'cnpja',
+      confirm: 'continue_on_key',
+    });
+  });
+
+  it('a CNPJ search past the admin limit shows the limit message', async () => {
+    startSearch.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'HARD_LIMIT', estimate: cnpjEstimate },
+    });
+    render(<SearchForm />);
+    await fillCnpj();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'This source reached its monthly limit. An admin can raise it in Sources.',
+        'warning'
+      )
+    );
+    expect(modal.open).not.toHaveBeenCalled();
+  });
+
   it('shows the meter of the chosen source', () => {
     render(<SearchForm />);
     fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));

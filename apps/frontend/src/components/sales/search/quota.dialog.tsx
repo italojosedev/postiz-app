@@ -23,6 +23,8 @@ export const QuotaDialog: FC<{
   label: string;
   // answers the reason the server still refuses with, nothing once it started
   onContinue: () => Promise<QuotaReason | undefined>;
+  // names the key when it is not the Google one
+  continueLabel?: string;
   // set when the organization turned the free scraper on
   onUseScraper?: () => Promise<void>;
   // the scraper exists but is off: an admin can turn it on in Sources
@@ -34,6 +36,7 @@ export const QuotaDialog: FC<{
   limit,
   label,
   onContinue,
+  continueLabel,
   onUseScraper,
   scraperOff,
   close,
@@ -110,7 +113,8 @@ export const QuotaDialog: FC<{
           onClick={run}
           className="h-[40px] px-[16px] rounded-[8px] bg-btnPrimary text-white font-[600] disabled:opacity-50"
         >
-          {t('sales_continue_on_key', 'Continue on my key (Google bills you)')}
+          {continueLabel ||
+            t('sales_continue_on_key', 'Continue on my key (Google bills you)')}
         </button>
       </div>
     </div>
