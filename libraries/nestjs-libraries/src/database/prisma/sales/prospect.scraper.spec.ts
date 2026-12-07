@@ -168,6 +168,7 @@ describe('Free scraper source', () => {
   });
 
   it('the CSV row maps place_id, phone, website, rating and emails', async () => {
+    await service.setScraper(ctx.a.id, ctx.a.admin, true);
     const searchId = await newSearch(ctx.a.id);
     const spy = vi
       .spyOn(scraper, 'fetch')
@@ -225,6 +226,7 @@ describe('Free scraper source', () => {
   });
 
   it('a scraper result with the same place_id as a pipeline company is a duplicate', async () => {
+    await service.setScraper(ctx.a.id, ctx.a.admin, true);
     const companyId = await ctx.seedCompany(ctx.a.id, {
       placeId: 'ChIJ-in-pipeline',
     });
@@ -251,7 +253,39 @@ describe('Free scraper source', () => {
     expect((candidate?.raw as any).email).toBe('x@velha.test');
   });
 
+  it('a search runs start, check, collect and enrich while the opt-in is on, and stops when it is turned off', async () => {
+    await service.setScraper(ctx.a.id, ctx.a.admin, true);
+    const searchId = await newSearch(ctx.a.id);
+    vi.spyOn(scraper, 'fetch')
+      .mockResolvedValueOnce(json({ id: 'job-4' }))
+      .mockResolvedValueOnce(json({ Status: 'ok' }))
+      .mockResolvedValueOnce(
+        csv(
+          'Padaria Nova,ChIJ-new,Bakery,Rua C,,,5,4.0,-23.5,-46.6,OPERATIONAL,'
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(json({ Status: 'ok' }));
+
+    await service.startScraper({ searchId });
+    await service.checkScraper({ searchId });
+    const { candidateIds } = await service.collectScraper({ searchId });
+    await service.enrichCandidate({ candidateId: candidateIds[0] });
+    expect(
+      (await ctx.prospect.getCandidate(candidateIds[0]))?.fitScore
+    ).toBeDefined();
+
+    await service.setScraper(ctx.a.id, ctx.a.admin, false);
+    await expect(service.checkScraper({ searchId })).rejects.toThrow(
+      'The source of this search is not connected'
+    );
+    expect((await ctx.prospect.getSearch(ctx.a.id, searchId))?.status).toBe(
+      'FAILED'
+    );
+  });
+
   it('a failed job fails the search with its reason', async () => {
+    await service.setScraper(ctx.a.id, ctx.a.admin, true);
     const searchId = await newSearch(ctx.a.id, 'job-3');
     vi.spyOn(scraper, 'fetch').mockResolvedValueOnce(
       json({ Status: 'failed' })

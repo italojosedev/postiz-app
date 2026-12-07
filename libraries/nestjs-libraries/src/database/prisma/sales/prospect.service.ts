@@ -853,7 +853,11 @@ export class ProspectService {
   // instance lost its URL since the search started
   private async _jobSource(orgId: string, search: ProspectSearch) {
     const source = await this._connected(orgId, search.provider);
-    if (!source?.instance.startJob || !source.instance.isAvailable?.()) {
+    if (
+      !source?.instance.startJob ||
+      !source.instance.isAvailable?.() ||
+      !(await this._prospectRepository.getAccount(orgId, search.provider))
+    ) {
       return this._stopSearch(
         search.id,
         'The source of this search is not connected'
@@ -1561,7 +1565,10 @@ export class ProspectService {
 
     return {
       ...source,
-      apiKey: account ? AuthService.fixedDecryption(account.credentials) : '',
+      apiKey:
+        source.needsKey && account
+          ? AuthService.fixedDecryption(account.credentials)
+          : '',
     };
   }
 
