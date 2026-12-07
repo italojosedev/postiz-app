@@ -9,7 +9,12 @@ import {
   OutgoingMail,
   SalesChannelError,
 } from '@gitroom/nestjs-libraries/sales-channels/sales.channel.interface';
-import { SmtpImapChannel } from '@gitroom/nestjs-libraries/sales-channels/smtp/smtp.imap.channel';
+import {
+  MAIL_CONNECTION_TIMEOUT_MS,
+  MAIL_GREETING_TIMEOUT_MS,
+  MAIL_SOCKET_TIMEOUT_MS,
+  SmtpImapChannel,
+} from '@gitroom/nestjs-libraries/sales-channels/smtp/smtp.imap.channel';
 
 vi.mock('node:dns/promises', () => ({
   default: { lookup: vi.fn(), resolveTxt: vi.fn() },
@@ -143,6 +148,34 @@ describe('SmtpImapChannel connections', () => {
       references: '<m1@example.com>',
       headers: mail.headers,
     });
+  });
+
+  it('the SMTP and IMAP connections are bounded by the mail timeouts', async () => {
+    publicHost();
+    const timeouts = {
+      connectionTimeout: MAIL_CONNECTION_TIMEOUT_MS,
+      greetingTimeout: MAIL_GREETING_TIMEOUT_MS,
+      socketTimeout: MAIL_SOCKET_TIMEOUT_MS,
+    };
+    // well under the 10 minutes after which a SENDING message is given up
+    expect(
+      MAIL_CONNECTION_TIMEOUT_MS +
+        MAIL_GREETING_TIMEOUT_MS +
+        MAIL_SOCKET_TIMEOUT_MS
+    ).toBeLessThan(10 * 60 * 1000);
+
+    const createTransport = fakeTransport(vi.fn());
+    const imapOptions: any[] = [];
+    vi.spyOn(ImapFlow.prototype, 'connect').mockImplementation(async function (
+      this: any
+    ) {
+      imapOptions.push(this.options);
+    });
+    vi.spyOn(ImapFlow.prototype, 'logout').mockResolvedValue(undefined);
+
+    expect(await channel.checkConnection(secret)).toEqual({ ok: true });
+    expect(createTransport.mock.calls[0][0]).toMatchObject(timeouts);
+    expect(imapOptions[0]).toMatchObject(timeouts);
   });
 
   it('a 550 from the server is a permanent error', async () => {
@@ -353,6 +386,24 @@ describe('SmtpImapChannel DNS', () => {
 
     // a given selector is the only one looked up
     expect((await channel.checkDns('ana@padaria.com.br', 'mail')).dkim).toBe(
+      'missing'
+    );
+  });
+
+  it('a DKIM key without v= is found by its p= tag', async () => {
+    resolveTxt.mockImplementation(async (name: string) => {
+      if (name === 'selector1._domainkey.padaria.com.br') {
+        return [['k=rsa; p=MIIBIjANBgkq']];
+      }
+      if (name === 's1._domainkey.padaria.com.br') {
+        // a record that is not a key does not count
+        return [['some-verification=abc']];
+      }
+      throw dnsError('ENOTFOUND');
+    });
+
+    expect((await channel.checkDns('ana@padaria.com.br')).dkim).toBe('pass');
+    expect((await channel.checkDns('ana@padaria.com.br', 's1')).dkim).toBe(
       'missing'
     );
   });

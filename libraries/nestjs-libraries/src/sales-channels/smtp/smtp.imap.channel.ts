@@ -27,6 +27,18 @@ export const DKIM_SELECTORS = [
   'dkim',
 ];
 
+// A send must end well before the outbox gives up on a SENDING message
+// (10 minutes), so the SMTP and IMAP waits are bounded here
+export const MAIL_CONNECTION_TIMEOUT_MS = 30_000;
+export const MAIL_GREETING_TIMEOUT_MS = 30_000;
+export const MAIL_SOCKET_TIMEOUT_MS = 120_000;
+
+const MAIL_TIMEOUTS = {
+  connectionTimeout: MAIL_CONNECTION_TIMEOUT_MS,
+  greetingTimeout: MAIL_GREETING_TIMEOUT_MS,
+  socketTimeout: MAIL_SOCKET_TIMEOUT_MS,
+};
+
 const NOT_REACHABLE = 'This server is not reachable.';
 
 // The host is typed by the user, so it is resolved once here and the
@@ -70,6 +82,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
       secure: secret.smtpSecure,
       auth: { user: secret.user, pass: secret.password },
       tls: { servername: secret.smtpHost },
+      ...MAIL_TIMEOUTS,
     });
   }
 
@@ -83,6 +96,7 @@ export class SmtpImapChannel extends SalesChannelAbstract {
       servername: secret.imapHost,
       auth: { user: secret.user, pass: secret.password },
       logger: false,
+      ...MAIL_TIMEOUTS,
     });
     // A socket error also rejects the pending call; without a listener the
     // emitted event would crash the process
@@ -257,11 +271,14 @@ export class SmtpImapChannel extends SalesChannelAbstract {
     return { replies, lastUid };
   }
 
-  private async _txt(name: string, prefix: string): Promise<MailboxDnsStatus> {
+  private async _txt(
+    name: string,
+    matches: (record: string) => boolean
+  ): Promise<MailboxDnsStatus> {
     try {
       const records = await dns.resolveTxt(name);
       return records.some((parts) =>
-        parts.join('').trim().toLowerCase().startsWith(prefix)
+        matches(parts.join('').trim().toLowerCase())
       )
         ? 'pass'
         : 'missing';
@@ -277,10 +294,14 @@ export class SmtpImapChannel extends SalesChannelAbstract {
     const selectors = dkimSelector ? [dkimSelector] : DKIM_SELECTORS;
 
     const [spf, dmarc, ...dkims] = await Promise.all([
-      this._txt(domain, 'v=spf1'),
-      this._txt(`_dmarc.${domain}`, 'v=dmarc1'),
+      this._txt(domain, (r) => r.startsWith('v=spf1')),
+      this._txt(`_dmarc.${domain}`, (r) => r.startsWith('v=dmarc1')),
+      // v= is optional in a DKIM key record (RFC 6376), the p= tag is not
       ...selectors.map((selector) =>
-        this._txt(`${selector}._domainkey.${domain}`, 'v=dkim1')
+        this._txt(
+          `${selector}._domainkey.${domain}`,
+          (r) => r.includes('v=dkim1') || /(?:^|;)\s*p=/.test(r)
+        )
       ),
     ]);
 
