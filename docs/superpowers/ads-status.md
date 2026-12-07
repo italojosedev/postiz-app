@@ -12,13 +12,28 @@ Last update: 2026-12-07
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
-| C2 | Hourly metrics, hard spending limit, monthly reset | Done on `feat/ads-c2-metrics` (final review: 3 important fixed, re-review clean; suite 84 files / 1483 tests). Waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
-| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
+| C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Plan written, waiting for approval, on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
 
-## C2 tasks (branch `feat/ads-c2-metrics`)
+## C3 tasks (branch `feat/ads-c3-sales`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model (sales sources, orders, lead sources, leads), gateway contract, sales repository | Not started | |
+| 2 | Stripe: restricted key, webhook created by Postiz, paid and refunded orders | Not started | |
+| 3 | Pagar.me (secret URL) and Mercado Pago (token + secret signature) | Not started | |
+| 4 | Receiving orders and leads: matching to campaign and variant, hook endpoints | Not started | |
+| 5 | Sales and lead sources API, orders without tracking | Not started | |
+| 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Not started | |
+| 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Not started | |
+| 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Not started | |
+| 9 | Purchases, ROAS and the loss alert on screen (frontend) | Not started | |
+| — | Final review of the whole branch, full test suite | Not started | |
+
+## C2 tasks (branch `feat/ads-c2-metrics`, merged)
 
 | # | Task | Status | Commits |
 |---|---|---|---|
@@ -96,6 +111,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - Built against the official APIs and tested with simulated responses. No credentials exist yet;
   every part that needs one is marked "real QA pending".
 - Order: C1 → C2 → C3 → C4 → C5 → C6 (user decision, 2026-12-06).
+- C3 connections (user decision, 2026-12-07): Stripe with a restricted key (Postiz creates the webhook); Pagar.me with a secret webhook URL only; Mercado Pago with the merchant's access token, its webhook secret signature and the Postiz URL pasted in "Suas integrações".
 
 ## Waiting on the user (credentials, needed only for real QA and production)
 
