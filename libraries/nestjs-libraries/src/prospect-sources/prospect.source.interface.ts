@@ -29,9 +29,23 @@ export interface ProspectQuery {
   lng?: number;
   radiusKm?: number;
   limit: number;
+  // A search by CNAE and city: 7-digit CNAEs and the 7-digit IBGE city code
+  cnaes?: string[];
+  municipalityCode?: string;
+  municipalityName?: string;
+  // The UF, as in SP
+  state?: string;
 }
 
-export type ProspectSourceRole = 'search' | 'cnpj' | 'scraper';
+// "São Paulo " -> "sao paulo", to compare and send names without accents
+export const withoutAccents = (text?: string | null) =>
+  (text || '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLowerCase();
+
+export type ProspectSourceRole = 'search' | 'cnpj' | 'scraper' | 'cnpj-search';
 
 // A source call that failed after billable calls were already made: `usage`
 // is what was spent, so the caller can still record it, and `message` is the
@@ -88,6 +102,10 @@ export interface ProspectSourceParams {
   roles: ProspectSourceRole[];
   // SKU -> free monthly cap
   skus: Record<string, number>;
+  plans?: ('free' | 'paid')[];
+  signupUrl?: string;
+  // The source of a company accepted from this provider (default: google)
+  companySource?: 'google' | 'cnpj' | 'scraper';
 }
 
 export function ProspectSource(params: ProspectSourceParams) {

@@ -27,7 +27,10 @@ import {
 } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
 import { PLACES_SKUS } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
 import { CnpjLookupProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpj/cnpj.lookup.provider';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import {
+  CNPJ_SEARCH_CNAES_MAX,
+  CNPJ_SEARCH_LIMIT_MAX,
   ProspectSearchDto,
   SEARCH_LIMIT_MAX,
 } from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
@@ -45,7 +48,7 @@ export { PLACES_SKUS };
 
 export const WEBSITE_TIMEOUT_MS = 5000;
 export const WEBSITE_MAX_BYTES = 512_000;
-export { SEARCH_LIMIT_MAX };
+export { SEARCH_LIMIT_MAX, CNPJ_SEARCH_LIMIT_MAX };
 export const SEARCH_STALE_MINUTES = 30;
 
 // Hosts many businesses share (a profile, a chat link, a link page): never
@@ -111,6 +114,8 @@ const NEAR_RATIO = 0.8;
 const KEY_ROLE = 'search';
 const SCRAPER_ROLE = 'scraper';
 const CNPJ_ROLE = 'cnpj';
+const CNPJ_SEARCH_ROLE = 'cnpj-search';
+const ADMIN_ROLES = ['ADMIN', 'SUPERADMIN'];
 // thrown as non retryable: a retry would bill the source again for nothing
 const STOP = 'prospect_search_stop';
 const FAILURE_MAX = 2_000;
@@ -136,6 +141,16 @@ export type SalesSourcesView = {
     updatedAt: string | null;
   };
   usage: UsageMeterView[];
+  cnpjSearch: {
+    provider: string;
+    title: string;
+    plans: ('free' | 'paid')[];
+    signupUrl: string | null;
+    connected: boolean;
+    status: 'CONNECTED' | 'INVALID' | null;
+    updatedAt: string | null;
+    isDefault: boolean;
+  }[];
   scraper: {
     available: boolean;
     on: boolean;
@@ -224,8 +239,12 @@ export type CandidateView = {
   disqualified: FitDisqualified | null;
   review: 'PENDING' | 'ACCEPTED' | 'DISCARDED';
   duplicateOfDealId: string | null;
-  source: 'google' | 'csv';
+  source: CompanySource;
 };
+
+// The `source` of a company a search makes: the provider's companySource,
+// "csv" for an import
+export type CompanySource = 'google' | 'csv' | 'cnpj' | 'scraper';
 
 type PlanIcp = {
   categories?: string[];
@@ -319,7 +338,9 @@ export class ProspectService {
     private _prospectRepository: ProspectRepository,
     private _salesRepository: SalesRepository,
     private _prospectSourceManager: ProspectSourceManager,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    // Only the search by CNAE and city reads the IBGE lists
+    private _ibgeDirectory?: IbgeDirectory
   ) {}
 
   private _month() {
@@ -336,9 +357,25 @@ export class ProspectService {
     return this._prospectSourceManager.byRole(SCRAPER_ROLE);
   }
 
+  // The providers that search companies by CNAE and city
+  private _cnpjSources() {
+    return this._prospectSourceManager
+      .list()
+      .filter((source) => source.roles.includes(CNPJ_SEARCH_ROLE));
+  }
+
+  private _companySource(provider: string): CompanySource {
+    return provider === 'csv'
+      ? 'csv'
+      : this._prospectSourceManager.get(provider)?.companySource ?? 'google';
+  }
+
   async sources(orgId: string): Promise<SalesSourcesView> {
     const { identifier } = this._searchSource();
-    const accounts = await this._prospectRepository.accounts(orgId);
+    const [accounts, { cnpjProvider }] = await Promise.all([
+      this._prospectRepository.accounts(orgId),
+      this._salesRepository.getSettings(orgId),
+    ]);
     const account = accounts.find((a) => a.provider === identifier);
     const scraper = this._scraperSource();
     const optIn = accounts.find((a) => a.provider === scraper?.identifier);
@@ -355,6 +392,21 @@ export class ProspectService {
         updatedAt: account?.updatedAt.toISOString() ?? null,
       },
       usage: await this._meters(orgId),
+      cnpjSearch: this._cnpjSources().map((source) => {
+        const connected = accounts.find(
+          (a) => a.provider === source.identifier
+        );
+        return {
+          provider: source.identifier,
+          title: source.title,
+          plans: source.plans ?? [],
+          signupUrl: source.signupUrl ?? null,
+          connected: !!connected,
+          status: connected?.status ?? null,
+          updatedAt: connected?.updatedAt.toISOString() ?? null,
+          isDefault: !!connected && cnpjProvider === source.identifier,
+        };
+      }),
       scraper: {
         available: !!scraper?.instance.isAvailable?.(),
         on: !!optIn,
@@ -367,13 +419,7 @@ export class ProspectService {
   // Admin only: the organization chooses to use the scraper, and who and
   // when is kept
   async setScraper(orgId: string, userId: string, on: boolean) {
-    const role = await this._salesRepository.memberRole(orgId, userId);
-    if (!role || !['ADMIN', 'SUPERADMIN'].includes(role)) {
-      throw new HttpException(
-        'Only an admin of this organization can do this.',
-        403
-      );
-    }
+    await this._assertAdmin(orgId, userId);
 
     const scraper = this._scraperSource();
     if (on && !scraper?.instance.isAvailable?.()) {
@@ -396,8 +442,94 @@ export class ProspectService {
     return this.sources(orgId);
   }
 
-  async saveGoogleKey(orgId: string, apiKey: string) {
-    const { identifier, instance } = this._searchSource();
+  private async _assertAdmin(orgId: string, userId: string) {
+    const role = await this._salesRepository.memberRole(orgId, userId);
+    if (!role || !ADMIN_ROLES.includes(role)) {
+      throw new HttpException(
+        'Only an admin of this organization can do this.',
+        403
+      );
+    }
+  }
+
+  // A provider the organization connects with its own key
+  private _keySource(provider: string) {
+    const source = this._prospectSourceManager.get(provider);
+    if (!source) {
+      throw new HttpException('Source not found', 404);
+    }
+    if (!source.needsKey) {
+      throw new HttpException('This source takes no key', 400);
+    }
+
+    return source;
+  }
+
+  // Admin only: checks the key against the source, then keeps it encrypted
+  async saveSourceKey(
+    orgId: string,
+    userId: string,
+    provider: string,
+    apiKey: string
+  ) {
+    await this._assertAdmin(orgId, userId);
+    return this._saveKey(orgId, this._keySource(provider), apiKey);
+  }
+
+  // Admin only: checks the stored key again; the key itself never leaves
+  async testSourceKey(orgId: string, userId: string, provider: string) {
+    await this._assertAdmin(orgId, userId);
+    return this._testKey(orgId, this._keySource(provider));
+  }
+
+  // Admin only
+  async removeSourceKey(orgId: string, userId: string, provider: string) {
+    await this._assertAdmin(orgId, userId);
+    await this._removeKey(orgId, this._keySource(provider).identifier);
+  }
+
+  // Admin only: the CNPJ source a search by CNAE and city uses when it names
+  // none; null clears it
+  async setCnpjProvider(
+    orgId: string,
+    userId: string,
+    provider: string | null
+  ) {
+    await this._assertAdmin(orgId, userId);
+    if (
+      provider &&
+      (!this._cnpjSources().some((s) => s.identifier === provider) ||
+        !(await this._prospectRepository.getAccount(orgId, provider)))
+    ) {
+      throw new HttpException('Connect this source first', 400);
+    }
+
+    await this._salesRepository.saveSettings(orgId, {
+      cnpjProvider: provider,
+    });
+    return this.sources(orgId);
+  }
+
+  saveGoogleKey(orgId: string, apiKey: string) {
+    return this._saveKey(orgId, this._searchSource(), apiKey);
+  }
+
+  testGoogleKey(orgId: string) {
+    return this._testKey(orgId, this._searchSource());
+  }
+
+  removeGoogleKey(orgId: string) {
+    return this._removeKey(orgId, this._searchSource().identifier);
+  }
+
+  private async _saveKey(
+    orgId: string,
+    {
+      identifier,
+      instance,
+    }: { identifier: string; instance: ProspectSourceAbstract },
+    apiKey: string
+  ) {
     const check = await instance.checkConnection(apiKey);
     if (!check.ok) {
       return check;
@@ -413,15 +545,20 @@ export class ProspectService {
     return { ok: true as const };
   }
 
-  // Checks the stored key against Google again; the key itself never leaves
-  async testGoogleKey(orgId: string) {
-    const { identifier, instance } = this._searchSource();
+  private async _testKey(
+    orgId: string,
+    {
+      identifier,
+      title,
+      instance,
+    }: { identifier: string; title: string; instance: ProspectSourceAbstract }
+  ) {
     const account = await this._prospectRepository.getAccount(
       orgId,
       identifier
     );
     if (!account) {
-      throw new HttpException('No Google key is connected', 404);
+      throw new HttpException(`No ${title} key is connected`, 404);
     }
 
     const check = await instance.checkConnection(
@@ -439,11 +576,13 @@ export class ProspectService {
     };
   }
 
-  removeGoogleKey(orgId: string) {
-    return this._prospectRepository.deleteAccount(
-      orgId,
-      this._searchSource().identifier
-    );
+  // A removed default CNPJ source is no longer the default
+  private async _removeKey(orgId: string, provider: string) {
+    await this._prospectRepository.deleteAccount(orgId, provider);
+    const { cnpjProvider } = await this._salesRepository.getSettings(orgId);
+    if (cnpjProvider === provider) {
+      await this._salesRepository.saveSettings(orgId, { cnpjProvider: null });
+    }
   }
 
   async settings(orgId: string) {
@@ -476,8 +615,15 @@ export class ProspectService {
     return this.settings(orgId);
   }
 
-  async estimate(orgId: string, limit: number): Promise<ProspectEstimate> {
-    const { identifier, instance } = this._searchSource();
+  // Google's search unless another provider is named
+  async estimate(
+    orgId: string,
+    limit: number,
+    provider?: string
+  ): Promise<ProspectEstimate> {
+    const { identifier, instance } = provider
+      ? this._prospectSourceManager.get(provider)!
+      : this._searchSource();
     const [account, meters] = await Promise.all([
       this._prospectRepository.getAccount(orgId, identifier),
       this._meters(orgId),
@@ -528,6 +674,16 @@ export class ProspectService {
     userId: string,
     body: ProspectSearchDto
   ): Promise<StartSearchResult> {
+    if (body.mode === 'cnpj') {
+      return this._startCnpjSearch(orgId, userId, body);
+    }
+    if (body.limit > SEARCH_LIMIT_MAX) {
+      throw new HttpException(
+        `A search on Google Maps finds at most ${SEARCH_LIMIT_MAX} businesses`,
+        400
+      );
+    }
+
     const estimate = await this.estimate(orgId, body.limit);
     // the free scraper takes over when there is no key or the free quota is used
     const useScraper =
@@ -541,32 +697,12 @@ export class ProspectService {
       throw new HttpException('Turn on the free scraper in Sources first', 400);
     }
 
-    const reason = useScraper
-      ? null
-      : estimate.noKey
-      ? 'NO_KEY'
-      : estimate.passesFree && body.confirm !== 'continue_on_key'
-      ? 'PASSES_FREE'
-      : estimate.passesHard
-      ? 'HARD_LIMIT'
-      : null;
+    const reason = useScraper ? null : this._refusal(estimate, body.confirm);
     if (reason) {
       return { ok: false, reason, estimate };
     }
 
-    if (
-      body.planId &&
-      !(await this._salesRepository.getPlan(orgId, body.planId))
-    ) {
-      throw new HttpException('Plan not found', 404);
-    }
-
-    const client = this._temporalService.client.getRawClient();
-    if (!client) {
-      throw new HttpException('Search is not available', 503);
-    }
-
-    const { id } = await this._prospectRepository.createSearch(orgId, userId, {
+    return this._start(orgId, userId, {
       planId: body.planId,
       provider: (scraper ?? this._searchSource()).identifier,
       query: {
@@ -577,23 +713,138 @@ export class ProspectService {
         radiusKm: body.radiusKm,
         limit: body.limit,
       },
+      workflow: scraper
+        ? 'salesScraperSearchWorkflow'
+        : 'salesProspectSearchWorkflow',
+    });
+  }
+
+  // A search by CNAE and city, through the organization's CNPJ source, runs
+  // in the same workflow as a search on Google
+  private async _startCnpjSearch(
+    orgId: string,
+    userId: string,
+    body: ProspectSearchDto
+  ): Promise<StartSearchResult> {
+    const cnaes = [...new Set(body.cnaes || [])];
+    if (
+      !cnaes.length ||
+      cnaes.length > CNPJ_SEARCH_CNAES_MAX ||
+      !body.municipalityCode
+    ) {
+      throw new HttpException('Pick 1 to 5 CNAEs and a city', 400);
+    }
+    if (body.limit > CNPJ_SEARCH_LIMIT_MAX) {
+      throw new HttpException(
+        `A search by CNAE finds at most ${CNPJ_SEARCH_LIMIT_MAX} companies`,
+        400
+      );
+    }
+
+    const provider = await this._cnpjProvider(orgId, body.provider);
+    const estimate = await this.estimate(orgId, body.limit, provider);
+    const reason = this._refusal(estimate, body.confirm);
+    if (reason) {
+      return { ok: false, reason, estimate };
+    }
+
+    const city = await this._ibgeDirectory!.municipality(body.municipalityCode);
+    if (!city) {
+      throw new HttpException('City not found', 400);
+    }
+
+    return this._start(orgId, userId, {
+      planId: body.planId,
+      provider,
+      query: {
+        text: cnaes.join(', '),
+        city: city.name,
+        limit: body.limit,
+        cnaes,
+        municipalityCode: city.code,
+        municipalityName: city.name,
+        state: city.state,
+      },
+      workflow: 'salesProspectSearchWorkflow',
+    });
+  }
+
+  // The source named, else the organization's default, else the only one
+  // connected
+  private async _cnpjProvider(orgId: string, requested?: string) {
+    const [accounts, { cnpjProvider }] = await Promise.all([
+      this._prospectRepository.accounts(orgId),
+      this._salesRepository.getSettings(orgId),
+    ]);
+    const connected = this._cnpjSources()
+      .map((source) => source.identifier)
+      .filter((identifier) => accounts.some((a) => a.provider === identifier));
+    const provider = requested
+      ? connected.find((identifier) => identifier === requested)
+      : connected.find((identifier) => identifier === cnpjProvider) ??
+        (connected.length === 1 ? connected[0] : undefined);
+    if (!provider) {
+      throw new HttpException('Connect a CNPJ source in Sources first', 400);
+    }
+
+    return provider;
+  }
+
+  // Why a search with a key does not start yet, or null
+  private _refusal(
+    estimate: ProspectEstimate,
+    confirm?: ProspectSearchDto['confirm']
+  ) {
+    return estimate.noKey
+      ? ('NO_KEY' as const)
+      : estimate.passesFree && confirm !== 'continue_on_key'
+      ? ('PASSES_FREE' as const)
+      : estimate.passesHard
+      ? ('HARD_LIMIT' as const)
+      : null;
+  }
+
+  // Creates the search and starts its workflow
+  private async _start(
+    orgId: string,
+    userId: string,
+    data: {
+      planId?: string;
+      provider: string;
+      query: ProspectSearchQuery;
+      workflow: 'salesProspectSearchWorkflow' | 'salesScraperSearchWorkflow';
+    }
+  ): Promise<StartSearchResult> {
+    if (
+      data.planId &&
+      !(await this._salesRepository.getPlan(orgId, data.planId))
+    ) {
+      throw new HttpException('Plan not found', 404);
+    }
+
+    const client = this._temporalService.client.getRawClient();
+    if (!client) {
+      throw new HttpException('Search is not available', 503);
+    }
+
+    const { id } = await this._prospectRepository.createSearch(orgId, userId, {
+      planId: data.planId,
+      provider: data.provider,
+      query: data.query,
     });
 
     try {
-      await client.workflow.start(
-        scraper ? 'salesScraperSearchWorkflow' : 'salesProspectSearchWorkflow',
-        {
-          workflowId: `sales_search_${id}`,
-          taskQueue: 'main',
-          args: [{ searchId: id }],
-          typedSearchAttributes: new TypedSearchAttributes([
-            {
-              key: organizationId,
-              value: orgId,
-            },
-          ]),
-        }
-      );
+      await client.workflow.start(data.workflow, {
+        workflowId: `sales_search_${id}`,
+        taskQueue: 'main',
+        args: [{ searchId: id }],
+        typedSearchAttributes: new TypedSearchAttributes([
+          {
+            key: organizationId,
+            value: orgId,
+          },
+        ]),
+      });
     } catch (err) {
       // no workflow means nothing will ever finish the search
       console.error(`Prospect search ${id} could not start:`, err);
@@ -925,9 +1176,20 @@ export class ProspectService {
       company = fillMissing(company, details.candidates[0]);
     }
 
-    // an e-mail the source found with the place (the scraper reads it from the site)
+    // what the source found with the place: the scraper's e-mails from the
+    // site, a CNPJ source's e-mail, legal name and opening date
+    const extra = company.extra as
+      | {
+          emails?: string[];
+          email?: string;
+          legalName?: string;
+          openedAt?: string;
+        }
+      | undefined;
     company = fillMissing(company, {
-      email: (company.extra as { emails?: string[] } | undefined)?.emails?.[0],
+      email: extra?.emails?.[0] ?? extra?.email,
+      legalName: extra?.legalName,
+      openedAt: extra?.openedAt,
     });
 
     const enriched = await this.enrichCompanyData(company);
@@ -938,7 +1200,11 @@ export class ProspectService {
     const emailKey = this.normalizeKey('EMAIL', company.email);
     const domainKey = this.normalizeKey('DOMAIN', website);
     const match = await this._salesRepository.findCompany(orgId, {
-      placeId: candidate.sourceRef,
+      // the ref of a CNPJ source is the CNPJ, never a place
+      placeId:
+        this._companySource(search.provider) === 'cnpj'
+          ? undefined
+          : candidate.sourceRef,
       cnpj: cnpj || undefined,
       phoneKey: phoneKey ?? undefined,
       domainKey: domainKey ?? undefined,
@@ -984,9 +1250,11 @@ export class ProspectService {
     const cnpj =
       site?.cnpj ||
       (company.cnpj ? CnpjLookupProvider.normalize(company.cnpj) : null);
-    const enriched = cnpj
+    const found = cnpj
       ? fillMissing({ ...company, cnpj }, await this._lookupCnpj(cnpj))
       : company;
+    // a company with no trade name goes by its legal name
+    const enriched = fillMissing(found, { name: found.legalName });
 
     return {
       company: enriched,
@@ -1141,7 +1409,7 @@ export class ProspectService {
         disqualified: fit.disqualified ?? null,
         review: candidate.review,
         duplicateOfDealId: candidate.duplicateOfDealId,
-        source: search.provider === 'csv' ? 'csv' : 'google',
+        source: this._companySource(search.provider),
       };
     });
 
@@ -1293,15 +1561,12 @@ export class ProspectService {
       contactName?: string;
       signals?: CompanySignals;
     };
-    const isGoogle = search.provider !== 'csv';
+    const companySource = this._companySource(search.provider);
+    // the ref of a place source is the place; a CNPJ source's is the CNPJ
+    const isPlace = companySource === 'google' || companySource === 'scraper';
     const source = {
-      // a scraper search makes a company of "scraper", whichever its provider
-      source: this._prospectSourceManager
-        .get(search.provider)
-        ?.roles.includes(SCRAPER_ROLE)
-        ? SCRAPER_ROLE
-        : search.provider,
-      sourceRef: isGoogle ? candidate.sourceRef : query.origin,
+      source: companySource,
+      sourceRef: companySource === 'csv' ? query.origin : candidate.sourceRef,
       sourceFetchedAt: new Date(),
       legalBasis: query.legalBasis || 'LEGITIMATE_INTEREST',
     };
@@ -1311,7 +1576,7 @@ export class ProspectService {
     const domainKey = this.normalizeKey('DOMAIN', raw.website);
     const cnpj = raw.cnpj ? CnpjLookupProvider.normalize(raw.cnpj) : null;
     const keys = {
-      placeId: isGoogle ? candidate.sourceRef : undefined,
+      placeId: isPlace ? candidate.sourceRef : undefined,
       cnpj: cnpj || undefined,
       phoneKey: phoneKey ?? undefined,
       domainKey: domainKey ?? undefined,
@@ -1447,11 +1712,16 @@ export class ProspectService {
     const categories = (company.categories || [])
       .flatMap((id) => [id, ...(names[id.toLowerCase()] || [])])
       .map(words);
+    // a CNAE code (5611-2/01) matches the source's main CNAE, its first category
+    const cnae = (company.categories?.[0] || '').replace(/\D/g, '');
     const inList = (list?: string[]) =>
       !!plan &&
-      (list || []).some((c) =>
-        categories.some((name) => hasWords(name, words(c)))
-      );
+      (list || []).some((c) => {
+        const code = c.replace(/[\s./-]/g, '');
+        return /^\d+$/.test(code)
+          ? code === cnae
+          : categories.some((name) => hasWords(name, words(c)));
+      });
     const centre =
       icp.lat != null && icp.lng != null && icp.radiusKm ? icp : null;
     const inRadius = !plan

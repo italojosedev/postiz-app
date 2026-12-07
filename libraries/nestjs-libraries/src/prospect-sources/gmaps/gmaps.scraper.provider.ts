@@ -27,6 +27,7 @@ const toNumber = (value?: string) => {
   needsKey: false,
   roles: ['scraper'],
   skus: {},
+  companySource: 'scraper',
 })
 export class GmapsScraperProvider extends ProspectSourceAbstract {
   // Read at call time: the admin may set it after the server started

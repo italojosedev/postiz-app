@@ -2525,6 +2525,7 @@ model SalesSettings {
   staleDays       Json         @default("{}")
   winBackDays     Json         @default("{}")
   skuLimits       Json         @default("{}")
+  cnpjProvider    String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   organization    Organization @relation(fields: [organizationId], references: [id])

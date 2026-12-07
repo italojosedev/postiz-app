@@ -12,6 +12,11 @@ export type ProspectSearchQuery = {
   origin?: string;
   legalBasis?: string;
   jobId?: string;
+  // A search by CNAE and city
+  cnaes?: string[];
+  municipalityCode?: string;
+  municipalityName?: string;
+  state?: string;
 };
 
 export type CandidateShow = 'pending' | 'all' | 'discarded';
