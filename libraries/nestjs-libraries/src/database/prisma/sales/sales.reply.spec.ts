@@ -110,7 +110,7 @@ describe('SalesReplyService', () => {
     );
     // poll() goes through the mailbox service, which asks this one back
     Object.assign(mailboxes, { _replyService: service });
-    sales = new SalesService(prospect, ctx.sales);
+    sales = new SalesService(prospect, ctx.sales, ctx.outreach);
   });
 
   afterEach(() => {

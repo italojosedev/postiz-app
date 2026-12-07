@@ -42,7 +42,8 @@ describe('SalesService win-back', () => {
         manager,
         {} as unknown as TemporalService
       ),
-      ctx.sales
+      ctx.sales,
+      ctx.outreach
     );
   });
 

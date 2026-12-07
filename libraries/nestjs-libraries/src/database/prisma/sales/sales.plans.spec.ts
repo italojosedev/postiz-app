@@ -67,7 +67,8 @@ describe('SalesService plans', () => {
         manager,
         {} as unknown as TemporalService
       ),
-      ctx.sales
+      ctx.sales,
+      ctx.outreach
     );
   });
 

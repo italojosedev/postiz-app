@@ -31,6 +31,10 @@ import {
 import { ConsentBadge } from '@gitroom/frontend/components/sales/consent.badge';
 import { useStageLabels } from '@gitroom/frontend/components/sales/pipeline/stage.column';
 import { useLegalBasisLabels } from '@gitroom/frontend/components/sales/add/add.manual';
+import {
+  activityLine,
+  useActivityLabels,
+} from '@gitroom/frontend/components/sales/deal/deal.panel';
 import { MobileCompany } from '@gitroom/frontend/components/sales/company/mobile.company';
 
 const SOURCES: SalesSourceKind[] = ['google', 'cnpj', 'csv', 'ad', 'manual'];
@@ -350,6 +354,7 @@ const Deals: FC<{ company: SalesCompanyView }> = ({ company }) => {
 
 const Timeline: FC<{ company: SalesCompanyView }> = ({ company }) => {
   const t = useT();
+  const activityLabels = useActivityLabels();
 
   return (
     <Section title={t('sales_activity', 'Activity')}>
@@ -360,7 +365,7 @@ const Timeline: FC<{ company: SalesCompanyView }> = ({ company }) => {
       )}
       {company.activities.map((activity) => (
         <div key={activity.id} className="flex flex-col text-[13px]">
-          <span>{activity.body || activity.kind}</span>
+          <span>{activityLine(activity, activityLabels)}</span>
           <span className="text-[12px] text-textItemBlur">
             {dayjs(activity.at).format('MMM D, HH:mm')}
           </span>

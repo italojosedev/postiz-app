@@ -160,6 +160,20 @@ export class SalesOutreachRepository {
     });
   }
 
+  // The deal's running enrollment, for its panel: only what the panel shows
+  activeEnrollmentOf(orgId: string, dealId: string) {
+    return this._enrollment.model.salesEnrollment.findFirst({
+      where: { organizationId: orgId, dealId, status: 'ACTIVE' },
+      select: {
+        id: true,
+        position: true,
+        sequence: {
+          select: { id: true, name: true, _count: { select: { steps: true } } },
+        },
+      },
+    });
+  }
+
   getSequence(orgId: string, id: string) {
     return this._sequence.model.salesSequence.findFirst({
       where: { id, organizationId: orgId, deletedAt: null },

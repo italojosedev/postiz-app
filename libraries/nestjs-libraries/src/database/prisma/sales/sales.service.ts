@@ -10,6 +10,7 @@ import {
   SalesWinBackStage,
 } from '@prisma/client';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
+import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import {
   ENGAGEMENT_POINTS,
   effectiveEngagement,
@@ -166,7 +167,8 @@ export const isLive = (deal: {
 export class SalesService {
   constructor(
     private _prospectService: ProspectService,
-    private _salesRepository: SalesRepository
+    private _salesRepository: SalesRepository,
+    private _outreachRepository: SalesOutreachRepository
   ) {}
 
   // ---- Reading ----
@@ -187,10 +189,11 @@ export class SalesService {
   }
 
   async deal(orgId: string, id: string) {
-    const [row, members, settings] = await Promise.all([
+    const [row, members, settings, enrollment] = await Promise.all([
       this._salesRepository.getDeal(orgId, id),
       this._salesRepository.members(orgId),
       this._prospectService.settings(orgId),
+      this._outreachRepository.activeEnrollmentOf(orgId, id),
     ]);
     if (!row) {
       throw new HttpException('Deal not found', 404);
@@ -199,6 +202,20 @@ export class SalesService {
     return {
       ...this._view(row, members, settings),
       activities: row.activities.map(activityView),
+      // position counts the steps already handled; the panel shows the one in
+      // progress, "step n of m", never past the last
+      enrollment: enrollment && {
+        id: enrollment.id,
+        sequence: {
+          id: enrollment.sequence.id,
+          name: enrollment.sequence.name,
+        },
+        steps: enrollment.sequence._count.steps,
+        position: Math.min(
+          enrollment.position + 1,
+          enrollment.sequence._count.steps
+        ),
+      },
     };
   }
 

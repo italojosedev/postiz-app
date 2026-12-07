@@ -49,7 +49,7 @@ describe('SalesService import and opt-out', () => {
       manager,
       {} as unknown as TemporalService
     );
-    service = new SalesService(prospect, ctx.sales);
+    service = new SalesService(prospect, ctx.sales, ctx.outreach);
   });
 
   afterAll(async () => {

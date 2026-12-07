@@ -59,7 +59,7 @@ describe('SalesService pipeline', () => {
       manager,
       {} as unknown as TemporalService
     );
-    service = new SalesService(prospect, ctx.sales);
+    service = new SalesService(prospect, ctx.sales, ctx.outreach);
   });
 
   afterAll(async () => {
@@ -297,6 +297,45 @@ describe('SalesService pipeline', () => {
     const [note] = await activities(id, 'NOTE');
     expect(note.body).toBe('Called them');
     expect(note.byId).toBe(ctx.a.user);
+  });
+
+  it('the deal detail carries its active enrollment and null after stop', async () => {
+    const dealId = await ctx.seedDeal(ctx.a.id);
+    expect((await service.deal(ctx.a.id, dealId)).enrollment).toBeNull();
+
+    const mailboxId = await ctx.seedMailbox(ctx.a.id, ctx.a.admin);
+    const sequenceId = await ctx.seedSequence(ctx.a.id, ctx.a.admin, 4);
+    const enrollmentId = await ctx.seedEnrollment(ctx.a.id, ctx.a.admin, {
+      dealId,
+      sequenceId,
+      mailboxId,
+    });
+    await ctx.prisma.salesEnrollment.update({
+      where: { id: enrollmentId },
+      data: { position: 1 },
+    });
+
+    const running = (await service.deal(ctx.a.id, dealId)).enrollment;
+    expect(running).toMatchObject({
+      id: enrollmentId,
+      sequence: { id: sequenceId },
+      position: 2,
+      steps: 4,
+    });
+    expect(Object.keys(running!).sort()).toEqual([
+      'id',
+      'position',
+      'sequence',
+      'steps',
+    ]);
+    // another organization never sees it
+    await expect(status(service.deal(ctx.b.id, dealId))).resolves.toBe(404);
+
+    await ctx.prisma.salesEnrollment.update({
+      where: { id: enrollmentId },
+      data: { status: 'STOPPED' },
+    });
+    expect((await service.deal(ctx.a.id, dealId)).enrollment).toBeNull();
   });
 
   it('createManual with an existing domain reuses the company', async () => {

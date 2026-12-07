@@ -141,6 +141,13 @@ export interface SalesActivityView {
 
 export interface SalesDealDetailView extends SalesDealView {
   activities: SalesActivityView[];
+  // the sequence the deal is in now, "step position of steps"
+  enrollment: {
+    id: string;
+    sequence: { id: string; name: string };
+    position: number;
+    steps: number;
+  } | null;
 }
 
 export interface SalesContactView {
@@ -483,6 +490,14 @@ export interface SalesSequenceBody {
   steps: SalesSequenceStepBody[];
 }
 
+export interface SalesDefaultStep {
+  kind: 'EMAIL' | 'TASK';
+  dayOffset: number;
+  subject: string | null;
+  body: string;
+  asReply: boolean;
+}
+
 export interface SalesSequenceView {
   id: string;
   name: string;
@@ -770,6 +785,15 @@ export const useSequences = () => {
 export const useSequence = (id?: string) => {
   const load = useSalesLoad();
   return useSWR<SalesSequenceView>(id ? `/sales/sequences/${id}` : null, load);
+};
+
+// The four starting steps of a new sequence, in its language
+export const useDefaultSequence = (locale: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesDefaultStep[]>(
+    `/sales/sequences/default?locale=${locale}`,
+    load
+  );
 };
 
 export const useSequencePreview = (id?: string, dealId?: string) => {

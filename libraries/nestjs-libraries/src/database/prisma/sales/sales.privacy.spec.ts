@@ -69,7 +69,7 @@ describe('Sales privacy (LGPD)', () => {
       {} as ProspectSourceManager,
       {} as TemporalService
     );
-    sales = new SalesService(prospect, ctx.sales);
+    sales = new SalesService(prospect, ctx.sales, ctx.outreach);
     const organizations = {
       getOrgById: (id: string) =>
         ctx.prisma.organization.findUnique({ where: { id } }),
