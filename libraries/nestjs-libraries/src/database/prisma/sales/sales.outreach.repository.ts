@@ -1,4 +1,7 @@
-import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import {
+  PrismaRepository,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import {
   Prisma,
@@ -51,7 +54,8 @@ export class SalesOutreachRepository {
     private _step: PrismaRepository<'salesSequenceStep'>,
     private _enrollment: PrismaRepository<'salesEnrollment'>,
     private _outbox: PrismaRepository<'salesOutboxMessage'>,
-    private _reply: PrismaRepository<'salesReply'>
+    private _reply: PrismaRepository<'salesReply'>,
+    private _transaction: PrismaTransaction
   ) {}
 
   // Mailboxes. Every write selects only the id.
@@ -167,6 +171,83 @@ export class SalesOutreachRepository {
     });
 
     return count;
+  }
+
+  // The sequence and its steps change together: update the positions that
+  // stay (their ids are kept), create the new ones, drop the surplus
+  replaceSteps(
+    orgId: string,
+    id: string,
+    data: { name: string; locale: string; planId: string | null },
+    steps: SequenceStepInput[]
+  ) {
+    return this._transaction.model.$transaction([
+      this._sequence.model.salesSequence.updateMany({
+        where: { id, organizationId: orgId, deletedAt: null },
+        data,
+      }),
+      ...steps.map((step) => this.upsertStep(id, step)),
+      this._step.model.salesSequenceStep.deleteMany({
+        where: { sequenceId: id, position: { gte: steps.length } },
+      }),
+    ]);
+  }
+
+  // Soft delete, and what was waiting on the sequence never goes out
+  deleteSequenceStopping(orgId: string, id: string, reason: string) {
+    const enrollment = { organizationId: orgId, sequenceId: id };
+
+    return this._transaction.model.$transaction([
+      this._sequence.model.salesSequence.updateMany({
+        where: { id, organizationId: orgId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      }),
+      this._outbox.model.salesOutboxMessage.updateMany({
+        where: {
+          organizationId: orgId,
+          enrollment,
+          status: { in: ['WAITING_APPROVAL', 'APPROVED'] },
+        },
+        data: { status: 'SKIPPED', reason },
+      }),
+      this._enrollment.model.salesEnrollment.updateMany({
+        where: { ...enrollment, status: 'ACTIVE' },
+        data: { status: 'STOPPED', stoppedReason: reason },
+      }),
+    ]);
+  }
+
+  // Active enrollments and replies of every sequence of the organization
+  async sequenceCounts(orgId: string) {
+    const active = await this._enrollment.model.salesEnrollment.groupBy({
+      by: ['sequenceId'],
+      where: { organizationId: orgId, status: 'ACTIVE' },
+      _count: { _all: true },
+    });
+    const enrollments = await this._enrollment.model.salesEnrollment.findMany({
+      where: { organizationId: orgId },
+      select: { id: true, sequenceId: true },
+    });
+    const replies = await this._reply.model.salesReply.groupBy({
+      by: ['enrollmentId'],
+      where: {
+        organizationId: orgId,
+        enrollmentId: { in: enrollments.map(({ id }) => id) },
+      },
+      _count: { _all: true },
+    });
+    const sequenceOf = new Map(enrollments.map((e) => [e.id, e.sequenceId]));
+
+    return {
+      active: new Map(active.map((row) => [row.sequenceId, row._count._all])),
+      replies: replies.reduce((map, row) => {
+        const sequenceId = sequenceOf.get(row.enrollmentId!)!;
+        return map.set(
+          sequenceId,
+          (map.get(sequenceId) ?? 0) + row._count._all
+        );
+      }, new Map<string, number>()),
+    };
   }
 
   // A step is kept by position so its id stays the same after an edit

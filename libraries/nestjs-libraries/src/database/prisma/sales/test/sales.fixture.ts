@@ -93,7 +93,8 @@ export const buildSales = (prisma: PrismaService) => ({
     new PrismaRepository<'salesSequenceStep'>(prisma),
     new PrismaRepository<'salesEnrollment'>(prisma),
     new PrismaRepository<'salesOutboxMessage'>(prisma),
-    new PrismaRepository<'salesReply'>(prisma)
+    new PrismaRepository<'salesReply'>(prisma),
+    new PrismaTransaction(prisma)
   ),
 });
 

@@ -221,6 +221,19 @@ export class ProspectRepository {
     });
   }
 
+  // The origin typed on the import whose accepted candidate made the company
+  async importOrigin(orgId: string, companyId: string) {
+    const candidate = await this._candidate.model.prospectCandidate.findFirst({
+      where: { organizationId: orgId, companyId, review: SalesReview.ACCEPTED },
+      orderBy: { createdAt: 'asc' },
+      select: { search: { select: { query: true } } },
+    });
+    const origin = (candidate?.search.query as ProspectSearchQuery | null)
+      ?.origin;
+
+    return origin || null;
+  }
+
   // `enriched` counts only the candidates the search already scored
   countCandidates(searchId: string, enriched = false) {
     return this._candidate.model.prospectCandidate.count({
