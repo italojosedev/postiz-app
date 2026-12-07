@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import {
   SalesEstimate,
@@ -19,7 +20,10 @@ import { useIsMobile } from '@gitroom/frontend/components/ads/ads.hooks';
 import { serverMessage } from '@gitroom/frontend/components/ads/ads.format';
 import { inputClass } from '@gitroom/frontend/components/ads/limits/limit.sheet';
 import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
-import { UsageMeter } from '@gitroom/frontend/components/sales/usage.meter';
+import {
+  UsageMeter,
+  withSourceTitles,
+} from '@gitroom/frontend/components/sales/usage.meter';
 import { SourceBadge } from '@gitroom/frontend/components/sales/source.badge';
 import {
   mainLine,
@@ -58,6 +62,8 @@ export const SearchForm: FC = () => {
   const router = useRouter();
   const toaster = useToaster();
   const modals = useModals();
+  const user = useUser();
+  const admin = user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
   const actions = useSalesActions();
   const { data: sources } = useSalesSources();
   const { data: plans } = useSalesPlans();
@@ -69,6 +75,10 @@ export const SearchForm: FC = () => {
   const [estimate, setEstimate] = useState<SalesEstimate>();
   const [busy, setBusy] = useState(false);
   const connected = !!sources?.google.connected;
+  const scraper = sources?.scraper;
+  const scraperOn = !!scraper?.available && scraper.on;
+  // available but off: only an admin can turn it on
+  const scraperOff = !!scraper?.available && !scraper.on && admin;
   const plan = plans?.find((p) => p.id === planId);
 
   // the estimate follows the size of the search, once typing settles
@@ -117,18 +127,17 @@ export const SearchForm: FC = () => {
     ...(planId ? { planId } : {}),
   });
 
-  const meters = (sources?.usage || []).filter((meter) =>
+  const titled = sources ? withSourceTitles(sources) : [];
+  const meters = titled.filter((meter) =>
     estimate?.lines.some((line) => line.sku === meter.sku)
   );
   const line = estimate && mainLine(estimate);
   const label = skuName(
-    sources?.usage.find((meter) => meter.sku === line?.sku)?.label ||
-      line?.sku ||
-      ''
+    titled.find((meter) => meter.sku === line?.sku)?.label || line?.sku || ''
   );
 
   // Starts the search; answers the reason the server still holds it back
-  const start = async (confirm?: 'continue_on_key') => {
+  const start = async (confirm?: 'continue_on_key' | 'use_scraper') => {
     const result = await actions.startSearch({
       ...body(),
       ...(confirm ? { confirm } : {}),
@@ -146,6 +155,16 @@ export const SearchForm: FC = () => {
       return { started: true as const };
     }
     return { refused: result.data };
+  };
+
+  // the free scraper answers instead of Google, only after the person chose it
+  const useScraper = async (close?: () => void) => {
+    setBusy(true);
+    const result = await start('use_scraper');
+    setBusy(false);
+    if (result && 'started' in result) {
+      close?.();
+    }
   };
 
   const submit = async () => {
@@ -175,6 +194,8 @@ export const SearchForm: FC = () => {
           limit={limit}
           label={label}
           close={close}
+          scraperOff={scraperOff}
+          onUseScraper={scraperOn ? () => useScraper(close) : undefined}
           onContinue={async () => {
             const again = await start('continue_on_key');
             if (again && 'started' in again) {
@@ -289,6 +310,11 @@ export const SearchForm: FC = () => {
             {t('sales_connect_key', 'Connect a Google key in Settings')}
           </Link>
         )}
+        {sources && !connected && scraperOff && (
+          <Link href="/sales/settings" className="text-[13px] underline">
+            {t('sales_scraper_turn_on', 'Turn on the free scraper in Sources')}
+          </Link>
+        )}
       </div>
       {line && (
         <div className="rounded-[8px] border border-btnPrimary/50 bg-btnPrimary/10 px-[14px] py-[12px] text-[13px]">
@@ -326,6 +352,16 @@ export const SearchForm: FC = () => {
             'Results open in a review list. Website checks and CNPJ lookups run for every business found.'
           )}
         </span>
+        {!connected && scraperOn && (
+          <button
+            type="button"
+            disabled={!text.trim() || busy}
+            onClick={() => useScraper()}
+            className="h-[44px] px-[24px] rounded-[8px] bg-btnSimple disabled:opacity-50"
+          >
+            {t('sales_use_scraper', 'Use the free scraper')}
+          </button>
+        )}
         <button
           type="button"
           disabled={!connected || !text.trim() || busy}

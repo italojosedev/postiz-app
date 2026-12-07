@@ -27,6 +27,7 @@ const saveGoogleKey = vi.hoisted(() => vi.fn());
 const testGoogleKey = vi.hoisted(() => vi.fn());
 const removeGoogleKey = vi.hoisted(() => vi.fn());
 const saveSettings = vi.hoisted(() => vi.fn());
+const setScraper = vi.hoisted(() => vi.fn());
 const addSuppression = vi.hoisted(() => vi.fn());
 const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
@@ -77,9 +78,11 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
     removeGoogleKey,
     saveSettings,
     addSuppression,
+    setScraper,
   }),
 }));
 
+import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { SourcesSettings } from '@gitroom/frontend/components/sales/settings/sources.settings';
 import { OptOutList } from '@gitroom/frontend/components/sales/settings/opt.out.list';
 
@@ -222,6 +225,88 @@ describe('sources and settings', () => {
     expect(body.winBackDays.TIMING).toBe(90);
     expect(body.staleDays.NEGOTIATION).toBe(14);
     expect(body.skuLimits.TEXT_SEARCH_PRO).toBe(5000);
+  });
+
+  it('the scraper card is hidden when not available', () => {
+    state.sources = sources({
+      scraper: { available: false, on: false, optInAt: null, optInBy: null },
+    });
+    render(<SourcesSettings />);
+    expect(screen.queryByText('Free scraper')).toBeNull();
+  });
+
+  it('turning the scraper on asks to confirm the notice', async () => {
+    setScraper.mockResolvedValue({ ok: true, data: undefined });
+    state.sources = sources({
+      scraper: { available: true, on: false, optInAt: null, optInBy: null },
+    });
+    render(<SourcesSettings />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Free scraper' }));
+    await waitFor(() => expect(setScraper).toHaveBeenCalledWith(true));
+    expect(vi.mocked(deleteDialog).mock.calls[0][0]).toBe(
+      'This collects data from Google Maps without Google’s permission, which goes against Google’s terms. Your organization chooses to use it.'
+    );
+  });
+
+  it('a declined notice leaves the scraper off', async () => {
+    vi.mocked(deleteDialog).mockResolvedValueOnce(false);
+    state.sources = sources({
+      scraper: { available: true, on: false, optInAt: null, optInBy: null },
+    });
+    render(<SourcesSettings />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Free scraper' }));
+    await waitFor(() => expect(deleteDialog).toHaveBeenCalled());
+    expect(setScraper).not.toHaveBeenCalled();
+  });
+
+  it('a scraper that is on shows who turned it on', () => {
+    state.sources = sources({
+      scraper: {
+        available: true,
+        on: true,
+        optInAt: '2026-12-02T12:00:00.000Z',
+        optInBy: 'Lena Park',
+      },
+    });
+    render(<SourcesSettings />);
+    expect(
+      screen.getByText(
+        'Turned on by Lena Park on Dec 2 · results are marked “Source: scraper”'
+      )
+    ).toBeTruthy();
+  });
+
+  it('only an admin can turn the scraper on', () => {
+    state.role = 'USER';
+    state.sources = sources({
+      scraper: { available: true, on: false, optInAt: null, optInBy: null },
+    });
+    render(<SourcesSettings />);
+    expect(
+      (screen.getByRole('switch', { name: 'Free scraper' }) as HTMLInputElement)
+        .disabled
+    ).toBe(true);
+  });
+
+  it('a paid source without a limit shows no limit and no bar, with its title', () => {
+    state.sources = sources({
+      usage: [
+        {
+          sku: 'casadosdados-search',
+          label: 'Casadosdados-search',
+          used: 12,
+          freeCap: 0,
+          hardLimit: null,
+          state: 'ok',
+        },
+      ],
+      cnpjSearch: [{ provider: 'casadosdados', title: 'Casa dos Dados' }],
+    });
+    render(<SourcesSettings />);
+    expect(screen.getAllByText('Casa dos Dados').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Casadosdados-search')).toBeNull();
+    expect(screen.getByText('12 · no limit')).toBeTruthy();
+    expect(screen.queryByTestId('usage-meter-bar')).toBeNull();
   });
 
   it('a USER sees settings read-only', () => {

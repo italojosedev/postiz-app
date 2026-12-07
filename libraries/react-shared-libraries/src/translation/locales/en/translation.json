@@ -1952,7 +1952,7 @@
   "sales_quota_note": "Google’s free calls belong to your whole Google billing account. Set a quota in Google Cloud too.",
   "sales_quota_link": "Open Google Cloud quotas",
   "sales_limits_title": "Monthly limit per SKU",
-  "sales_limits_note": "Above the limit Postiz refuses to call Google with this key until an admin raises it.",
+  "sales_limits_note": "Above the limit Postiz refuses to call the source with this key until an admin raises it. A source without a limit is only counted.",
   "sales_free_cap": "Free cap {{cap}}",
   "sales_scores_title": "Scores",
   "sales_scores_note": "A deal is “Ready for a call” when both pass.",
@@ -2303,5 +2303,16 @@
   "sales_replies_count_one": "1 reply",
   "sales_replies_count": "{{n}} replies",
   "sales_replies_mobile_sub": "A reply stops that deal's sequence right away.",
-  "sales_replies_all": "All {{n}}"
+  "sales_replies_all": "All {{n}}",
+  "sales_source_scraper": "Scraper",
+  "sales_no_limit": "no limit",
+  "sales_scraper_title": "Free scraper",
+  "sales_scraper_note": "Used after the free Google quota of the month is used up, or when there is no Google key.",
+  "sales_scraper_notice": "This collects data from Google Maps without Google’s permission, which goes against Google’s terms. Your organization chooses to use it.",
+  "sales_scraper_yes": "Yes, turn it on",
+  "sales_scraper_failed": "Could not change the free scraper.",
+  "sales_scraper_on_by": "Turned on by {{name}} on {{date}} · results are marked “Source: scraper”",
+  "sales_someone": "someone",
+  "sales_scraper_turn_on": "Turn on the free scraper in Sources",
+  "sales_use_scraper": "Use the free scraper"
 }

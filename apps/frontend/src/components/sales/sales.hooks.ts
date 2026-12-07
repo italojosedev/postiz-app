@@ -67,6 +67,15 @@ export interface SalesSourcesView {
     updatedAt: string | null;
   };
   usage: UsageMeterView[];
+  // the paid CNPJ sources; their titles label the usage meters
+  cnpjSearch?: { provider: string; title: string }[];
+  // the free scraper: offered only when the instance has it, per organization
+  scraper?: {
+    available: boolean;
+    on: boolean;
+    optInAt: string | null;
+    optInBy: string | null;
+  };
 }
 
 export interface SalesSettingsView {
@@ -406,7 +415,7 @@ export interface SalesSearchBody {
   lng?: number;
   radiusKm?: number;
   planId?: string;
-  confirm?: 'continue_on_key';
+  confirm?: 'continue_on_key' | 'use_scraper';
 }
 
 // Mirrors the views of SalesMailboxService, SalesSequenceService,

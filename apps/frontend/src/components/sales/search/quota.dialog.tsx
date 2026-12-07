@@ -1,6 +1,7 @@
 'use client';
 
 import { FC, useState } from 'react';
+import Link from 'next/link';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type { SalesEstimate } from '@gitroom/frontend/components/sales/sales.hooks';
 
@@ -22,8 +23,21 @@ export const QuotaDialog: FC<{
   label: string;
   // answers the reason the server still refuses with, nothing once it started
   onContinue: () => Promise<QuotaReason | undefined>;
+  // set when the organization turned the free scraper on
+  onUseScraper?: () => Promise<void>;
+  // the scraper exists but is off: an admin can turn it on in Sources
+  scraperOff?: boolean;
   close: () => void;
-}> = ({ reason: first, estimate, limit, label, onContinue, close }) => {
+}> = ({
+  reason: first,
+  estimate,
+  limit,
+  label,
+  onContinue,
+  onUseScraper,
+  scraperOff,
+  close,
+}) => {
   const t = useT();
   const number = new Intl.NumberFormat('en-US');
   const [reason, setReason] = useState(first);
@@ -63,7 +77,12 @@ export const QuotaDialog: FC<{
           )}
         </p>
       )}
-      <div className="flex justify-end gap-[8px]">
+      {scraperOff && (
+        <Link href="/sales/settings" className="text-[13px] underline">
+          {t('sales_scraper_turn_on', 'Turn on the free scraper in Sources')}
+        </Link>
+      )}
+      <div className="flex flex-wrap justify-end gap-[8px]">
         <button
           type="button"
           onClick={close}
@@ -71,6 +90,20 @@ export const QuotaDialog: FC<{
         >
           {t('sales_cancel', 'Cancel')}
         </button>
+        {onUseScraper && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await onUseScraper();
+              setBusy(false);
+            }}
+            className="h-[40px] px-[16px] rounded-[8px] bg-btnSimple"
+          >
+            {t('sales_use_scraper', 'Use the free scraper')}
+          </button>
+        )}
         <button
           type="button"
           disabled={reason === 'HARD_LIMIT' || busy}

@@ -37,12 +37,20 @@ import {
 } from '@gitroom/frontend/components/sales/deal/deal.panel';
 import { MobileCompany } from '@gitroom/frontend/components/sales/company/mobile.company';
 
-const SOURCES: SalesSourceKind[] = ['google', 'cnpj', 'csv', 'ad', 'manual'];
+const SOURCES: SalesSourceKind[] = [
+  'google',
+  'scraper',
+  'cnpj',
+  'csv',
+  'ad',
+  'manual',
+];
 
 const useSourceLabels = (): Record<SalesSourceKind, string> => {
   const t = useT();
   return {
     google: t('sales_source_google_maps', 'Google Maps'),
+    scraper: t('sales_source_scraper', 'Scraper'),
     cnpj: t('sales_source_cnpj', 'CNPJ'),
     csv: t('sales_source_csv', 'CSV'),
     ad: t('sales_source_ad', 'Ad'),

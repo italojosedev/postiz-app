@@ -9,6 +9,7 @@ import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useIsMobile } from '@gitroom/frontend/components/ads/ads.hooks';
 import { inputClass } from '@gitroom/frontend/components/ads/limits/limit.sheet';
+import { SourceBadge } from '@gitroom/frontend/components/sales/source.badge';
 import {
   SalesLostReason,
   SalesSettingsView,
@@ -20,7 +21,10 @@ import {
 } from '@gitroom/frontend/components/sales/sales.hooks';
 import { failureReason } from '@gitroom/frontend/components/sales/sales.format';
 import { SalesLayout } from '@gitroom/frontend/components/sales/sales.layout';
-import { UsageMeter } from '@gitroom/frontend/components/sales/usage.meter';
+import {
+  UsageMeter,
+  withSourceTitles,
+} from '@gitroom/frontend/components/sales/usage.meter';
 import { useStageLabels } from '@gitroom/frontend/components/sales/pipeline/stage.column';
 import {
   LOST_REASONS,
@@ -271,6 +275,96 @@ const GoogleCard: FC<{
   );
 };
 
+// 6.3: each organization turns the free scraper on after this notice
+const ScraperCard: FC<{
+  scraper: NonNullable<SalesSourcesView['scraper']>;
+  admin: boolean;
+  onChanged: () => Promise<unknown>;
+}> = ({ scraper, admin, onChanged }) => {
+  const t = useT();
+  const toaster = useToaster();
+  const actions = useSalesActions();
+  const [busy, setBusy] = useState(false);
+
+  const change = async (on: boolean) => {
+    if (on) {
+      const approved = await deleteDialog(
+        t(
+          'sales_scraper_notice',
+          'This collects data from Google Maps without Google’s permission, which goes against Google’s terms. Your organization chooses to use it.'
+        ),
+        t('sales_scraper_yes', 'Yes, turn it on'),
+        t('sales_scraper_title', 'Free scraper')
+      );
+      if (!approved) {
+        return;
+      }
+    }
+    setBusy(true);
+    const result = await actions.setScraper(on);
+    setBusy(false);
+    if (!result.ok) {
+      toaster.show(
+        failureReason(result) ||
+          t('sales_scraper_failed', 'Could not change the free scraper.'),
+        'warning'
+      );
+      return;
+    }
+    await onChanged();
+  };
+
+  return (
+    <Card
+      title={t('sales_scraper_title', 'Free scraper')}
+      note={t(
+        'sales_scraper_note',
+        'Used after the free Google quota of the month is used up, or when there is no Google key.'
+      )}
+      aside={
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={t('sales_scraper_title', 'Free scraper')}
+          checked={scraper.on}
+          disabled={!admin || busy}
+          onChange={(event) => change(event.target.checked)}
+        />
+      }
+    >
+      <p className="flex gap-[10px] rounded-[10px] border border-[#ffac30]/45 bg-[#ffac30]/10 px-[14px] py-[12px] text-[13px]">
+        {t(
+          'sales_scraper_notice',
+          'This collects data from Google Maps without Google’s permission, which goes against Google’s terms. Your organization chooses to use it.'
+        )}
+      </p>
+      {scraper.on && (
+        <div className="flex items-center gap-[10px] text-[13px]">
+          <span className="flex-1">
+            {t(
+              'sales_scraper_on_by',
+              'Turned on by {{name}} on {{date}} · results are marked “Source: scraper”',
+              {
+                name: scraper.optInBy || t('sales_someone', 'someone'),
+                date: scraper.optInAt
+                  ? new Date(scraper.optInAt).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                    })
+                  : '',
+              }
+            )}
+          </span>
+          <SourceBadge
+            source="scraper"
+            label={t('sales_source_scraper', 'Scraper')}
+          />
+        </div>
+      )}
+    </Card>
+  );
+};
+
 type Form = {
   currency: 'BRL' | 'USD';
   readyFit: string;
@@ -317,6 +411,7 @@ const SettingsForm: FC<{
   const [saving, setSaving] = useState(false);
   const readOnly = !admin;
   const days = t('sales_days', 'days');
+  const meters = withSourceTitles(sources);
 
   const setGroup =
     (group: 'staleDays' | 'winBackDays' | 'skuLimits') =>
@@ -425,11 +520,18 @@ const SettingsForm: FC<{
             admin={admin}
             onChanged={onSaved}
           />
+          {sources.scraper?.available && (
+            <ScraperCard
+              scraper={sources.scraper}
+              admin={admin}
+              onChanged={onSaved}
+            />
+          )}
           <Card
             title={t('sales_usage_title', 'Usage this month')}
             note={t('sales_usage_card_note', 'Counted by Postiz')}
           >
-            {sources.usage.map((meter) => (
+            {meters.map((meter) => (
               <UsageMeter key={meter.sku} meter={meter} />
             ))}
             <small className="text-[12px] text-textItemBlur">
@@ -451,10 +553,10 @@ const SettingsForm: FC<{
             title={t('sales_limits_title', 'Monthly limit per SKU')}
             note={t(
               'sales_limits_note',
-              'Above the limit Postiz refuses to call Google with this key until an admin raises it.'
+              'Above the limit Postiz refuses to call the source with this key until an admin raises it. A source without a limit is only counted.'
             )}
           >
-            {sources.usage.map((meter) => (
+            {meters.map((meter) => (
               <Row
                 key={meter.sku}
                 id={`limit-${meter.sku}`}

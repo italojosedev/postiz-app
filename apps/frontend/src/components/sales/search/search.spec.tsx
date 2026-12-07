@@ -20,6 +20,8 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
 const state = vi.hoisted(() => ({
   mobile: false,
   connected: true,
+  scraper: undefined as any,
+  role: 'ADMIN',
   search: undefined as any,
   candidates: undefined as any,
   error: undefined as any,
@@ -45,6 +47,9 @@ vi.mock('swr', async (importOriginal) => ({
 vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal: modal.open, closeCurrent: vi.fn() }),
 }));
+vi.mock('@gitroom/frontend/components/layout/user.context', () => ({
+  useUser: () => ({ role: state.role }),
+}));
 vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
 }));
@@ -64,6 +69,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   useSalesSources: () => ({
     data: {
       google: { connected: state.connected, status: 'CONNECTED' },
+      scraper: state.scraper,
       usage: [
         {
           sku: 'PLACE_DETAILS_ENTERPRISE',
@@ -173,6 +179,8 @@ describe('Find businesses', () => {
   beforeEach(() => {
     state.mobile = false;
     state.connected = true;
+    state.scraper = undefined;
+    state.role = 'ADMIN';
     estimate.mockResolvedValue({ ok: true, data: okEstimate });
   });
   afterEach(() => {
@@ -254,6 +262,91 @@ describe('Find businesses', () => {
       )
     );
     await waitFor(() => expect(push).toHaveBeenCalledWith('/sales/search/s9'));
+  });
+
+  it('the quota dialog offers Use the free scraper only when it is on', async () => {
+    const refused = {
+      ok: true,
+      data: {
+        ok: false,
+        reason: 'PASSES_FREE',
+        estimate: { ...okEstimate, passesFree: true },
+      },
+    };
+    state.scraper = {
+      available: true,
+      on: false,
+      optInAt: null,
+      optInBy: null,
+    };
+    startSearch.mockResolvedValueOnce(refused);
+    render(<SearchForm />);
+    fillAndSearch();
+    await waitFor(() => expect(modal.open).toHaveBeenCalled());
+    render(<div>{modal.open.mock.calls[0][0].children(vi.fn())}</div>);
+    expect(
+      screen.queryByRole('button', { name: 'Use the free scraper' })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole('link', { name: 'Turn on the free scraper in Sources' })
+        .getAttribute('href')
+    ).toBe('/sales/settings');
+    cleanup();
+    modal.open.mockClear();
+
+    state.scraper = { available: true, on: true, optInAt: null, optInBy: null };
+    startSearch
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce({ ok: true, data: { id: 's7' } });
+    render(<SearchForm />);
+    fillAndSearch();
+    await waitFor(() => expect(modal.open).toHaveBeenCalled());
+    render(<div>{modal.open.mock.calls[0][0].children(vi.fn())}</div>);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use the free scraper' })
+    );
+    await waitFor(() =>
+      expect(startSearch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confirm: 'use_scraper' })
+      )
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/sales/search/s7'));
+  });
+
+  it('without a key the scraper search starts when it is on, and admins see the link when it is off', async () => {
+    state.connected = false;
+    state.scraper = {
+      available: true,
+      on: false,
+      optInAt: null,
+      optInBy: null,
+    };
+    render(<SearchForm />);
+    expect(
+      screen.queryByRole('button', { name: 'Use the free scraper' })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole('link', { name: 'Turn on the free scraper in Sources' })
+        .getAttribute('href')
+    ).toBe('/sales/settings');
+    cleanup();
+
+    state.scraper = { available: true, on: true, optInAt: null, optInBy: null };
+    startSearch.mockResolvedValueOnce({ ok: true, data: { id: 's8' } });
+    render(<SearchForm />);
+    fireEvent.change(screen.getByLabelText('What to look for'), {
+      target: { value: 'dental clinic' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use the free scraper' })
+    );
+    await waitFor(() =>
+      expect(startSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ confirm: 'use_scraper' })
+      )
+    );
   });
 
   it('HARD_LIMIT disables Continue', async () => {

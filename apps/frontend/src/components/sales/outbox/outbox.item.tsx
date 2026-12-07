@@ -32,19 +32,15 @@ export const ItemBadges: FC<{ item: SalesOutboxItem }> = ({ item }) => {
   const t = useT();
   const labels: Record<string, string> = {
     google: t('sales_source_google_maps', 'Google Maps'),
-    scraper: t('sales_source_google_maps', 'Google Maps'),
+    scraper: t('sales_source_scraper', 'Scraper'),
     cnpj: t('sales_source_cnpj', 'CNPJ'),
     csv: t('sales_source_csv_import', 'CSV import'),
     manual: t('sales_source_manual', 'Manual'),
   };
-  const kind = (item.source === 'scraper' ? 'google' : item.source) as
-    | SalesSourceKind
-    | string;
-
   return (
     <div className="flex flex-wrap items-center gap-[6px]">
       <SourceBadge
-        source={kind as SalesSourceKind}
+        source={item.source as SalesSourceKind}
         label={labels[item.source] || item.source}
       />
       {item.state === 'blocked' ? (

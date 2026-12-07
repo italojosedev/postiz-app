@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 
 const t: any = (_key: string, value: string, vars: any = {}) =>
@@ -217,6 +218,25 @@ describe('PipelineBoard', () => {
     expect(card.getAttribute('data-stale')).toBe('true');
     expect(card.className).toContain('border-[#ffac30]');
     expect(screen.getAllByText('max 7 days').length).toBe(2);
+  });
+
+  it('a ready deal shows Ready for a call and the engagement of the API', () => {
+    state.deals = [deal({ ready: true, engagement: 72 })];
+    renderBoard();
+    const card = within(screen.getByTestId('deal-card'));
+    expect(card.getByText('Ready for a call')).toBeTruthy();
+    expect(screen.getByTestId('deal-card').getAttribute('data-ready')).toBe(
+      'true'
+    );
+    expect(card.getByText('72')).toBeTruthy();
+  });
+
+  it('a deal that is not ready does not show Ready for a call', () => {
+    state.deals = [deal({ ready: false, engagement: 80 })];
+    renderBoard();
+    expect(
+      within(screen.getByTestId('deal-card')).queryByText('Ready for a call')
+    ).toBeNull();
   });
 
   it('the empty pipeline shows Find businesses', () => {
