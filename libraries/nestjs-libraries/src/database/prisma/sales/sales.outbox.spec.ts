@@ -99,7 +99,8 @@ describe('SalesOutboxService', () => {
       ctx.sales,
       prospect,
       sequences,
-      mailboxes
+      mailboxes,
+      {} as SalesReplyService
     );
   });
 

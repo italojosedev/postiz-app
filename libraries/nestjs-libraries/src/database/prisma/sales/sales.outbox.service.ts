@@ -10,6 +10,10 @@ import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
 import { SalesOutboxMessage, SalesSuppressionKind } from '@prisma/client';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import {
+  ENGAGEMENT_POINTS,
+  SalesReplyService,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
 import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import {
@@ -42,6 +46,9 @@ const DEAL_DELETED = 'Deal deleted';
 const NOT_APPROVED = 'Not approved by a person';
 const SKIPPED = 'Skipped';
 const MISSING_VARIABLE = 'MISSING_VARIABLE:';
+const UNSUBSCRIBE_LINK = 'UNSUBSCRIBE_LINK';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HTTP_URL = /^https?:\/\//i;
 
 export type OutboxState = 'ready' | 'held' | 'blocked';
 
@@ -114,8 +121,102 @@ export class SalesOutboxService {
     @Inject(forwardRef(() => SalesSequenceService))
     private _sequenceService: SalesSequenceService,
     @Inject(forwardRef(() => SalesMailboxService))
-    private _mailboxService: SalesMailboxService
+    private _mailboxService: SalesMailboxService,
+    @Inject(forwardRef(() => SalesReplyService))
+    private _replyService: SalesReplyService
   ) {}
+
+  // ---- Public links of a sent e-mail (the recipient has no account) ----
+
+  // Where a click goes: a link stored in a SENT message, or null (404). Never
+  // throws: a failed count or engagement write is logged and the click still
+  // goes through
+  async click(messageId: string, index: string) {
+    const message = await this._publicMessage(messageId);
+    const links = Array.isArray(message?.links) ? message.links : [];
+    const url = /^\d+$/.test(index) ? links[Number(index)] : undefined;
+    if (
+      !message ||
+      message.status !== 'SENT' ||
+      typeof url !== 'string' ||
+      !HTTP_URL.test(url)
+    ) {
+      return null;
+    }
+
+    try {
+      const clicks = await this._outreachRepository.countClick(message.id);
+      if (clicks === 1) {
+        await this._replyService.addEngagement(
+          message.organizationId,
+          message.dealId,
+          ENGAGEMENT_POINTS.CLICK
+        );
+      }
+    } catch (err) {
+      this._logger.error(`Click on ${message.id} not counted: ${err}`);
+    }
+
+    return url;
+  }
+
+  // The name the page shows: the organization that sent the e-mail, nothing
+  // about the recipient
+  async unsubscribeInfo(messageId: string) {
+    const message = await this._unsubscribable(messageId);
+
+    return { sender: message.organization.name };
+  }
+
+  // The recipient asked to stop: the same effect as an opt-out reply. A
+  // repeat is a no-op. Only a failure that left no suppression is an error
+  async unsubscribe(messageId: string) {
+    const message = await this._unsubscribable(messageId);
+
+    try {
+      await this._replyService.applyOptOut(message.organizationId, {
+        email: message.toEmail,
+        contactId: message.contactId,
+        dealId: message.dealId,
+        reason: UNSUBSCRIBE_LINK,
+      });
+    } catch (err) {
+      this._logger.error(`Unsubscribe of ${message.id} failed: ${err}`);
+      if (
+        !(await this._optedOut(message.organizationId, message.toEmail, null))
+      ) {
+        throw new HttpException('Could not unsubscribe, try again later', 500);
+      }
+    }
+
+    return { ok: true };
+  }
+
+  // A message that went out (or tried to): a bad id is a 404 without
+  // touching the database
+  private async _unsubscribable(messageId: string) {
+    const message = await this._publicMessage(messageId);
+    if (
+      !message ||
+      !(message.sentAt || ['SENT', 'BOUNCED'].includes(message.status))
+    ) {
+      throw new HttpException('Not found', 404);
+    }
+
+    return message;
+  }
+
+  private async _publicMessage(messageId: string) {
+    if (!UUID.test(messageId)) {
+      return null;
+    }
+    try {
+      return await this._outreachRepository.findPublicMessage(messageId);
+    } catch (err) {
+      this._logger.error(`Public message ${messageId} not read: ${err}`);
+      return null;
+    }
+  }
 
   // Messages waiting for approval, approved ones not sent yet and blocked ones
   // not skipped yet, grouped by sequence, each with whether it can go out and

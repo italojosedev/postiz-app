@@ -438,6 +438,36 @@ export class SalesOutreachRepository {
     });
   }
 
+  // By id only, for the public links of a sent e-mail: the recipient has no
+  // organization. Only what those links need, never the body
+  findPublicMessage(id: string) {
+    return this._outbox.model.salesOutboxMessage.findFirst({
+      where: { id },
+      select: {
+        id: true,
+        organizationId: true,
+        dealId: true,
+        contactId: true,
+        toEmail: true,
+        status: true,
+        sentAt: true,
+        links: true,
+        organization: { select: { name: true } },
+      },
+    });
+  }
+
+  // Atomic: two clicks at once never share a count
+  async countClick(id: string) {
+    const { clicks } = await this._outbox.model.salesOutboxMessage.update({
+      where: { id },
+      data: { clicks: { increment: 1 } },
+      select: { clicks: true },
+    });
+
+    return clicks;
+  }
+
   // The messages of the organization among these ids, with what approval
   // re-checks: the e-mail and the company's domain
   getOutboxMessages(orgId: string, ids: string[]) {
