@@ -106,6 +106,24 @@ Pass excludeIntegrationIds to approve the post without some of its channels. The
         const excludeIntegrationIds = inputData.excludeIntegrationIds ?? [];
 
         try {
+          // every path: the post must wait in the connected organization, the
+          // service alone would accept any organization the user decides for
+          const [campaign] = (
+            await this._campaignsService.list(
+              userId,
+              [CampaignStatus.AWAITING, CampaignStatus.FAILED],
+              [organizationId]
+            )
+          ).filter(({ id }) => id === inputData.campaignId);
+          if (!campaign) {
+            return {
+              output: {
+                errors:
+                  'This post is not waiting for approval in this organization. Use approvalsListTool to see the ones that are.',
+              },
+            };
+          }
+
           // the in-app chat card already asked the user
           if (!inApp) {
             const scope = { organizationId, userId, action: 'approveCampaign' };
@@ -115,22 +133,6 @@ Pass excludeIntegrationIds to approve the post without some of its channels. The
             };
 
             if (!inputData.confirmationToken) {
-              const [campaign] = (
-                await this._campaignsService.list(
-                  userId,
-                  [CampaignStatus.AWAITING, CampaignStatus.FAILED],
-                  [organizationId]
-                )
-              ).filter(({ id }) => id === inputData.campaignId);
-              if (!campaign) {
-                return {
-                  output: {
-                    errors:
-                      'This post is not waiting for approval in this organization. Use approvalsListTool to see the ones that are.',
-                  },
-                };
-              }
-
               const { token, expiresInSeconds } =
                 await this._mcpConfirmationService.issue(scope, payload);
 

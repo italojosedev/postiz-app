@@ -214,7 +214,7 @@ describe('approvals tools', () => {
 
     });
 
-    it('a second approve of the same post is refused by the service', async () => {
+    it('a second approve of the same post is refused', async () => {
       const id = await seed();
       const input = { campaignId: id };
       const first = await call(approve, input, { user: ctx.a.admin });
@@ -231,7 +231,7 @@ describe('approvals tools', () => {
         { user: ctx.a.admin }
       );
 
-      expect(out.output.errors).toContain('already APPROVED');
+      expect(out.output.errors).toContain('not waiting');
       expect(posts.createPost).toHaveBeenCalledTimes(1);
 
       // the preview of a post that is no longer waiting finds nothing
@@ -248,7 +248,7 @@ describe('approvals tools', () => {
 
       const again = await call(approve, withToken, { user: ctx.a.admin });
 
-      expect(again.output.errors).toContain('invalid');
+      expect(again.output.errors).toContain('not waiting');
     });
 
     it('a token of another campaign is refused and nothing is approved', async () => {
@@ -329,6 +329,40 @@ describe('approvals tools', () => {
 
       expect(out.output.errors).toEqual(expect.any(String));
       expect(out.output.confirmation).toBeUndefined();
+    });
+
+    it('an admin of two organizations cannot approve the other one through this connection', async () => {
+      const id = await ctx.seedCampaign(ctx.b.id);
+      const { id: membership } = await ctx.prisma.userOrganization.create({
+        data: { organizationId: ctx.b.id, userId: ctx.a.admin, role: 'ADMIN' },
+        select: { id: true },
+      });
+
+      try {
+        const preview = await call(
+          approve,
+          { campaignId: id },
+          { user: ctx.a.admin }
+        );
+        const inApp = await call(
+          approve,
+          { campaignId: id },
+          { user: ctx.a.admin, ui: 'true' }
+        );
+        const token = await call(
+          approve,
+          { campaignId: id, confirmationToken: 'a'.repeat(64) },
+          { user: ctx.a.admin }
+        );
+
+        for (const out of [preview, inApp, token]) {
+          expect(out.output.errors).toContain('not waiting');
+        }
+        expect(await status(id)).toBe(CampaignStatus.AWAITING);
+        expect(posts.createPost).not.toHaveBeenCalled();
+      } finally {
+        await ctx.prisma.userOrganization.delete({ where: { id: membership } });
+      }
     });
 
     it('the in-app chat approves on the first call', async () => {
