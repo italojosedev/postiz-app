@@ -1804,20 +1804,21 @@ export class AdsService {
       );
     }
 
-    // the rule of the Ads "Changes waiting for approval" chip
+    // the rule of the Ads "Changes waiting for approval" chip: any pending
+    // row, even one saved off
     const { copies, assets } = ofVersion(row.version);
-    const waiting = {
-      copies: copies.filter(({ pending }) => pending).length,
-      assets: assets.filter(({ pending }) => pending).length,
-    };
     if (
       RUNNING.includes(row.status) &&
-      (row.pendingDailyBudgetCents !== null || waiting.copies || waiting.assets)
+      (row.pendingDailyBudgetCents !== null ||
+        copies.some(({ pending }) => pending) ||
+        assets.some(({ pending }) => pending))
     ) {
-      const running = {
-        copies: enabled(copies).filter(({ pending }) => !pending).length,
-        assets: enabled(assets).filter(({ pending }) => !pending).length,
-      };
+      // a row counts the enabled ones, like the item's copies and assets
+      const count = (rows: { enabled: boolean; pending: boolean }[]) => ({
+        from: enabled(rows).filter(({ pending }) => !pending).length,
+        to: enabled(rows).length,
+      });
+      const counts = { copies: count(copies), assets: count(assets) };
       items.push(
         item(
           'CHANGES',
@@ -1834,12 +1835,8 @@ export class AdsService {
                 ]
               : []),
             ...(['copies', 'assets'] as const)
-              .filter((key) => waiting[key])
-              .map((key) => ({
-                key,
-                from: running[key],
-                to: running[key] + waiting[key],
-              })),
+              .filter((key) => counts[key].from !== counts[key].to)
+              .map((key) => ({ key, ...counts[key] })),
           ],
           row.updatedAt
         )

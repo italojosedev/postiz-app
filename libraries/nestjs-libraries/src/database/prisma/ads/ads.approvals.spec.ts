@@ -121,9 +121,12 @@ describe('AdsService approvals', () => {
     return id;
   };
 
-  // A higher budget and a new copy, both waiting for approval
-  const withChanges = async (dailyBudgetCents = 4000) => {
-    const id = await approved();
+  // A running edit: the budget and new copies, which wait for approval
+  const saveRunning = async (
+    id: string,
+    dailyBudgetCents: number,
+    newCopies: { name: string; text: string; enabled: boolean }[]
+  ) => {
     const campaign = await service.get(ctx.a.admin, id);
     await service.saveRunning(ctx.a.admin, id, {
       dailyBudgetCents,
@@ -135,7 +138,7 @@ describe('AdsService approvals', () => {
           text,
           enabled,
         })),
-        { name: 'Three', text: 'Run harder', enabled: true },
+        ...newCopies,
       ],
       assets: campaign.assets.map(({ id: asset, mediaId, enabled }) => ({
         id: asset,
@@ -143,6 +146,14 @@ describe('AdsService approvals', () => {
         enabled,
       })),
     });
+  };
+
+  // A higher budget and a new copy, both waiting for approval
+  const withChanges = async (dailyBudgetCents = 4000) => {
+    const id = await approved();
+    await saveRunning(id, dailyBudgetCents, [
+      { name: 'Three', text: 'Run harder', enabled: true },
+    ]);
 
     return id;
   };
@@ -366,49 +377,65 @@ describe('AdsService approvals', () => {
     ]);
   });
 
+  it('a disabled pending copy keeps the item without a copies row', async () => {
+    const id = await approved();
+    await saveRunning(id, 2500, [
+      { name: 'Three', text: 'Run harder', enabled: false },
+    ]);
+
+    const [item] = await service.approvals(ctx.a.admin);
+
+    expect(item).toMatchObject({
+      kind: 'CHANGES',
+      key: `CHANGES:${id}`,
+      dailyBudgetCents: 2500,
+      copies: 2,
+      assets: 2,
+      changes: [],
+    });
+  });
+
   it('changes approve with a stale expectedUpdatedAt changes nothing', async () => {
     const id = await withChanges(4000);
     const [item] = await service.approvals(ctx.a.admin);
+
+    // a teammate saves more changes after the card loaded
+    await saveRunning(id, 5000, [
+      { name: 'Four', text: 'Run further', enabled: true },
+    ]);
+    const select = {
+      dailyBudgetCents: true,
+      pendingDailyBudgetCents: true,
+      updatedAt: true,
+    };
     const before = await ctx.prisma.adCampaign.findUniqueOrThrow({
       where: { id },
-      select: {
-        dailyBudgetCents: true,
-        pendingDailyBudgetCents: true,
-        updatedAt: true,
-      },
+      select,
     });
+    expect(before.pendingDailyBudgetCents).toBe(5000);
+    expect(before.updatedAt.toISOString()).not.toBe(item.expectedUpdatedAt);
 
     await expect(
-      service.approveChanges(
-        ctx.a.admin,
-        id,
-        new Date(before.updatedAt.getTime() - 1000).toISOString()
-      )
+      service.approveChanges(ctx.a.admin, id, item.expectedUpdatedAt)
     ).rejects.toMatchObject({
       status: 409,
       message: 'The campaign changed, open it again.',
     });
     expect(
-      await ctx.prisma.adCampaign.findUniqueOrThrow({
-        where: { id },
-        select: {
-          dailyBudgetCents: true,
-          pendingDailyBudgetCents: true,
-          updatedAt: true,
-        },
-      })
+      await ctx.prisma.adCampaign.findUniqueOrThrow({ where: { id }, select })
     ).toEqual(before);
     expect(
       (await service.get(ctx.a.admin, id)).copies.filter(
         ({ pending }) => pending
       )
-    ).toHaveLength(1);
+    ).toHaveLength(2);
 
-    // the version the card showed is approved
+    // the version the card shows now is approved
+    const [fresh] = await service.approvals(ctx.a.admin);
     const decision = await service.approveChanges(
       ctx.a.admin,
       id,
-      item.expectedUpdatedAt
+      fresh.expectedUpdatedAt
     );
     expect(decision.ok).toBe(true);
     expect(await service.approvals(ctx.a.admin)).toEqual([]);
