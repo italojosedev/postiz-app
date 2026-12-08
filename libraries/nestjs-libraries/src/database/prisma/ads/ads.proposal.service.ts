@@ -136,6 +136,25 @@ const newStep = (
   params: {},
 });
 
+// The failure of the first OFF that still refuses, as its step stored it
+const offFailure = (steps: AdProposalStep[]): AdProposalFailure | null => {
+  const index = steps.findIndex(
+    ({ key, state }) => key === 'OFF' && state === 'FAILED'
+  );
+  if (index === -1) {
+    return null;
+  }
+  const step = steps[index];
+
+  return {
+    step: index + 1,
+    key: 'OFF',
+    platform: step.platform,
+    reason: step.params.reason as AdProposalFailReason,
+    at: step.at!,
+  };
+};
+
 // C5-1 to C5-4: a V2 proposal starts from the loss alert, turns V1 off on
 // every platform through adProposalWorkflow, and is cancelled, discarded or
 // tried again by an admin
@@ -191,7 +210,8 @@ export class AdsProposalService {
   }
 
   // What the workflow runs, read first. null when the proposal is not
-  // WORKING. from is the first step (1-based) not done yet
+  // WORKING. from is the first step (1-based) not done yet; every OFF that
+  // is not DONE runs, wherever the run starts
   async run(proposalId: string) {
     const proposal = await this._adsProposalRepository.byId(proposalId);
     if (proposal?.status !== AdProposalStatus.WORKING) {
@@ -205,7 +225,11 @@ export class AdsProposalService {
     return {
       runId: proposal.runId,
       from: next === -1 ? steps.length + 1 : next + 1,
-      steps: steps.map(({ key, platform }) => ({ key, platform })),
+      steps: steps.map(({ key, platform, state }) => ({
+        key,
+        platform,
+        state,
+      })),
     };
   }
 
@@ -274,13 +298,21 @@ export class AdsProposalService {
         return null;
       }
 
+      const next = withStep(steps, index, {
+        ...steps[index],
+        state: 'DONE',
+        at: new Date().toISOString(),
+        params: { nativeType: deployment?.nativeType ?? '' },
+      });
+      // the failure on screen moves to a platform that still refuses
+      const failure = row.failure as unknown as AdProposalFailure | null;
+      const moved = failure?.step === index + 1 ? offFailure(next) : null;
+
       return {
-        steps: withStep(steps, index, {
-          ...steps[index],
-          state: 'DONE',
-          at: new Date().toISOString(),
-          params: { nativeType: deployment?.nativeType ?? '' },
-        }) as unknown as Prisma.InputJsonValue,
+        steps: next as unknown as Prisma.InputJsonValue,
+        ...(moved
+          ? { failure: moved as unknown as Prisma.InputJsonValue }
+          : {}),
       };
     });
 
@@ -316,6 +348,7 @@ export class AdsProposalService {
         if (index === -1) {
           return null;
         }
+        const stored = row.failure as unknown as AdProposalFailure | null;
         const counted = typeof steps[index].params.attempt === 'number';
         const total = steps[index].tries + (counted ? 0 : tries);
         const failure: AdProposalFailure = {
@@ -335,8 +368,9 @@ export class AdsProposalService {
             tries: total,
             params: { reason: why, tries: total },
           }) as unknown as Prisma.InputJsonValue,
-          // the first failure is the one the screen shows
-          ...(row.failure
+          // the screen shows the first failure while its platform still
+          // refuses
+          ...(stored && steps[stored.step - 1]?.state === 'FAILED'
             ? {}
             : { failure: failure as unknown as Prisma.InputJsonValue }),
         };
@@ -512,8 +546,10 @@ export class AdsProposalService {
     ) {
       const failure = proposal.failure as unknown as AdProposalFailure;
       const runId = randomUUID();
+      // every platform that refused is tried again, wherever it failed
       const steps = stepsOf(proposal).map((step, index) =>
-        index >= failure.step - 1 && step.state === 'FAILED'
+        step.state === 'FAILED' &&
+        (step.key === 'OFF' || index >= failure.step - 1)
           ? { ...step, state: 'NEXT' as const }
           : step
       );
@@ -699,7 +735,7 @@ export class AdsProposalService {
   // failure is told once
   private async _failedAlert(
     proposal: AdProposalRow,
-    failure: Omit<ProposalFailedData, 'proposalId' | 'version'> & {
+    failure: Omit<ProposalFailedData, 'proposalId' | 'version' | 'notOff'> & {
       at: string;
     }
   ) {
@@ -708,6 +744,10 @@ export class AdsProposalService {
       proposalId: proposal.id,
       version: proposal.version,
       ...rest,
+      // C5-11: where V1 may still run, so the message never says it is off
+      notOff: stepsOf(proposal).flatMap(({ key, platform, state }) =>
+        key === 'OFF' && platform && state !== 'DONE' ? [platform] : []
+      ),
     };
     await this._adsRepository.saveAlert({
       organizationId: proposal.organizationId,

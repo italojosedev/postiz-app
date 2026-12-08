@@ -103,8 +103,10 @@ export async function adProposalWorkflow({
   };
 
   try {
-    const offs = steps.flatMap(({ key, platform }, index) =>
-      key === 'OFF' && platform && index + 1 >= start ? [platform] : []
+    // every platform not off yet, wherever the run starts: V1 must be off
+    // everywhere before the agent reads its results
+    const offs = steps.flatMap(({ key, platform, state }) =>
+      key === 'OFF' && platform && state !== 'DONE' ? [platform] : []
     );
     if (offs.length) {
       // C5-4 ON_HOLD: the steps after the OFF wait until every platform is

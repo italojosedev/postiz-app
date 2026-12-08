@@ -353,12 +353,12 @@ describe('AdsProposalService', () => {
       runId: proposal.runId,
       from: 1,
       steps: [
-        { key: 'OFF', platform: AdPlatform.META },
-        { key: 'OFF', platform: AdPlatform.GOOGLE_ADS },
-        { key: 'READ', platform: null },
-        { key: 'COPIES', platform: null },
-        { key: 'CUT', platform: null },
-        { key: 'LIMITS', platform: null },
+        { key: 'OFF', platform: AdPlatform.META, state: 'NEXT' },
+        { key: 'OFF', platform: AdPlatform.GOOGLE_ADS, state: 'NEXT' },
+        { key: 'READ', platform: null, state: 'NEXT' },
+        { key: 'COPIES', platform: null, state: 'NEXT' },
+        { key: 'CUT', platform: null, state: 'NEXT' },
+        { key: 'LIMITS', platform: null, state: 'NEXT' },
       ],
     });
     for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
@@ -461,6 +461,7 @@ describe('AdsProposalService', () => {
           platform: AdPlatform.GOOGLE_ADS,
           reason: 'ACCOUNT_EXPIRED',
           label: null,
+          notOff: [AdPlatform.GOOGLE_ADS],
         },
       },
     ]);
@@ -665,6 +666,105 @@ describe('AdsProposalService', () => {
     }
   });
 
+  it('two refusing platforms are both tried again', async () => {
+    const id = await losing();
+    const refuses = (platform: AdPlatform) =>
+      providers[platform].sync.mockRejectedValue(
+        new AdsSyncError('REJECTED', 'Refused')
+      );
+    const comesBack = (platform: AdPlatform) =>
+      providers[platform].sync.mockImplementation(async (input: AdsSyncInput) =>
+        synced(input, platform)
+      );
+    const offStates = async () =>
+      ((await proposalOf(id)).steps as { key: string; state: string }[])
+        .filter(({ key }) => key === 'OFF')
+        .map(({ state }) => state);
+    const failureOf = async () =>
+      (await proposalOf(id)).failure as { step: number; platform: string };
+
+    // both refuse, and Google's hold lands first
+    refuses(AdPlatform.META);
+    refuses(AdPlatform.GOOGLE_ADS);
+    const { id: proposalId, runId } = await propose(id);
+    for (const platform of [AdPlatform.GOOGLE_ADS, AdPlatform.META]) {
+      expect(await proposals.turnOff(proposalId, runId, platform, 1)).toBe(
+        'failed'
+      );
+      expect(
+        await proposals.hold(proposalId, runId, platform, 'ERROR', 1)
+      ).toBe('done');
+    }
+    expect(await failureOf()).toMatchObject({
+      step: 2,
+      platform: AdPlatform.GOOGLE_ADS,
+    });
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_FAILED)).toHaveLength(2);
+
+    // 7 days later it stops: V1 may still run on both
+    expect(await proposals.stop(proposalId, runId, 2, 'ERROR')).toBe('done');
+    const [, , stoppedAlert] = await alertsOf(id, AdAlertKind.PROPOSAL_FAILED);
+    expect(stoppedAlert.data).toMatchObject({
+      state: 'STOPPED',
+      platform: AdPlatform.GOOGLE_ADS,
+      reason: 'REJECTED',
+      notOff: [AdPlatform.META, AdPlatform.GOOGLE_ADS],
+    });
+
+    // Try again: both are tried again, not only the one the failure names
+    await proposals.retry(ctx.a.admin, id);
+    expect(await offStates()).toEqual(['NEXT', 'NEXT']);
+    const second = await proposalOf(id);
+    const run = await proposals.run(proposalId);
+    expect(
+      run!.steps.filter(({ key, state }) => key === 'OFF' && state !== 'DONE')
+    ).toHaveLength(2);
+
+    // Meta refuses again first, then Google
+    for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
+      expect(
+        await proposals.turnOff(proposalId, second.runId, platform, 1)
+      ).toBe('failed');
+      await proposals.hold(proposalId, second.runId, platform, 'ERROR', 1);
+    }
+    expect(await failureOf()).toMatchObject({
+      step: 1,
+      platform: AdPlatform.META,
+    });
+
+    // Meta comes back: the failure moves to Google, which still refuses,
+    // and the run is not done while Google runs V1
+    comesBack(AdPlatform.META);
+    expect(
+      await proposals.turnOff(proposalId, second.runId, AdPlatform.META, 1)
+    ).toBe('done');
+    expect(await failureOf()).toMatchObject({
+      step: 2,
+      platform: AdPlatform.GOOGLE_ADS,
+      reason: 'REJECTED',
+    });
+    expect(await proposals.offDone(proposalId, second.runId)).toBe('stopped');
+    expect((await proposalOf(id)).status).toBe(AdProposalStatus.ON_HOLD);
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_V1_OFF)).toHaveLength(0);
+
+    // Google comes back: every OFF is DONE, and the run goes on
+    comesBack(AdPlatform.GOOGLE_ADS);
+    expect(
+      await proposals.turnOff(
+        proposalId,
+        second.runId,
+        AdPlatform.GOOGLE_ADS,
+        1
+      )
+    ).toBe('done');
+    expect(await offStates()).toEqual(['DONE', 'DONE']);
+    expect(await proposals.offDone(proposalId, second.runId)).toBe('done');
+    const working = await proposalOf(id);
+    expect(working.status).toBe(AdProposalStatus.WORKING);
+    expect(working.failure).toBeNull();
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_V1_OFF)).toHaveLength(1);
+  });
+
   it('a step finishing after cancel changes nothing', async () => {
     const id = await losing();
     const { id: proposalId, runId } = await propose(id);
@@ -789,7 +889,15 @@ describe('AdsProposalService', () => {
     // the sync turns V1 off instead
     expect(request).toHaveBeenCalledWith(id);
     expect(await alertsOf(id, AdAlertKind.PROPOSAL_FAILED)).toMatchObject([
-      { data: { state: 'STOPPED', step: 1, reason: 'UNAVAILABLE' } },
+      {
+        data: {
+          state: 'STOPPED',
+          step: 1,
+          reason: 'UNAVAILABLE',
+          // none was turned off by the proposal yet
+          notOff: [AdPlatform.META, AdPlatform.GOOGLE_ADS],
+        },
+      },
     ]);
 
     // back up: "Try again" starts a new run from the failed step

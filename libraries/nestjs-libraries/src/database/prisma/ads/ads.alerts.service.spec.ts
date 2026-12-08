@@ -459,6 +459,7 @@ describe('AdsAlertsService', () => {
               platform: AdPlatform.GOOGLE_ADS,
               reason: 'ACCOUNT_EXPIRED',
               label: null,
+              notOff: [AdPlatform.GOOGLE_ADS],
             },
             summerSale
           )
@@ -485,6 +486,7 @@ describe('AdsAlertsService', () => {
               platform: null,
               reason,
               label,
+              notOff: [],
             },
             summerSale
           )
@@ -524,6 +526,45 @@ describe('AdsAlertsService', () => {
       // the label is a name of the campaign's files: escaped
       expect(stopped('WORKER_FAILED', '<Video>').body).toContain(
         'could not cut &lt;Video&gt;.'
+      );
+    });
+
+    it('PROPOSAL_FAILED once stopped while V1 may still run', () => {
+      const stopped = (notOff: AdPlatform[]) =>
+        service.message(
+          alertOf(
+            AdAlertKind.PROPOSAL_FAILED,
+            {
+              proposalId: 'proposal-1',
+              version: 2,
+              state: 'STOPPED',
+              step: 1,
+              key: 'OFF',
+              platform: AdPlatform.META,
+              reason: 'ACCOUNT_EXPIRED',
+              label: null,
+              notOff,
+            },
+            summerSale
+          )
+        );
+
+      // stopped after 7 days on hold: one platform never turned off
+      expect(stopped([AdPlatform.META])).toMatchObject({
+        title: 'V2 proposal could not be finished',
+        body: '<b>Summer sale</b> of Acme: access expired. V1 may still be spending on Meta.',
+        inApp: {
+          title: 'V2 proposal could not be finished',
+          name: 'Summer sale',
+        },
+      });
+      // the agent could not start: none was turned off yet
+      expect(stopped([AdPlatform.META, AdPlatform.GOOGLE_ADS]).body).toBe(
+        '<b>Summer sale</b> of Acme: access expired. V1 may still be spending on Meta and Google.'
+      );
+      // every platform off
+      expect(stopped([]).body).toBe(
+        '<b>Summer sale</b> of Acme: access expired. V1 is off and nothing is being spent.'
       );
     });
   });

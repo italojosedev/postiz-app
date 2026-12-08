@@ -83,6 +83,8 @@ export interface ProposalFailedData {
   platform: AdPlatform | null;
   reason: AdProposalFailReason;
   label: string | null;
+  // the platforms whose OFF is not DONE: V1 may still run there
+  notOff: AdPlatform[];
 }
 
 const money = (cents: number, currency: AdCurrency) =>
@@ -355,11 +357,16 @@ export class AdsAlertsService {
           };
         }
         const title = `V${data.version} proposal could not be finished`;
+        const notOff = (data.notOff ?? []).map((p) => this._platform(p));
         return {
           title,
-          body: `<b>${campaign}</b> of ${org}: ${reason}. V${
-            data.version - 1
-          } is off and nothing is being spent.`,
+          body: `<b>${campaign}</b> of ${org}: ${reason}. ${
+            notOff.length
+              ? `V${data.version - 1} may still be spending on ${escape(
+                  joined(notOff)
+                )}.`
+              : `V${data.version - 1} is off and nothing is being spent.`
+          }`,
           buttons,
           inApp: { title, name: campaignName },
         };
