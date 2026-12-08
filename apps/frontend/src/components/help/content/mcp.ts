@@ -161,7 +161,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Gerar o link para conectar um novo canal | "Quero conectar minha página do LinkedIn" | \`integrationConnectTool\` | Disponível | — |
 | Ver as regras e os campos de cada canal antes de postar | "Que campos o YouTube exige?" | \`integrationSchema\` | Disponível | — |
 | Buscar dados do canal usados nas configurações, como ids ou resultados de busca | "Busque o quadro do Pinterest chamado Receitas" | \`triggerTool\` | Disponível | — |
-| Conectar contas de ads (Meta e Google) | "Conecte minha conta de anúncios" | — | Em breve | — |
+| Conectar contas de ads (Meta e Google) | "Conecte minha conta de anúncios" | \`adAccountsTool\` | Disponível | — |
 
 ## Mídia e arte
 
