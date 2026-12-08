@@ -23,6 +23,9 @@ export class ProspectSourceManager {
       needsKey: p.needsKey,
       roles: p.roles,
       skus: p.skus,
+      plans: p.plans,
+      signupUrl: p.signupUrl,
+      companySource: p.companySource,
     }));
   }
 

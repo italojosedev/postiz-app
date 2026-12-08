@@ -8,9 +8,14 @@ import {
   AdFilterStatus,
   useAdCampaigns,
   useAdCounts,
+  useAdLimits,
   useAdOrganizations,
+  useAdSummary,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  formatAdMoney,
+  summarySpend,
+} from '@gitroom/frontend/components/ads/ads.format';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
 import {
   adTabCount,
@@ -23,6 +28,10 @@ import {
   PlatformIcons,
   VersionChip,
 } from '@gitroom/frontend/components/ads/list/ads.table';
+import {
+  LimitReachedBanner,
+  LimitReachedFooter,
+} from '@gitroom/frontend/components/ads/list/limit.banner';
 import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
 
 const OrganizationFilter: FC<{
@@ -123,7 +132,22 @@ export const MobileAdsList: FC = () => {
     orgIds,
     madeBy: null,
   });
-  const { data } = useAdCampaigns({ status: tab, orgIds, madeBy: null });
+  // #17 has no range picker: the phone reads the last 7 days
+  const { data: summary } = useAdSummary(orgIds, '7d');
+  // C2-14: the organizations at their limit, and the platforms turned off
+  const { data: limits } = useAdLimits(orgIds);
+  const reached = (limits || []).filter((limit) => !!limit.reached);
+  const { data: off } = useAdCampaigns({
+    status: 'OFF_LIMIT',
+    orgIds: reached.map(({ organization }) => organization.id),
+    madeBy: null,
+  });
+  const { data } = useAdCampaigns({
+    status: tab,
+    orgIds,
+    madeBy: null,
+    range: '7d',
+  });
   const rows = data || [];
   const none = t('ads_none', '—');
   const variants = [...(approved || []), ...(active || [])].reduce(
@@ -132,7 +156,12 @@ export const MobileAdsList: FC = () => {
   );
 
   const tiles = [
-    { label: t('ads_tile_spend', 'Spend'), value: none },
+    {
+      label: t('ads_metrics_spend_range', 'Spend, {{range}}', {
+        range: t('ads_range_short_7d', '7 days'),
+      }),
+      value: summarySpend(summary) ?? none,
+    },
     { label: t('ads_tile_roas', 'ROAS'), value: none },
     { label: t('ads_tile_purchases', 'Purchases'), value: none },
     { label: t('ads_tile_variants', 'Active variants'), value: variants },
@@ -158,6 +187,16 @@ export const MobileAdsList: FC = () => {
           </button>
         </span>
       </div>
+      {reached.map((limit) => (
+        <LimitReachedBanner
+          key={limit.organization.id}
+          limit={limit}
+          offCampaigns={off || []}
+          onSee={() => setTab('OFF_LIMIT')}
+          onRaise={() => router.push('/ads/limits')}
+          mobile
+        />
+      ))}
       <div className="grid grid-cols-2 gap-[10px]">
         {tiles.map((tile) => (
           <div
@@ -171,8 +210,8 @@ export const MobileAdsList: FC = () => {
       </div>
       <span className="text-[12px] text-textItemBlur">
         {t(
-          'ads_results_caption',
-          'Results appear once an ad account is connected'
+          'ads_metrics_purchases_wait',
+          'Purchases appear once a sales source is connected'
         )}
       </span>
       <div className="flex gap-[4px] overflow-x-auto rounded-full border border-newTableBorder bg-newBgColorInner p-[4px]">
@@ -210,7 +249,12 @@ export const MobileAdsList: FC = () => {
             key={campaign.id}
             type="button"
             onClick={() => router.push(campaignHref(campaign))}
-            className="rounded-[14px] border border-newTableBorder bg-newBgColorInner p-[14px] flex flex-col gap-[10px] text-start"
+            className={clsx(
+              'rounded-[14px] border bg-newBgColorInner p-[14px] flex flex-col gap-[10px] text-start',
+              campaign.status === 'OFF_LIMIT'
+                ? 'border-[#f97066]'
+                : 'border-newTableBorder'
+            )}
           >
             <span className="flex items-center justify-between gap-[8px]">
               <span className="flex items-center gap-[8px] min-w-0">
@@ -242,7 +286,14 @@ export const MobileAdsList: FC = () => {
               </span>
               <span className="flex flex-col">
                 {t('ads_column_spend', 'Spend')}
-                <b className="text-[15px] text-newTextColor">{none}</b>
+                <b className="text-[15px] text-newTextColor">
+                  {campaign.metrics
+                    ? formatAdMoney(
+                        campaign.metrics.spendCents,
+                        campaign.currency
+                      )
+                    : none}
+                </b>
               </span>
               <span className="flex flex-col">
                 {t('ads_column_roas', 'ROAS')}
@@ -252,6 +303,9 @@ export const MobileAdsList: FC = () => {
           </button>
         ))
       )}
+      {reached.map((limit) => (
+        <LimitReachedFooter key={limit.organization.id} limit={limit} />
+      ))}
     </div>
   );
 };

@@ -32,6 +32,7 @@ import {
   assetKindOf,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
+import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import {
   AdDraftDto,
   AdDraftStartDto,
@@ -40,6 +41,11 @@ import {
   AdListQueryDto,
   AdRunningEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+import {
+  AdMetricsNumbers,
+  adMetricsNumbers,
+  adRange,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import {
@@ -121,6 +127,8 @@ export interface AdCampaignView {
   }[];
   variants: { id: string; code: string; copyId: string; assetId: string }[];
   hasPendingChanges: boolean;
+  // The results of the range, in the list only; null without a deployment
+  metrics: AdMetricsNumbers | null;
   brief: string | null;
   // Every campaign of the agent has one. startedAt and from are the run that
   // wrote last (or writes now); sources is null until the agent read the
@@ -154,6 +162,13 @@ export interface AdCheck {
   params?: Record<string, string | number>;
 }
 
+// C2-14: the cut of this month, while campaigns are still off for it
+export interface AdLimitReached {
+  at: string;
+  limitCents: number;
+  offCount: number;
+}
+
 export interface AdLimitView {
   organization: { id: string; name: string };
   currency: AdCurrency;
@@ -161,10 +176,12 @@ export interface AdLimitView {
   warnPercent: number;
   spentCents: number;
   committedDailyCents: number;
+  activeDailyCents: number;
   runningCount: number;
   daysLeft: number;
   resetsOn: string;
   currencyLocked: boolean;
+  reached: AdLimitReached | null;
 }
 
 export type AdDecision =
@@ -185,10 +202,13 @@ export interface AdRunningResult {
   pending: string[];
 }
 
+// C2-7: an OFF_LIMIT campaign is off like a PAUSED one; it can be paused,
+// ended and edited, never resumed
 const RUNNING: AdCampaignStatus[] = [
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
   AdCampaignStatus.PAUSED,
+  AdCampaignStatus.OFF_LIMIT,
 ];
 
 const EDITABLE: AdCampaignStatus[] = [
@@ -201,6 +221,7 @@ const STATUS_RANK: AdCampaignStatus[] = [
   AdCampaignStatus.AWAITING_APPROVAL,
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
+  AdCampaignStatus.OFF_LIMIT,
   AdCampaignStatus.PAUSED,
   AdCampaignStatus.DRAFT,
   AdCampaignStatus.ENDED,
@@ -265,7 +286,8 @@ export class AdsService {
   constructor(
     private _adsRepository: AdsRepository,
     private _mediaService: MediaService,
-    private _adsSyncService: AdsSyncService
+    private _adsSyncService: AdsSyncService,
+    private _adsMetricsRepository: AdsMetricsRepository
   ) {}
 
   organizations(userId: string) {
@@ -284,13 +306,28 @@ export class AdsService {
       madeBy: query.madeBy,
     });
 
-    return this._toViews(
+    const { from, to } = adRange(query.range ?? '7d');
+    const totals = await this._adsMetricsRepository.campaignTotals(
+      rows.map(({ id }) => id),
+      from,
+      to
+    );
+    const views = await this._toViews(
       [...rows].sort(
         (a, b) =>
           rankOf(a.status) - rankOf(b.status) ||
           b.updatedAt.getTime() - a.updatedAt.getTime()
       )
     );
+
+    return views.map((view) => ({
+      ...view,
+      metrics: view.deployments.length
+        ? adMetricsNumbers(
+            totals[view.id] ?? { spendCents: 0, impressions: 0, clicks: 0 }
+          )
+        : null,
+    }));
   }
 
   async counts(userId: string, orgIds?: string[], madeBy?: 'AI' | 'HUMAN') {
@@ -519,12 +556,13 @@ export class AdsService {
   }
 
   // The status is written at once; the sync turns the platforms off, and
-  // they wait for it meanwhile
+  // they wait for it meanwhile. An OFF_LIMIT campaign paused stays off when
+  // the limit lets the others back
   async pause(userId: string, id: string) {
     const view = await this._move(
       userId,
       id,
-      AD_SPENDING_STATUSES,
+      [...AD_SPENDING_STATUSES, AdCampaignStatus.OFF_LIMIT],
       { status: AdCampaignStatus.PAUSED },
       'paused',
       true
@@ -818,16 +856,21 @@ export class AdsService {
   private async _limitViews(
     orgs: Awaited<ReturnType<AdsRepository['adminOrgs']>>
   ): Promise<AdLimitView[]> {
-    const committed = await this._adsRepository.committedDailyCents(
-      orgs.map(({ id }) => id)
-    );
+    const orgIds = orgs.map(({ id }) => id);
     const now = new Date();
     const daysInMonth = new Date(
       now.getFullYear(),
       now.getMonth() + 1,
       0
     ).getDate();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const [committed, active, spent, reached] = await Promise.all([
+      this._adsRepository.committedDailyCents(orgIds),
+      this._adsRepository.activeDailyCents(orgIds),
+      this._adsMetricsRepository.spent(orgIds, monthStart, next),
+      this._adsRepository.reachedAlerts(orgIds, monthStart),
+    ]);
     const resetsOn = [
       next.getFullYear(),
       String(next.getMonth() + 1).padStart(2, '0'),
@@ -840,20 +883,30 @@ export class AdsService {
           this._adsRepository.countByStatus([org.id]),
           this._adsRepository.hasLiveCampaign(org.id),
         ]);
+        const offCount = counts[AdCampaignStatus.OFF_LIMIT];
+        const alert = reached[org.id];
 
         return {
           organization: { id: org.id, name: org.name },
           currency: org.adsCurrency,
           limitCents: org.adsMonthlyLimitCents,
           warnPercent: org.adsWarnPercent,
-          // nothing runs in A
-          spentCents: 0,
+          spentCents: spent[org.id] ?? 0,
           committedDailyCents: committed[org.id] ?? 0,
+          activeDailyCents: active[org.id] ?? 0,
           runningCount:
             counts[AdCampaignStatus.APPROVED] + counts[AdCampaignStatus.ACTIVE],
           daysLeft: daysInMonth - now.getDate() + 1,
           resetsOn,
           currencyLocked,
+          reached:
+            alert && offCount
+              ? {
+                  at: alert.createdAt.toISOString(),
+                  limitCents: (alert.data as { limitCents: number }).limitCents,
+                  offCount,
+                }
+              : null,
         };
       })
     );
@@ -1065,6 +1118,12 @@ export class AdsService {
   ): Promise<AdDecision> {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
+    // C2-7: only the limit brings it back
+    if (campaign.status === AdCampaignStatus.OFF_LIMIT) {
+      throw new ConflictException(
+        'It comes back when the spending limit allows it.'
+      );
+    }
     if (!from.includes(campaign.status)) {
       throw new ConflictException(
         `The campaign is ${campaign.status}, it cannot be ${action}d.`
@@ -1460,6 +1519,7 @@ export class AdsService {
           row.pendingDailyBudgetCents !== null ||
           row.copies.some(({ pending }) => pending) ||
           row.assets.some(({ pending }) => pending),
+        metrics: null,
         brief: row.brief,
         draft: this._draftView(row, names),
         deployments: row.deployments

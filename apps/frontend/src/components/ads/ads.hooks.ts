@@ -190,6 +190,8 @@ export interface AdCampaignView {
   deployments: AdDeploymentView[];
   // The platforms the organization has a connected account on
   connectedPlatforms: AdPlatform[];
+  // The results of the range (in the list only); null without a deployment
+  metrics: AdMetricsNumbers | null;
 }
 
 export interface AdCheck {
@@ -207,6 +209,14 @@ export interface AdCheck {
   params?: Record<string, string | number>;
 }
 
+// Mirrors AdLimitReached of the backend AdsService (C2-14): the cut of this
+// month, while campaigns are still off for it
+export interface AdLimitReached {
+  at: string;
+  limitCents: number;
+  offCount: number;
+}
+
 // Mirrors AdLimitView of the backend AdsService
 export interface AdLimitView {
   organization: { id: string; name: string };
@@ -215,10 +225,52 @@ export interface AdLimitView {
   warnPercent: number;
   spentCents: number;
   committedDailyCents: number;
+  activeDailyCents: number;
   runningCount: number;
   daysLeft: number;
   resetsOn: string;
   currencyLocked: boolean;
+  reached: AdLimitReached | null;
+}
+
+// C2-11: a range ends now and starts at the local midnight (server time
+// zone) of its first day
+export type AdRange = 'today' | '7d' | '30d' | 'month';
+
+// Mirrors AdMetricsNumbers of the backend AdsMetricsService: money in minor
+// units; clicks are link clicks, CPC is null without clicks
+export interface AdMetricsNumbers {
+  spendCents: number;
+  impressions: number;
+  clicks: number;
+  cpcCents: number | null;
+}
+
+// Mirrors AdMetricsView of the backend AdsMetricsService. pulledAt is null
+// before the first pull. A byVariant row with code '' is a platform total:
+// what the platform cannot split by variant
+export interface AdMetricsView {
+  currency: AdCurrency;
+  range: { from: string; to: string };
+  pulledAt: string | null;
+  platforms: AdPlatform[];
+  totals: AdMetricsNumbers;
+  byPlatform: (AdMetricsNumbers & {
+    platform: AdPlatform;
+    nativeType: string;
+  })[];
+  byVariant: (AdMetricsNumbers & {
+    platform: AdPlatform;
+    code: string;
+    copyName: string | null;
+    assetLabel: string | null;
+  })[];
+}
+
+// Mirrors the summary of the backend AdsMetricsService (C2-12): one amount
+// per currency of the organizations asked for
+export interface AdSummary {
+  spend: { currency: AdCurrency; cents: number }[];
 }
 
 export type AdDecision =
@@ -422,17 +474,20 @@ export const useAdOrganizations = () => {
   return useSWR<AdOrganization[]>('ads-organizations', load);
 };
 
+// range: the results each campaign carries; the server reads 7 days without it
 export const useAdCampaigns = (filter: {
   status: AdFilterStatus;
   orgIds: string[] | null;
   madeBy: AdMadeBy | null;
+  range?: AdRange;
 }) => {
   const fetch = useFetch();
   const url = withQuery(
     '/ads',
     filter.status === 'ALL' ? '' : `status=${filter.status}`,
     orgsQuery(filter.orgIds),
-    filter.madeBy ? `madeBy=${filter.madeBy}` : ''
+    filter.madeBy ? `madeBy=${filter.madeBy}` : '',
+    filter.range ? `range=${filter.range}` : ''
   );
   const load = useCallback(async () => {
     return (await fetch(url)).json();
@@ -459,6 +514,16 @@ export const useAdCounts = (
   return useSWR<AdCounts>(noOrgs(orgIds) ? null : `ads-${url}`, load);
 };
 
+// The spend of the range across the organizations, for the list's tiles
+export const useAdSummary = (orgIds: string[] | null, range: AdRange) => {
+  const fetch = useFetch();
+  const url = withQuery('/ads/summary', orgsQuery(orgIds), `range=${range}`);
+  const load = useCallback(async () => {
+    return (await fetch(url)).json();
+  }, [url]);
+  return useSWR<AdSummary>(noOrgs(orgIds) ? null : `ads-${url}`, load);
+};
+
 // While the agent writes, the lines are read again every 2 seconds; while a
 // platform starts or turns off, every 3 seconds
 export const useAdCampaign = (id: string | null) => {
@@ -474,6 +539,20 @@ export const useAdCampaign = (id: string | null) => {
         ? 3000
         : 0,
   });
+};
+
+// The results of one campaign in a range; null for a campaign that never ran
+export const useAdMetrics = (id: string | null, range: AdRange) => {
+  const fetch = useFetch();
+  const url = `/ads/${id}/metrics?range=${range}`;
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The ad results answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<AdMetricsView>(id ? `ads-${url}` : null, load);
 };
 
 export const useAdLimits = (orgIds: string[] | null) => {

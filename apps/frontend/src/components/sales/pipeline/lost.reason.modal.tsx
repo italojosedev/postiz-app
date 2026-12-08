@@ -9,7 +9,8 @@ import {
 } from '@gitroom/frontend/components/sales/sales.hooks';
 import { inputClass } from '@gitroom/frontend/components/ads/limits/limit.sheet';
 
-// The reasons the backend accepts, in the order the frame lists them
+// The reasons a person can choose, in the order the frame lists them
+// (OPTED_OUT is set only by an opt-out reply)
 export const LOST_REASONS: SalesLostReason[] = [
   'PRICE',
   'TIMING',
@@ -28,6 +29,7 @@ export const useLostReasonLabels = (): Record<SalesLostReason, string> => {
     COMPETITOR: t('sales_lost_competitor', 'Chose a competitor'),
     NOT_ICP: t('sales_lost_not_icp', 'Not our ICP'),
     OTHER: t('sales_lost_other', 'Other'),
+    OPTED_OUT: t('sales_lost_opted_out', 'Opted out'),
   };
 };
 

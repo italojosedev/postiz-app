@@ -12,6 +12,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
+import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
@@ -37,6 +38,7 @@ export interface SalesOrgs {
   prisma: PrismaService;
   prospect: ProspectRepository;
   sales: SalesRepository;
+  outreach: SalesOutreachRepository;
   a: FixtureOrg;
   b: FixtureOrg;
   seedPlan: (orgId: string, createdById: string) => Promise<string>;
@@ -45,6 +47,25 @@ export interface SalesOrgs {
     overrides?: Partial<Prisma.SalesCompanyUncheckedCreateInput>
   ) => Promise<string>;
   seedDeal: (orgId: string, overrides?: SeedDealOverrides) => Promise<string>;
+  seedMailbox: (orgId: string, createdById: string) => Promise<string>;
+  seedSequence: (
+    orgId: string,
+    createdById: string,
+    steps: number
+  ) => Promise<string>;
+  seedEnrollment: (
+    orgId: string,
+    createdById: string,
+    ids: { dealId: string; sequenceId: string; mailboxId: string }
+  ) => Promise<string>;
+  seedOutbox: (
+    orgId: string,
+    overrides: Pick<
+      Prisma.SalesOutboxMessageUncheckedCreateInput,
+      'enrollmentId' | 'dealId' | 'mailboxId'
+    > &
+      Partial<Prisma.SalesOutboxMessageUncheckedCreateInput>
+  ) => Promise<string>;
   cleanup: () => Promise<void>;
 }
 
@@ -65,6 +86,15 @@ export const buildSales = (prisma: PrismaService) => ({
     new PrismaRepository<'salesPlan'>(prisma),
     new PrismaRepository<'salesSettings'>(prisma),
     new PrismaRepository<'userOrganization'>(prisma)
+  ),
+  outreach: new SalesOutreachRepository(
+    new PrismaRepository<'salesMailbox'>(prisma),
+    new PrismaRepository<'salesSequence'>(prisma),
+    new PrismaRepository<'salesSequenceStep'>(prisma),
+    new PrismaRepository<'salesEnrollment'>(prisma),
+    new PrismaRepository<'salesOutboxMessage'>(prisma),
+    new PrismaRepository<'salesReply'>(prisma),
+    new PrismaTransaction(prisma)
   ),
 });
 
@@ -121,6 +151,12 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
 
   const cleanup = async () => {
     const where = { organizationId: { in: orgIds } };
+    await prisma.salesReply.deleteMany({ where });
+    await prisma.salesOutboxMessage.deleteMany({ where });
+    await prisma.salesEnrollment.deleteMany({ where });
+    // steps go with their sequence (cascade)
+    await prisma.salesSequence.deleteMany({ where });
+    await prisma.salesMailbox.deleteMany({ where });
     await prisma.salesActivity.deleteMany({ where });
     // win-back deals point at the lost deal they came from
     await prisma.salesDeal.deleteMany({
@@ -132,6 +168,7 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
     await prisma.salesPlan.deleteMany({ where });
     await prisma.salesSuppression.deleteMany({ where });
     await prisma.salesSettings.deleteMany({ where });
+    await prisma.salesErasure.deleteMany({ where });
     // candidates go with their search (cascade)
     await prisma.prospectSearch.deleteMany({ where });
     await prisma.prospectCandidate.deleteMany({ where });
@@ -207,6 +244,100 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
     return id;
   };
 
+  const seedMailbox = async (orgId: string, createdById: string) => {
+    const { id } = await prisma.salesMailbox.create({
+      data: {
+        organizationId: orgId,
+        channel: 'smtp',
+        address: `box-${makeId(6)}@fixture.test`,
+        fromName: 'Fixture',
+        credentials: 'encrypted',
+        createdById,
+      },
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedSequence = async (
+    orgId: string,
+    createdById: string,
+    steps: number
+  ) => {
+    const { id } = await prisma.salesSequence.create({
+      data: {
+        organizationId: orgId,
+        name: `Sequence ${makeId(6)}`,
+        createdById,
+        steps: {
+          create: Array.from({ length: steps }, (_, position) => ({
+            position,
+            kind: 'EMAIL',
+            dayOffset: position * 3,
+            subject: `Subject ${position}`,
+            body: `Body ${position}`,
+          })),
+        },
+      },
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedEnrollment = async (
+    orgId: string,
+    createdById: string,
+    ids: { dealId: string; sequenceId: string; mailboxId: string }
+  ) => {
+    const { id: contactId } = await prisma.salesContact.create({
+      data: {
+        organizationId: orgId,
+        email: `contact-${makeId(6)}@fixture.test`,
+        source: 'manual',
+        legalBasis: 'LEGITIMATE_INTEREST',
+      },
+      select: { id: true },
+    });
+    const { id } = await prisma.salesEnrollment.create({
+      data: { ...ids, contactId, organizationId: orgId, createdById },
+      select: { id: true },
+    });
+
+    return id;
+  };
+
+  const seedOutbox = async (
+    orgId: string,
+    overrides: Pick<
+      Prisma.SalesOutboxMessageUncheckedCreateInput,
+      'enrollmentId' | 'dealId' | 'mailboxId'
+    > &
+      Partial<Prisma.SalesOutboxMessageUncheckedCreateInput>
+  ) => {
+    const enrollment = await prisma.salesEnrollment.findUniqueOrThrow({
+      where: { id: overrides.enrollmentId },
+      select: { contactId: true },
+    });
+    const { id } = await prisma.salesOutboxMessage.create({
+      data: {
+        contactId: enrollment.contactId,
+        stepId: makeId(10),
+        position: 0,
+        toEmail: 'to@fixture.test',
+        subject: 'Hello',
+        body: 'Body',
+        dueAt: new Date(),
+        ...overrides,
+        organizationId: orgId,
+      },
+      select: { id: true },
+    });
+
+    return id;
+  };
+
   try {
     const a = await createOrg(prisma, 'a', orgIds, userIds);
     const b = await createOrg(prisma, 'b', orgIds, userIds);
@@ -219,6 +350,10 @@ export const createSalesOrgs = async (): Promise<SalesOrgs> => {
       seedPlan,
       seedCompany,
       seedDeal,
+      seedMailbox,
+      seedSequence,
+      seedEnrollment,
+      seedOutbox,
       cleanup,
     };
   } catch (err) {

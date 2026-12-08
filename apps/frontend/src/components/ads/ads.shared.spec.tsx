@@ -33,10 +33,12 @@ const limit = (over: Partial<AdLimitView> = {}): AdLimitView => ({
   warnPercent: 80,
   spentCents: 0,
   committedDailyCents: 4000,
+  activeDailyCents: 4000,
   runningCount: 1,
   daysLeft: 10,
   resetsOn: '2026-12-01',
   currencyLocked: false,
+  reached: null,
   ...over,
 });
 

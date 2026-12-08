@@ -3,7 +3,13 @@
 import { FC } from 'react';
 import clsx from 'clsx';
 
-export type SalesSourceKind = 'google' | 'cnpj' | 'csv' | 'ad' | 'manual';
+export type SalesSourceKind =
+  | 'google'
+  | 'scraper'
+  | 'cnpj'
+  | 'csv'
+  | 'ad'
+  | 'manual';
 
 // Where a company or contact came from (the LGPD origin)
 export const SourceBadge: FC<{ source: SalesSourceKind; label: string }> = ({
@@ -17,7 +23,7 @@ export const SourceBadge: FC<{ source: SalesSourceKind; label: string }> = ({
     <i
       className={clsx(
         'w-[6px] h-[6px] rounded-[2px]',
-        source === 'google' && 'bg-[#5b9bf8]',
+        (source === 'google' || source === 'scraper') && 'bg-[#5b9bf8]',
         source === 'cnpj' && 'bg-[#32d583]',
         (source === 'csv' || source === 'manual') && 'bg-textItemBlur',
         source === 'ad' && 'bg-ai'

@@ -8,6 +8,7 @@ import {
   createSalesOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
@@ -47,9 +48,10 @@ describe('SalesService import and opt-out', () => {
       ctx.prospect,
       ctx.sales,
       manager,
-      {} as unknown as TemporalService
+      {} as unknown as TemporalService,
+      {} as IbgeDirectory
     );
-    service = new SalesService(prospect, ctx.sales);
+    service = new SalesService(prospect, ctx.sales, ctx.outreach);
   });
 
   afterAll(async () => {

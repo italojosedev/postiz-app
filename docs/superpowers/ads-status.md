@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-04-ads-design.md`. Design: Doop canvas `qgnn0tOIMN`, page
 `1NcZxoESI9`. Updated as each step finishes.
 
-Last update: 2026-12-06
+Last update: 2026-12-07
 
 ## Overview
 
@@ -11,14 +11,28 @@ Last update: 2026-12-06
 |---|---|---|
 | A | Screens on local data (list, form, detail, limits) | Done, merged into `dev` |
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
-| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done on `feat/ads-c1-platforms` (9 of 9 tasks, final review clean), waiting for the merge decision. Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
-| C2 | Hourly metrics, hard spending limit, monthly reset | Not started |
+| C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
+| C2 | Hourly metrics, hard spending limit, monthly reset | Done on `feat/ads-c2-metrics` (final review: 3 important fixed, re-review clean; suite 84 files / 1483 tests). Waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Not started |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
 
-## C1 tasks (branch `feat/ads-c1-platforms`)
+## C2 tasks (branch `feat/ads-c2-metrics`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model (`AdMetricHour`, `AdAlert`), `insights` in the provider contract, metrics repository | Done, review clean | `1aca4cbd` |
+| 2 | Meta: hourly results | Done, review clean | `c14d032a` |
+| 3 | Google Ads: hourly results | Done, review clean | `6d8c580c` |
+| 4 | The hourly pull and the metrics workflow | Done, review clean | `b639f6e5` |
+| 5 | Hard limit: turn off before the limit, bring back on the 1st or when raised, alerts, reconcile | Done, 1 fix round | `94403e8e`, `88cf0d5d` |
+| 6 | Metrics API (campaign, platform, variant; list and summary) | Done, review clean | `bfffafea` |
+| 7 | Telemetry tab (#4, #18) and variant matrix numbers | Done, review clean | `57c9bf73` |
+| 8 | List results, Off-limit tab, limit reached banner (#23), OFF_LIMIT on screen | Done, review clean | `6c6f56cd` |
+| — | Final review of the whole branch, full test suite | Done: 3 important fixed, re-review clean, suite 84 / 1483 | `56140795`, `3442c39f` |
+
+## C1 tasks (branch `feat/ads-c1-platforms`, merged)
 
 Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 
@@ -101,6 +115,11 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C1: run a real Search campaign on a Google Ads test account (needs the developer token)
 - [ ] C1: run the orchestrator and Start a campaign end to end (real Temporal run)
 - [ ] C1: compare frames #3 and #29 in a browser with the Doop design
+- [ ] C2: run the orchestrator with RUN_CRON and confirm ads-metrics starts, pulls every hour and survives a failing pull (real Temporal run)
+- [ ] C2: on real accounts, confirm Meta's hourly breakdown string and Google's segments.hour FROM campaign and REST field names (needs the credentials)
+- [ ] C2: watch a real organization reach its limit: campaigns turn off before it and come back after raising it
+- [ ] C2: compare frames #4, #18, #23 and the list KPIs of #1/#17 in a browser with the Doop design
+- [ ] C2: time the hourly pull phase with a few deployments that fail permanently
 
 ## Known open items (accepted, can wait)
 
@@ -111,3 +130,10 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C1: a running edit on an Approved campaign whose platforms all failed re-runs the platform creation without the Start checks (budget can only go down there).
 - C1: a platform connected after Start cannot be added to a running campaign (Pause and Resume keep the platforms it started on).
 - C1: a platform whose first try fails shows "failed" while the orchestrator keeps retrying (up to 6 hours); a later success shows only after a page refresh.
+- C2: a deployment on an expired account is not pulled, so its spend is unknown until it is reconnected (CONNECTION_EXPIRED alert in C4).
+- C2: the list summary (Spend tile) ignores the madeBy filter.
+- C2: release race between a limit save and the hourly check (both can bring the same organization's campaigns back at once).
+- C2: the Telemetry tab is hidden when the campaign's only account is deleted.
+- C2: the limit reached banner count includes campaigns left off from last month.
+- C2: one hour's pulls share one workflow history (~51k events ceiling, about 15k deployments).
+- C2: paused and off-limit deployments are pulled every hour forever.

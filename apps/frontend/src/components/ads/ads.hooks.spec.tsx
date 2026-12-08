@@ -14,6 +14,9 @@ import {
   useAdAccounts,
   useAdActions,
   useAdCampaign,
+  useAdCampaigns,
+  useAdMetrics,
+  useAdSummary,
   useAdPlatforms,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
@@ -121,6 +124,90 @@ describe('useAdActions', () => {
       status: 504,
       body: { reason: 'TIMEOUT' },
     });
+  });
+});
+
+describe('useAdMetrics', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      {children}
+    </SWRConfig>
+  );
+
+  it('changing the range refetches', async () => {
+    fetch.mockResolvedValue(answer({ currency: 'USD', pulledAt: null }));
+    const { result, rerender } = renderHook(
+      ({ range }: { range: any }) => useAdMetrics('c1', range).data,
+      { wrapper, initialProps: { range: '7d' } }
+    );
+    await waitFor(() => expect(result.current?.currency).toBe('USD'));
+    expect(fetch).toHaveBeenCalledWith('/ads/c1/metrics?range=7d');
+
+    rerender({ range: '30d' });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith('/ads/c1/metrics?range=30d')
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a campaign that never ran is not asked', async () => {
+    renderHook(() => useAdMetrics(null, '7d'), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('a failed answer is an error, not results', async () => {
+    fetch.mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+    const { result } = renderHook(() => useAdMetrics('c1', '7d'), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe('useAdSummary', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      {children}
+    </SWRConfig>
+  );
+
+  it('asks the summary of the range and the organizations', async () => {
+    fetch.mockResolvedValue(
+      answer({ spend: [{ currency: 'USD', cents: 4000 }] })
+    );
+    const { result } = renderHook(() => useAdSummary(['o1', 'o2'], '30d'), {
+      wrapper,
+    });
+    await waitFor(() =>
+      expect(result.current.data?.spend).toEqual([
+        { currency: 'USD', cents: 4000 },
+      ])
+    );
+    expect(fetch).toHaveBeenCalledWith('/ads/summary?orgs=o1%2Co2&range=30d');
+  });
+
+  it('every organization unchecked is not asked', async () => {
+    renderHook(() => useAdSummary([], '7d'), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('the campaign list carries its range', async () => {
+    fetch.mockResolvedValue(answer([]));
+    const { result } = renderHook(
+      () =>
+        useAdCampaigns({
+          status: 'ALL',
+          orgIds: null,
+          madeBy: null,
+          range: 'month',
+        }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.data).toEqual([]));
+    expect(fetch).toHaveBeenCalledWith('/ads?range=month');
   });
 });
 

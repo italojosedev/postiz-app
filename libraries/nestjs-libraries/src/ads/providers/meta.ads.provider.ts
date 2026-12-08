@@ -1,8 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { AdPlatform } from '@prisma/client';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
 import {
   AdsAuth,
   AdsAuthExpiredError,
+  AdsInsightHour,
+  AdsInsightsInput,
   AdsProvider,
   AdsRemoteAccount,
   AdsRemotePage,
@@ -17,7 +22,10 @@ import {
 const META_ADS_API_VERSION = 'v25.0';
 const META_ADS_SCOPES =
   'ads_management,ads_read,pages_show_list,business_management';
-const META_RATE_LIMIT_CODES = [4, 17, 613, 80004];
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+const META_RATE_LIMIT_CODES = [4, 17, 613, 80000, 80003, 80004, 80014];
 const META_OPTIMIZATION_GOALS: Record<string, string> = {
   OUTCOME_AWARENESS: 'REACH',
   OUTCOME_TRAFFIC: 'LANDING_PAGE_VIEWS',
@@ -179,6 +187,83 @@ export class MetaAdsProvider implements AdsProvider {
       );
     }
     return String(created.id);
+  }
+
+  // Per ad and hour for the last `days` dates in the account's time zone;
+  // rows of the same hour and variant are summed
+  async insights(input: AdsInsightsInput): Promise<AdsInsightHour[]> {
+    const ids = input.state.externalIds as Partial<MetaExternalIds>;
+    if (!ids.campaignId) {
+      return [];
+    }
+    const { externalId: act, accessToken: token } = input.account;
+    const account = await this._graph(`/${act}`, token, {
+      fields: 'timezone_name',
+    });
+    const zone: string | undefined = account.timezone_name;
+    if (!zone) {
+      throw new AdsSyncError('ERROR', 'Meta did not say the account time zone');
+    }
+    const today = dayjs().tz(zone);
+    const codes = new Map(
+      Object.entries(ids.ads || {}).map(([code, adId]) => [adId, code])
+    );
+
+    const hours = new Map<string, AdsInsightHour>();
+    let page = await this._graph(`/${ids.campaignId}/insights`, token, {
+      level: 'ad',
+      breakdowns: 'hourly_stats_aggregated_by_advertiser_time_zone',
+      time_increment: '1',
+      time_range: JSON.stringify({
+        since: today.subtract(input.days - 1, 'day').format('YYYY-MM-DD'),
+        until: today.format('YYYY-MM-DD'),
+      }),
+      fields: 'ad_id,spend,impressions,inline_link_clicks,actions',
+      limit: '500',
+    });
+    while (page) {
+      for (const row of page.data || []) {
+        const hour = dayjs
+          .tz(
+            `${row.date_start} ${String(
+              row.hourly_stats_aggregated_by_advertiser_time_zone
+            ).slice(0, 2)}:00`,
+            zone
+          )
+          .utc()
+          .toDate();
+        const variantCode = codes.get(String(row.ad_id)) ?? '';
+        const key = `${hour.toISOString()}|${variantCode}`;
+        const sum = hours.get(key) ?? {
+          hour,
+          variantCode,
+          spendCents: 0,
+          impressions: 0,
+          clicks: 0,
+          claimedPurchases: 0,
+        };
+        sum.spendCents += Math.round(Number(row.spend || 0) * 100);
+        sum.impressions += Number(row.impressions || 0);
+        sum.clicks += Number(row.inline_link_clicks || 0);
+        sum.claimedPurchases += Number(
+          (row.actions || []).find(
+            (action: any) =>
+              action.action_type === 'offsite_conversion.fb_pixel_purchase'
+          )?.value || 0
+        );
+        hours.set(key, sum);
+      }
+      // the next page link carries its own query and token
+      const next = page.paging?.next ? new URL(page.paging.next) : null;
+      page = next
+        ? await this._graph(
+            next.pathname.replace(`/${META_ADS_API_VERSION}`, ''),
+            null,
+            Object.fromEntries(next.searchParams)
+          )
+        : null;
+    }
+    return [...hours.values()];
   }
 
   // Creates what is missing, then sets budget and status; every created id is

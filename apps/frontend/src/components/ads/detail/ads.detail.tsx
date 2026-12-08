@@ -1,6 +1,7 @@
 'use client';
 
 import { FC, ReactNode, useState } from 'react';
+import dayjs from 'dayjs';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useSWRConfig } from 'swr';
@@ -12,10 +13,12 @@ import {
   AdCampaignView,
   AdCheck,
   AdDecision,
+  AdRange,
   AdSyncErrorReason,
   useAdActions,
   useAdCampaign,
   useAdLimits,
+  useAdMetrics,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
@@ -44,6 +47,11 @@ import {
   PlatformsTab,
   useSyncErrorLabels,
 } from '@gitroom/frontend/components/ads/detail/platforms.tab';
+import {
+  AdRangeSelect,
+  TelemetryNote,
+  TelemetryTab,
+} from '@gitroom/frontend/components/ads/detail/telemetry.tab';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 
 const buttons = {
@@ -77,9 +85,20 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const [busy, setBusy] = useState(false);
   const [failedChecks, setFailedChecks] = useState<AdCheck[]>([]);
   const [noAccount, setNoAccount] = useState(false);
-  const [tab, setTab] = useState<'VARIANTS' | 'PLATFORMS'>('VARIANTS');
+  const [chosenTab, setTab] = useState<'VARIANTS' | 'PLATFORMS' | 'TELEMETRY'>(
+    'VARIANTS'
+  );
+  const [range, setRange] = useState<AdRange>('7d');
 
   const { id, status, currency } = campaign;
+  // Results exist once a platform runs the campaign; the matrix shows the
+  // last 7 days, the Telemetry tab the range chosen there
+  const started = (campaign.deployments || []).length > 0;
+  const tab = chosenTab === 'TELEMETRY' && !started ? 'VARIANTS' : chosenTab;
+  const { data: metrics, error: metricsError } = useAdMetrics(
+    started ? id : null,
+    tab === 'TELEMETRY' ? range : '7d'
+  );
   // Start again only once no platform is still starting
   const pending = pendingDeployments(campaign);
   const starting = status === 'APPROVED' ? pending : [];
@@ -275,10 +294,16 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       edit,
       endButton,
     ],
+    // C2-7: it comes back when the limit allows it, never by Resume; it is
+    // edited while off, as a PAUSED one, with ACTIVE's order
+    OFF_LIMIT: [pauseButton, edit, endButton],
   };
   const pendingButtons =
     campaign.hasPendingChanges &&
-    (status === 'APPROVED' || status === 'ACTIVE' || status === 'PAUSED')
+    (status === 'APPROVED' ||
+      status === 'ACTIVE' ||
+      status === 'PAUSED' ||
+      status === 'OFF_LIMIT')
       ? [
           button(t('ads_discard_changes', 'Discard changes'), () =>
             execute(
@@ -334,6 +359,20 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
                 'ads_approved_reason',
                 'Nothing runs until an ad account is connected and someone presses Start.'
               )}
+        </span>
+      )}
+      {status === 'OFF_LIMIT' && (
+        <span className="text-[12px] text-textItemBlur">
+          {t(
+            'ads_off_limit_reason',
+            'Turned off by the spending limit. It comes back on {{resetsOn}} if its daily budget fits the monthly limit, or sooner if you raise the limit.',
+            {
+              resetsOn: dayjs(
+                limits?.[0]?.resetsOn ??
+                  dayjs().add(1, 'month').startOf('month')
+              ).format('MMM D'),
+            }
+          )}
         </span>
       )}
       {!!turningOff.length && (
@@ -449,24 +488,47 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       <span className="inline-flex rounded-[8px] border border-newTableBorder p-[3px]">
         {tabButton('VARIANTS', t('ads_variants', 'Variants'))}
         {tabButton('PLATFORMS', t('ads_platforms_tab', 'Platforms'))}
+        {started && tabButton('TELEMETRY', t('ads_telemetry_tab', 'Telemetry'))}
       </span>
-      <span className="text-[13px] text-textItemBlur">
-        {tab === 'VARIANTS'
-          ? t(
-              'ads_variants_counter',
-              '{{copies}} copies × {{assets}} assets = {{variants}} variants',
-              {
-                copies: campaign.copies.length,
-                assets: campaign.assets.length,
-                variants: campaign.copies.length * campaign.assets.length,
-              }
-            )
-          : t(
-              'ads_platforms_note',
-              'How this one campaign was translated for each ad platform. Read-only: change the campaign, not the translation.'
-            )}
-      </span>
+      {tab === 'TELEMETRY' ? (
+        <>
+          <TelemetryNote metrics={metrics} />
+          <AdRangeSelect value={range} onChange={setRange} />
+        </>
+      ) : (
+        <span className="text-[13px] text-textItemBlur">
+          {tab === 'VARIANTS'
+            ? [
+                t(
+                  'ads_variants_counter',
+                  '{{copies}} copies × {{assets}} assets = {{variants}} variants',
+                  {
+                    copies: campaign.copies.length,
+                    assets: campaign.assets.length,
+                    variants: campaign.copies.length * campaign.assets.length,
+                  }
+                ),
+                started ? t('ads_variants_last_7_days', 'Last 7 days.') : '',
+              ]
+                .filter(Boolean)
+                .join(' ')
+            : t(
+                'ads_platforms_note',
+                'How this one campaign was translated for each ad platform. Read-only: change the campaign, not the translation.'
+              )}
+        </span>
+      )}
     </div>
+  );
+
+  const telemetry = (
+    <TelemetryTab
+      campaign={campaign}
+      metrics={metrics}
+      failed={!!metricsError}
+      range={range}
+      mobile={mobile}
+    />
   );
 
   if (mobile) {
@@ -480,9 +542,11 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
           <div className="flex flex-col gap-[12px]">
             {tabs}
             {tab === 'VARIANTS' ? (
-              <VariantsByCopy campaign={campaign} />
-            ) : (
+              <VariantsByCopy campaign={campaign} metrics={metrics} />
+            ) : tab === 'PLATFORMS' ? (
               <PlatformsTab campaign={campaign} mobile />
+            ) : (
+              telemetry
             )}
           </div>
         }
@@ -500,7 +564,8 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       {banner}
       {summary}
       {tabs}
-      {/* The platforms take the whole width when no limit sits beside them */}
+      {/* The platforms and the results take the whole width when no limit
+          sits beside them */}
       <div
         className={`grid items-start gap-[16px] ${
           tab === 'VARIANTS' || limit
@@ -509,9 +574,11 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         }`}
       >
         {tab === 'VARIANTS' ? (
-          <VariantsMatrix campaign={campaign} />
-        ) : (
+          <VariantsMatrix campaign={campaign} metrics={metrics} />
+        ) : tab === 'PLATFORMS' ? (
           <PlatformsTab campaign={campaign} />
+        ) : (
+          telemetry
         )}
         {limit}
       </div>

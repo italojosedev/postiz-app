@@ -5,6 +5,7 @@ import {
 import { Injectable } from '@nestjs/common';
 import {
   AdAccountStatus,
+  AdAlertKind,
   AdAssetKind,
   AdAuthor,
   AdCampaignStatus,
@@ -198,6 +199,7 @@ const rowInclude = {
       syncStatus: true,
       syncError: true,
       syncedAt: true,
+      metricsPulledAt: true,
       adAccount: {
         select: { id: true, name: true, status: true, deletedAt: true },
       },
@@ -277,6 +279,7 @@ const liveStatuses = [
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
   AdCampaignStatus.PAUSED,
+  AdCampaignStatus.OFF_LIMIT,
 ];
 
 // The statuses a campaign runs in on its platforms: its budget is committed
@@ -285,6 +288,21 @@ export const AD_SPENDING_STATUSES: AdCampaignStatus[] = [
   AdCampaignStatus.APPROVED,
   AdCampaignStatus.ACTIVE,
 ];
+
+// C2-9: the statuses a campaign is turned off in on its platforms
+const OFF_STATUSES: AdCampaignStatus[] = [
+  AdCampaignStatus.PAUSED,
+  AdCampaignStatus.OFF_LIMIT,
+  AdCampaignStatus.ENDED,
+];
+
+export interface AdAlertInput {
+  organizationId: string;
+  adCampaignId?: string;
+  kind: AdAlertKind;
+  key: string;
+  data: Prisma.InputJsonValue;
+}
 
 const newTrackingKey = () => `uc_${randomBytes(3).toString('hex')}`;
 
@@ -347,6 +365,7 @@ export class AdsRepository {
     private _product: PrismaRepository<'product'>,
     private _account: PrismaRepository<'adAccount'>,
     private _deployment: PrismaRepository<'adDeployment'>,
+    private _alert: PrismaRepository<'adAlert'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -948,8 +967,21 @@ export class AdsRepository {
   }
 
   // What the APPROVED and ACTIVE campaigns of each organization commit per day
-  async committedDailyCents(orgIds: string[], excludeId?: string) {
-    const committed: Record<string, number> = Object.fromEntries(
+  committedDailyCents(orgIds: string[], excludeId?: string) {
+    return this._dailyCents(orgIds, AD_SPENDING_STATUSES, excludeId);
+  }
+
+  // What the ACTIVE campaigns of each organization spend per day
+  activeDailyCents(orgIds: string[]) {
+    return this._dailyCents(orgIds, [AdCampaignStatus.ACTIVE]);
+  }
+
+  private async _dailyCents(
+    orgIds: string[],
+    statuses: AdCampaignStatus[],
+    excludeId?: string
+  ) {
+    const daily: Record<string, number> = Object.fromEntries(
       orgIds.map((id) => [id, 0])
     );
 
@@ -957,17 +989,17 @@ export class AdsRepository {
       by: ['organizationId'],
       where: {
         organizationId: { in: orgIds },
-        status: { in: AD_SPENDING_STATUSES },
+        status: { in: statuses },
         deletedAt: null,
         ...(excludeId ? { id: { not: excludeId } } : {}),
       },
       _sum: { dailyBudgetCents: true },
     });
     for (const group of groups) {
-      committed[group.organizationId] = group._sum.dailyBudgetCents ?? 0;
+      daily[group.organizationId] = group._sum.dailyBudgetCents ?? 0;
     }
 
-    return committed;
+    return daily;
   }
 
   saveLimits(
@@ -1457,6 +1489,272 @@ export class AdsRepository {
     });
 
     return new Set(rows.map(({ adCampaignId }) => adCampaignId));
+  }
+
+  // C2-10: the deployments the hourly pull reads, of a campaign that has not
+  // ended or ended since endedSince, on an account that is still connected
+  async metricsTargets(endedSince: Date) {
+    const rows = await this._deployment.model.adDeployment.findMany({
+      where: {
+        adCampaign: {
+          deletedAt: null,
+          OR: [
+            { status: { not: AdCampaignStatus.ENDED } },
+            { endedAt: { gte: endedSince } },
+          ],
+        },
+        adAccount: { deletedAt: null, status: AdAccountStatus.CONNECTED },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+
+    return rows.map(({ id }) => id);
+  }
+
+  // One deployment as the hourly pull reads it, with the state of its
+  // account (never the tokens)
+  metricsDeployment(id: string) {
+    return this._deployment.model.adDeployment.findFirst({
+      where: { id },
+      select: {
+        id: true,
+        adCampaignId: true,
+        adAccountId: true,
+        platform: true,
+        nativeType: true,
+        externalIds: true,
+        texts: true,
+        interests: true,
+        adCampaign: { select: { organizationId: true } },
+        adAccount: { select: { status: true, deletedAt: true } },
+      },
+    });
+  }
+
+  // C2-4: every ACTIVE campaign and every APPROVED one that was started goes
+  // OFF_LIMIT, and its deployments wait for the sync that turns them off.
+  // The ids of the campaigns cut
+  cutForLimit(orgId: string, at: Date) {
+    return this._transaction.model.$transaction(async (tx) => {
+      await tx.adCampaign.updateMany({
+        where: {
+          organizationId: orgId,
+          deletedAt: null,
+          OR: [
+            { status: AdCampaignStatus.ACTIVE },
+            {
+              status: AdCampaignStatus.APPROVED,
+              deployments: { some: {} },
+            },
+          ],
+        },
+        data: { status: AdCampaignStatus.OFF_LIMIT, offLimitAt: at },
+      });
+      const cut = await tx.adCampaign.findMany({
+        where: {
+          organizationId: orgId,
+          status: AdCampaignStatus.OFF_LIMIT,
+          offLimitAt: at,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      const ids = cut.map(({ id }) => id);
+      await tx.adDeployment.updateMany({
+        where: { adCampaignId: { in: ids } },
+        data: { syncStatus: AdSyncStatus.PENDING, syncError: null },
+      });
+
+      return ids;
+    });
+  }
+
+  // The OFF_LIMIT campaigns of an organization, the oldest started first
+  offLimit(orgId: string) {
+    return this._campaign.model.adCampaign.findMany({
+      where: {
+        organizationId: orgId,
+        status: AdCampaignStatus.OFF_LIMIT,
+        deletedAt: null,
+      },
+      orderBy: [{ startedAt: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        id: true,
+        dailyBudgetCents: true,
+        startedAt: true,
+        offLimitAt: true,
+      },
+    });
+  }
+
+  // C2-6: back like a Resume, APPROVED with its deployments waiting for the
+  // sync. false means somebody changed it first
+  release(id: string) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.adCampaign.updateMany({
+        where: { id, status: AdCampaignStatus.OFF_LIMIT, deletedAt: null },
+        data: { status: AdCampaignStatus.APPROVED, offLimitAt: null },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.adDeployment.updateMany({
+        where: { adCampaignId: id },
+        data: { syncStatus: AdSyncStatus.PENDING, syncError: null },
+      });
+
+      return true;
+    });
+  }
+
+  // C2-8: an alert is written once, its key says when. false when it was
+  // already there
+  async saveAlert(alert: AdAlertInput) {
+    try {
+      await this._alert.model.adAlert.create({
+        data: {
+          organizationId: alert.organizationId,
+          adCampaignId: alert.adCampaignId,
+          kind: alert.kind,
+          key: alert.key,
+          data: alert.data,
+        },
+        select: { id: true },
+      });
+
+      return true;
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  // The newest LIMIT_REACHED alert of each organization since a date
+  async reachedAlerts(orgIds: string[], since: Date) {
+    const rows = await this._alert.model.adAlert.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        kind: AdAlertKind.LIMIT_REACHED,
+        createdAt: { gte: since },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { organizationId: true, createdAt: true, data: true },
+    });
+    const newest: Record<string, (typeof rows)[number]> = {};
+    for (const row of rows) {
+      if (!newest[row.organizationId]) {
+        newest[row.organizationId] = row;
+      }
+    }
+
+    return newest;
+  }
+
+  // The organizations the hourly limit check reads: a limit and a campaign
+  // that was started, or a campaign off for the limit
+  async limitOrgs() {
+    const rows = await this._organization.model.organization.findMany({
+      where: {
+        deletedAt: null,
+        OR: [
+          {
+            adsMonthlyLimitCents: { not: null },
+            adCampaigns: {
+              some: { deletedAt: null, deployments: { some: {} } },
+            },
+          },
+          {
+            adCampaigns: {
+              some: { deletedAt: null, status: AdCampaignStatus.OFF_LIMIT },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+
+    return rows.map(({ id }) => id);
+  }
+
+  // C2-9: the campaigns whose sync is asked for again, on accounts that are
+  // still connected: one that should be off with a FAILED deployment, or any
+  // with a deployment PENDING since before pendingBefore. The deployment's own
+  // updatedAt moves with every hourly pull, so the wait is counted from the
+  // campaign's last change, the one that asked for the sync. An ended
+  // campaign only until endedSince
+  async toReconcile(pendingBefore: Date, endedSince: Date) {
+    const connected: Prisma.AdDeploymentWhereInput = {
+      adAccount: { deletedAt: null, status: AdAccountStatus.CONNECTED },
+    };
+    const rows = await this._campaign.model.adCampaign.findMany({
+      where: {
+        AND: [
+          {
+            OR: [
+              { status: { not: AdCampaignStatus.ENDED } },
+              { endedAt: { gte: endedSince } },
+            ],
+          },
+          {
+            OR: [
+              {
+                status: { in: OFF_STATUSES },
+                deployments: {
+                  some: { syncStatus: AdSyncStatus.FAILED, ...connected },
+                },
+              },
+              {
+                updatedAt: { lt: pendingBefore },
+                deployments: {
+                  some: { syncStatus: AdSyncStatus.PENDING, ...connected },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+
+    return rows.map(({ id }) => id);
+  }
+
+  // The FAILED deployments of the OFF_LIMIT campaigns of an organization:
+  // the platform may still run them
+  async failedWhileOff(orgId: string) {
+    const rows = await this._deployment.model.adDeployment.findMany({
+      where: {
+        syncStatus: AdSyncStatus.FAILED,
+        adCampaign: {
+          organizationId: orgId,
+          status: AdCampaignStatus.OFF_LIMIT,
+          deletedAt: null,
+          offLimitAt: { not: null },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        adCampaignId: true,
+        platform: true,
+        adCampaign: { select: { offLimitAt: true } },
+      },
+    });
+
+    return rows.map(({ id, adCampaignId, platform, adCampaign }) => ({
+      deploymentId: id,
+      campaignId: adCampaignId,
+      platform,
+      offLimitAt: adCampaign.offLimitAt!,
+    }));
   }
 
   // The kind of each asset comes from its Media row, of this organization

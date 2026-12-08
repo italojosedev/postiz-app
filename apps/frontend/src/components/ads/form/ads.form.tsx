@@ -1026,7 +1026,7 @@ export const AdsForm: FC<{ campaign?: AdCampaignView }> = ({ campaign }) => {
 
 // /ads/[id]/edit: the form for a draft (also while the agent writes it) or a
 // campaign waiting for approval, the running-edit screen for an APPROVED,
-// ACTIVE or PAUSED one
+// ACTIVE, PAUSED or OFF_LIMIT one
 export const AdsEditRoute: FC = () => {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
@@ -1060,7 +1060,8 @@ export const AdsEditRoute: FC = () => {
   if (
     campaign.status === 'APPROVED' ||
     campaign.status === 'ACTIVE' ||
-    campaign.status === 'PAUSED'
+    campaign.status === 'PAUSED' ||
+    campaign.status === 'OFF_LIMIT'
   ) {
     return <RunningEdit campaign={campaign} />;
   }

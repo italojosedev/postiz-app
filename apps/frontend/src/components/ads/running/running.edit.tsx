@@ -90,8 +90,8 @@ export const RunningEdit: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const cents = parseAdMoney(budget, currency);
   const minimum =
     MIN_DAILY_PER_PLATFORM_CENTS * Math.max(campaign.platforms.length, 1);
-  // A PAUSED campaign is not in the committed amount, an APPROVED or ACTIVE
-  // one is
+  // A PAUSED or OFF_LIMIT campaign is not in the committed amount, an
+  // APPROVED or ACTIVE one is
   const excludeDailyCents =
     status === 'APPROVED' || status === 'ACTIVE'
       ? campaign.dailyBudgetCents
@@ -310,6 +310,11 @@ export const RunningEdit: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
       <b className="text-[15px] font-semibold">
         {status === 'PAUSED'
           ? t('ads_running_banner_paused', 'This campaign is paused')
+          : status === 'OFF_LIMIT'
+          ? t(
+              'ads_running_banner_off_limit',
+              'This campaign was turned off by the spending limit'
+            )
           : t('ads_running_banner_approved', 'This campaign is approved')}
       </b>
       <span className="text-[13px] text-textItemBlur">
@@ -317,6 +322,11 @@ export const RunningEdit: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
           ? t(
               'ads_running_banner_paused_note',
               'It stays paused while you edit. Anything that adds spend or new text waits for approval first.'
+            )
+          : status === 'OFF_LIMIT'
+          ? t(
+              'ads_running_banner_off_limit_note',
+              'It stays off while you edit. It comes back when its daily budget fits the monthly limit.'
             )
           : t(
               'ads_running_banner_approved_note',

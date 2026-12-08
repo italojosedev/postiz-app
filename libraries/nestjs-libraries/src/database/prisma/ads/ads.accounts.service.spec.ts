@@ -79,6 +79,7 @@ describe('AdsAccountsService', () => {
     authenticate: (code: string) => authenticate(code),
     accounts: async () => ({ accounts: remote, pages }),
     sync: vi.fn(),
+    insights: vi.fn().mockResolvedValue([]),
   };
   const manager = {
     get: () => provider,

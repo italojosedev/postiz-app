@@ -51,11 +51,17 @@ const temporal = {
 
 // One stub provider per platform; each test says what its sync does
 const providers = {
-  [AdPlatform.META]: { platform: AdPlatform.META, name: 'Meta', sync: vi.fn() },
+  [AdPlatform.META]: {
+    platform: AdPlatform.META,
+    name: 'Meta',
+    sync: vi.fn(),
+    insights: vi.fn().mockResolvedValue([]),
+  },
   [AdPlatform.GOOGLE_ADS]: {
     platform: AdPlatform.GOOGLE_ADS,
     name: 'Google Ads',
     sync: vi.fn(),
+    insights: vi.fn().mockResolvedValue([]),
   },
 };
 const manager = {
@@ -157,7 +163,7 @@ describe('AdsSyncService', () => {
       manager,
       temporal as unknown as TemporalService
     );
-    ads = new AdsService(ctx.repository, {} as MediaService, sync);
+    ads = new AdsService(ctx.repository, {} as MediaService, sync, ctx.metrics);
     image = await ctx.seedMedia(ctx.a.id, 'image');
   });
 

@@ -17,8 +17,15 @@ import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.req
 import { SalesEnabledGuard } from '@gitroom/backend/services/auth/sales.enabled.guard';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
+import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
+import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
+import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
+import { SalesPrivacyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.service';
 import {
+  SalesCnpjProviderDto,
   SalesGoogleKeyDto,
+  SalesScraperDto,
   SalesSettingsDto,
 } from '@gitroom/nestjs-libraries/dtos/sales/sales.settings.dto';
 import {
@@ -43,6 +50,33 @@ import {
   SalesSuppressionDto,
 } from '@gitroom/nestjs-libraries/dtos/sales/sales.import.dto';
 import { SalesPlanDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.plan.dto';
+import { SalesSequenceDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.sequence.dto';
+import {
+  SalesMailboxDto,
+  SalesMailboxPauseDto,
+  SalesMailboxUpdateDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.mailbox.dto';
+import {
+  SalesOutboxEditDto,
+  SalesOutboxIdsDto,
+  SalesOutboxQueryDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.outbox.dto';
+import {
+  SalesReplyClassifyDto,
+  SalesReplyLinkDto,
+  SalesReplyQueryDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.reply.dto';
+import {
+  SalesEnrollDto,
+  SalesEnrollmentStopDto,
+  SalesIbgeQueryDto,
+  SalesSequencePreviewQueryDto,
+  SalesSequenceQueryDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.enroll.dto';
+import {
+  SalesPrivacyEraseDto,
+  SalesPrivacyLookupDto,
+} from '@gitroom/nestjs-libraries/dtos/sales/sales.privacy.dto';
 
 @ApiTags('Sales')
 @Controller('/sales')
@@ -50,7 +84,12 @@ import { SalesPlanDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.plan.dt
 export class SalesController {
   constructor(
     private _salesService: SalesService,
-    private _prospectService: ProspectService
+    private _prospectService: ProspectService,
+    private _mailboxService: SalesMailboxService,
+    private _sequenceService: SalesSequenceService,
+    private _outboxService: SalesOutboxService,
+    private _replyService: SalesReplyService,
+    private _privacyService: SalesPrivacyService
   ) {}
 
   // The Google key, the settings, the opt-out list and deletes stay with the
@@ -93,6 +132,63 @@ export class SalesController {
     return this._prospectService.removeGoogleKey(org.id);
   }
 
+  @Put('/sources/scraper')
+  async setScraper(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesScraperDto
+  ) {
+    this.adminOnly(org);
+    return this._prospectService.setScraper(org.id, user.id, body.on);
+  }
+
+  // The "keys/" segment keeps these clear of the Google and scraper routes
+  @Put('/sources/keys/:provider')
+  async saveSourceKey(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('provider') provider: string,
+    @Body() body: SalesGoogleKeyDto
+  ) {
+    this.adminOnly(org);
+    return this._prospectService.saveSourceKey(
+      org.id,
+      user.id,
+      provider,
+      body.apiKey
+    );
+  }
+
+  @Post('/sources/keys/:provider/test')
+  async testSourceKey(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('provider') provider: string
+  ) {
+    this.adminOnly(org);
+    return this._prospectService.testSourceKey(org.id, user.id, provider);
+  }
+
+  @Delete('/sources/keys/:provider')
+  async removeSourceKey(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('provider') provider: string
+  ) {
+    this.adminOnly(org);
+    return this._prospectService.removeSourceKey(org.id, user.id, provider);
+  }
+
+  @Get('/ibge/municipalities')
+  async ibgeMunicipalities(@Query() query: SalesIbgeQueryDto) {
+    return this._prospectService.municipalities(query.q);
+  }
+
+  @Get('/ibge/cnaes')
+  async ibgeCnaes(@Query() query: SalesIbgeQueryDto) {
+    return this._prospectService.cnaes(query.q);
+  }
+
   @Get('/settings')
   async settings(@GetOrgFromRequest() org: Organization) {
     return this._prospectService.settings(org.id);
@@ -107,6 +203,20 @@ export class SalesController {
     return this._prospectService.saveSettings(org.id, body);
   }
 
+  @Put('/settings/cnpj-provider')
+  async setCnpjProvider(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesCnpjProviderDto
+  ) {
+    this.adminOnly(org);
+    return this._prospectService.setCnpjProvider(
+      org.id,
+      user.id,
+      body.provider
+    );
+  }
+
   // ---- Searches and candidates ----
 
   @Post('/searches/estimate')
@@ -114,7 +224,7 @@ export class SalesController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: ProspectEstimateDto
   ) {
-    return this._prospectService.estimate(org.id, body.limit);
+    return this._prospectService.estimate(org.id, body.limit, body.provider);
   }
 
   @Post('/searches')
@@ -368,5 +478,299 @@ export class SalesController {
     @Param('id') id: string
   ) {
     return this._salesService.deletePlan(org.id, id);
+  }
+
+  // ---- Mailboxes ----
+
+  @Get('/mailboxes')
+  async mailboxes(@GetOrgFromRequest() org: Organization) {
+    return this._mailboxService.mailboxes(org.id);
+  }
+
+  // before the /mailboxes/:id routes
+  @Get('/mailboxes/summary')
+  async mailboxSummary(@GetOrgFromRequest() org: Organization) {
+    return this._mailboxService.summary(org.id);
+  }
+
+  @Post('/mailboxes')
+  async connectMailbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesMailboxDto
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.connect(org.id, user.id, body);
+  }
+
+  @Put('/mailboxes/:id')
+  async updateMailbox(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: SalesMailboxUpdateDto
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.update(org.id, id, body);
+  }
+
+  @Post('/mailboxes/:id/test')
+  async testMailbox(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.test(org.id, id);
+  }
+
+  @Post('/mailboxes/:id/dns')
+  async checkMailboxDns(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.recheckDns(org.id, id);
+  }
+
+  @Post('/mailboxes/:id/pause')
+  async pauseMailbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: SalesMailboxPauseDto
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.pause(
+      org.id,
+      user.id,
+      id,
+      body.reason || 'Paused by an admin'
+    );
+  }
+
+  @Post('/mailboxes/:id/resume')
+  async resumeMailbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.resume(org.id, user.id, id);
+  }
+
+  @Delete('/mailboxes/:id')
+  async removeMailbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    this.adminOnly(org);
+    return this._mailboxService.remove(org.id, user.id, id);
+  }
+
+  // ---- Sequences and enrollments ----
+
+  @Get('/sequences')
+  async sequences(@GetOrgFromRequest() org: Organization) {
+    return this._sequenceService.sequences(org.id);
+  }
+
+  @Get('/sequences/default')
+  defaultSequence(@Query() query: SalesSequenceQueryDto) {
+    return this._sequenceService.defaultSteps(query.locale || 'pt');
+  }
+
+  @Post('/sequences')
+  async createSequence(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesSequenceDto
+  ) {
+    return this._sequenceService.createSequence(org.id, user.id, body);
+  }
+
+  @Get('/sequences/:id')
+  async sequence(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._sequenceService.sequence(org.id, id);
+  }
+
+  @Put('/sequences/:id')
+  async updateSequence(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: SalesSequenceDto
+  ) {
+    return this._sequenceService.updateSequence(org.id, id, body);
+  }
+
+  @Delete('/sequences/:id')
+  async deleteSequence(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._sequenceService.deleteSequence(org.id, id);
+  }
+
+  @Get('/sequences/:id/preview')
+  async previewSequence(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Query() query: SalesSequencePreviewQueryDto
+  ) {
+    return this._sequenceService.preview(org.id, id, query.dealId);
+  }
+
+  @Post('/enrollments')
+  async enroll(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesEnrollDto
+  ) {
+    return this._sequenceService.enroll(org.id, user.id, body);
+  }
+
+  @Post('/enrollments/:id/stop')
+  async stopEnrollment(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: SalesEnrollmentStopDto
+  ) {
+    return this._sequenceService.stopEnrollment(
+      org.id,
+      user.id,
+      id,
+      body.reason || 'Stopped by a person'
+    );
+  }
+
+  // ---- Outbox ----
+
+  @Get('/outbox')
+  async outbox(
+    @GetOrgFromRequest() org: Organization,
+    @Query() query: SalesOutboxQueryDto
+  ) {
+    return this._outboxService.outbox(org.id, query);
+  }
+
+  @Post('/outbox/approve')
+  async approveOutbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesOutboxIdsDto
+  ) {
+    return this._outboxService.approve(org.id, user.id, body.ids);
+  }
+
+  @Post('/outbox/skip')
+  async skipOutbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesOutboxIdsDto
+  ) {
+    return this._outboxService.skip(org.id, user.id, body.ids);
+  }
+
+  @Put('/outbox/:id')
+  async editOutbox(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: SalesOutboxEditDto
+  ) {
+    return this._outboxService.edit(org.id, user.id, id, body);
+  }
+
+  // ---- Replies ----
+
+  @Get('/replies')
+  async replies(
+    @GetOrgFromRequest() org: Organization,
+    @Query() query: SalesReplyQueryDto
+  ) {
+    return this._replyService.replies(org.id, {
+      kind: query.kind,
+      days: query.days as number,
+    });
+  }
+
+  @Get('/replies/:id')
+  async reply(@GetOrgFromRequest() org: Organization, @Param('id') id: string) {
+    return this._replyService.reply(org.id, id);
+  }
+
+  @Post('/replies/:id/classify')
+  async classifyReply(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: SalesReplyClassifyDto
+  ) {
+    return this._replyService.classify(org.id, user.id, id, body.kind);
+  }
+
+  @Post('/replies/:id/link')
+  async linkReply(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: SalesReplyLinkDto
+  ) {
+    return this._replyService.linkToDeal(org.id, user.id, id, body.dealId);
+  }
+
+  @Post('/replies/:id/undo-opt-out')
+  async undoOptOut(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    this.adminOnly(org);
+    return this._replyService.undoOptOut(org.id, user.id, id);
+  }
+
+  // ---- Privacy (LGPD) ----
+
+  // A POST, so e-mails and phones never appear in URLs or access logs
+  @Post('/privacy/find')
+  async privacyFind(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesPrivacyLookupDto
+  ) {
+    this.adminOnly(org);
+    return this._privacyService.find(org.id, user.id, body);
+  }
+
+  @Post('/privacy/erase-person')
+  async privacyErasePerson(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesPrivacyLookupDto
+  ) {
+    this.adminOnly(org);
+    return this._privacyService.erasePerson(org.id, user.id, body);
+  }
+
+  @Post('/privacy/erase')
+  async privacyErase(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: SalesPrivacyEraseDto
+  ) {
+    this.adminOnly(org);
+    return this._privacyService.startErase(org.id, user.id, body);
+  }
+
+  @Get('/privacy/erasures')
+  async privacyErasures(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User
+  ) {
+    this.adminOnly(org);
+    return this._privacyService.erasures(org.id, user.id);
   }
 }

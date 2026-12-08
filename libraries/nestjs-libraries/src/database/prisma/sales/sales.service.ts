@@ -10,6 +10,12 @@ import {
   SalesWinBackStage,
 } from '@prisma/client';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
+import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
+import {
+  ENGAGEMENT_POINTS,
+  effectiveEngagement,
+  engagementAfter,
+} from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
 import {
   CompanySignals,
   EnrichedCandidate,
@@ -151,17 +157,21 @@ const activityView = (row: {
   at: row.at.toISOString(),
 });
 
-const isLive = (deal: {
+export const isLive = (deal: {
   pipeline: SalesPipeline;
   stage: SalesStage | null;
   winBackStage: SalesWinBackStage | null;
 }) => !CLOSED_STAGES.includes((deal.stage ?? deal.winBackStage)!);
 
+// Why the sequence of a won or lost deal stopped
+export const DEAL_CLOSED = 'Deal closed';
+
 @Injectable()
 export class SalesService {
   constructor(
     private _prospectService: ProspectService,
-    private _salesRepository: SalesRepository
+    private _salesRepository: SalesRepository,
+    private _outreachRepository: SalesOutreachRepository
   ) {}
 
   // ---- Reading ----
@@ -182,10 +192,11 @@ export class SalesService {
   }
 
   async deal(orgId: string, id: string) {
-    const [row, members, settings] = await Promise.all([
+    const [row, members, settings, enrollment] = await Promise.all([
       this._salesRepository.getDeal(orgId, id),
       this._salesRepository.members(orgId),
       this._prospectService.settings(orgId),
+      this._outreachRepository.activeEnrollmentOf(orgId, id),
     ]);
     if (!row) {
       throw new HttpException('Deal not found', 404);
@@ -194,6 +205,20 @@ export class SalesService {
     return {
       ...this._view(row, members, settings),
       activities: row.activities.map(activityView),
+      // position counts the steps already handled; the panel shows the one in
+      // progress, "step n of m", never past the last
+      enrollment: enrollment && {
+        id: enrollment.id,
+        sequence: {
+          id: enrollment.sequence.id,
+          name: enrollment.sequence.name,
+        },
+        steps: enrollment.sequence._count.steps,
+        position: Math.min(
+          enrollment.position + 1,
+          enrollment.sequence._count.steps
+        ),
+      },
     };
   }
 
@@ -396,6 +421,29 @@ export class SalesService {
       data.lostNote = dto.lostNote;
     }
 
+    // Only the first move to MEETING is worth its points: an earlier STAGE
+    // activity to MEETING is the record that they were added
+    if (
+      dto.to === SalesStage.MEETING &&
+      !(
+        await this._salesRepository.activitiesWith(
+          orgId,
+          id,
+          { key: 'to', value: SalesStage.MEETING },
+          ['STAGE']
+        )
+      ).length
+    ) {
+      const now = new Date();
+      data.engagement = engagementAfter(
+        deal.engagement,
+        deal.engagementAt,
+        ENGAGEMENT_POINTS.MEETING,
+        now
+      );
+      data.engagementAt = now;
+    }
+
     const moved = await this._salesRepository.moveDeal(
       orgId,
       id,
@@ -424,6 +472,22 @@ export class SalesService {
       },
       byId: userId,
     });
+
+    // A closed deal gets no more e-mails: its sequence stops with what was
+    // waiting on it
+    if (CLOSED_STAGES.includes(dto.to)) {
+      const enrollments = await this._outreachRepository.listEnrollments(
+        orgId,
+        { status: 'ACTIVE', dealId: id }
+      );
+      for (const enrollment of enrollments) {
+        await this._outreachRepository.stopEnrollment(
+          orgId,
+          enrollment.id,
+          DEAL_CLOSED
+        );
+      }
+    }
 
     return { id };
   }
@@ -939,13 +1003,13 @@ export class SalesService {
     }
     for (const contact of company.contacts) {
       await this._salesRepository.softDeleteContact(orgId, contact.id);
-      await this._optOut(orgId, userId, {
+      await this.optOutKeys(orgId, userId, {
         EMAIL: contact.emailKey,
         PHONE: contact.phoneKey,
       });
     }
 
-    await this._optOut(orgId, userId, {
+    await this.optOutKeys(orgId, userId, {
       PHONE: company.phoneKey,
       DOMAIN: company.domainKey,
     });
@@ -968,7 +1032,7 @@ export class SalesService {
 
     await this._salesRepository.softDeleteContact(orgId, id);
     await this._salesRepository.clearDealContact(orgId, id);
-    await this._optOut(orgId, userId, {
+    await this.optOutKeys(orgId, userId, {
       EMAIL: contact.emailKey,
       PHONE: contact.phoneKey,
     });
@@ -1275,8 +1339,9 @@ export class SalesService {
     return out;
   }
 
-  // The hash and a masked hint go on the list, never the value itself
-  private async _optOut(
+  // The hash and a masked hint go on the list, never the value itself. Also
+  // the privacy erasure's opt-out
+  async optOutKeys(
     orgId: string,
     userId: string,
     keys: Partial<Record<SalesSuppressionKind, string | null>>
@@ -1492,6 +1557,11 @@ export class SalesService {
       : undefined;
     const stored = row.fitParts as Partial<FitStored> | null;
     const owner = members.find((member) => member.id === row.ownerId);
+    const engagement = effectiveEngagement(
+      row.engagement,
+      row.engagementAt,
+      new Date()
+    );
 
     return {
       id: row.id,
@@ -1529,7 +1599,7 @@ export class SalesService {
         parts: stored?.parts ?? [],
         disqualified: stored?.disqualified ?? null,
       },
-      engagement: row.engagement,
+      engagement,
       nextAction: row.nextAction,
       nextActionAt: row.nextActionAt?.toISOString() ?? null,
       stageChangedAt: row.stageChangedAt.toISOString(),
@@ -1537,7 +1607,7 @@ export class SalesService {
         days != null && dayjs().diff(row.stageChangedAt, 'day', true) > days,
       ready:
         row.fitScore >= settings.readyFit &&
-        row.engagement >= settings.readyEngagement,
+        engagement >= settings.readyEngagement,
       lostReason: row.lostReason,
       lostNote: row.lostNote,
       winBackOf: row.winBackOfId ? { id: row.winBackOfId } : null,

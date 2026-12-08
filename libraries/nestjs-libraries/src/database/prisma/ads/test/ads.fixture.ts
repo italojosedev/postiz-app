@@ -12,6 +12,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 export interface FixtureOrg {
@@ -44,9 +45,19 @@ export interface AccountOverrides {
   deletedAt?: Date | null;
 }
 
+export interface MetricHourSeed {
+  platform: AdPlatform;
+  variantCode: string;
+  hour: Date;
+  spendCents: number;
+  impressions?: number;
+  clicks?: number;
+}
+
 export interface AdsOrgs {
   prisma: PrismaService;
   repository: AdsRepository;
+  metrics: AdsMetricsRepository;
   a: FixtureOrg;
   b: FixtureOrg;
   seedMedia: (orgId: string, type: 'image' | 'video') => Promise<string>;
@@ -56,6 +67,7 @@ export interface AdsOrgs {
     platform: AdPlatform,
     overrides?: AccountOverrides
   ) => Promise<string>;
+  seedMetricHour: (campaignId: string, seed: MetricHourSeed) => Promise<void>;
   cleanup: () => Promise<void>;
 }
 
@@ -70,6 +82,14 @@ export const buildAds = (prisma: PrismaService) =>
     new PrismaRepository<'brandDna'>(prisma),
     new PrismaRepository<'product'>(prisma),
     new PrismaRepository<'adAccount'>(prisma),
+    new PrismaRepository<'adDeployment'>(prisma),
+    new PrismaRepository<'adAlert'>(prisma),
+    new PrismaTransaction(prisma)
+  );
+
+export const buildAdsMetrics = (prisma: PrismaService) =>
+  new AdsMetricsRepository(
+    new PrismaRepository<'adMetricHour'>(prisma),
     new PrismaRepository<'adDeployment'>(prisma),
     new PrismaTransaction(prisma)
   );
@@ -146,7 +166,12 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     await prisma.adAccount.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
-    // copies, assets and variants go with their campaign (cascade)
+    // alerts belong to the organization only
+    await prisma.adAlert.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    // copies, assets, variants and metric hours go with their campaign
+    // (cascade)
     await prisma.adCampaign.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
@@ -208,6 +233,26 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return id;
   };
 
+  const seedMetricHour = async (campaignId: string, seed: MetricHourSeed) => {
+    const { organizationId } = await prisma.adCampaign.findUniqueOrThrow({
+      where: { id: campaignId },
+      select: { organizationId: true },
+    });
+    await prisma.adMetricHour.create({
+      data: {
+        organizationId,
+        adCampaignId: campaignId,
+        platform: seed.platform,
+        variantCode: seed.variantCode,
+        hour: seed.hour,
+        spendCents: seed.spendCents,
+        impressions: seed.impressions ?? 0,
+        clicks: seed.clicks ?? 0,
+        claimedPurchases: 0,
+      },
+    });
+  };
+
   const seedAccount = async (
     orgId: string,
     platform: AdPlatform,
@@ -245,11 +290,13 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return {
       prisma,
       repository: buildAds(prisma),
+      metrics: buildAdsMetrics(prisma),
       a,
       b,
       seedMedia,
       seedCampaign,
       seedAccount,
+      seedMetricHour,
       cleanup,
     };
   } catch (err) {

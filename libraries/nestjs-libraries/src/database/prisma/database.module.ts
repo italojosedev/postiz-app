@@ -45,15 +45,25 @@ import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/br
 import { CampaignsRepository } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.repository';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { ProspectRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.repository';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { SalesOutreachRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outreach.repository';
 import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.repository';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
+import { SalesMailboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.mailbox.service';
+import { SalesSequenceService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.sequence.service';
+import { SalesOutboxService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.outbox.service';
+import { SalesReplyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.reply.service';
+import { SalesPrivacyRepository } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.repository';
+import { SalesPrivacyService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.privacy.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import { MetaAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/meta.ads.provider';
 import { GoogleAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/google.ads.provider';
@@ -79,10 +89,11 @@ import { ErrorsService } from '@gitroom/nestjs-libraries/database/prisma/errors/
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
 import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.module';
+import { SalesChannelModule } from '@gitroom/nestjs-libraries/sales-channels/sales.channel.module';
 
 @Global()
 @Module({
-  imports: [ProspectSourceModule],
+  imports: [ProspectSourceModule, SalesChannelModule],
   controllers: [],
   providers: [
     PrismaService,
@@ -120,12 +131,22 @@ import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources
     AdsService,
     ProspectRepository,
     SalesRepository,
+    SalesOutreachRepository,
+    SalesPrivacyRepository,
     ProspectService,
     SalesService,
+    SalesMailboxService,
+    SalesSequenceService,
+    SalesOutboxService,
+    SalesReplyService,
+    SalesPrivacyService,
     AdsDraftService,
     AdsAccountsRepository,
+    AdsMetricsRepository,
     AdsAccountsService,
     AdsSyncService,
+    AdsMetricsService,
+    AdsLimitService,
     AdsProviderManager,
     MetaAdsProvider,
     GoogleAdsProvider,
@@ -164,7 +185,7 @@ import { ProspectSourceModule } from '@gitroom/nestjs-libraries/prospect-sources
     AdminStatsService,
   ],
   get exports() {
-    return [...this.providers, ProspectSourceModule];
+    return [...this.providers, ProspectSourceModule, SalesChannelModule];
   },
 })
 export class DatabaseModule {}

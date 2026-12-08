@@ -36,7 +36,7 @@ const textKinds: AdDeployedText['kind'][] = [
 
 // The platforms' own names for what runs, as the sync stores them; one not
 // listed is shown as it is
-const useNativeTypeLabels = (): Record<string, string> => {
+export const useNativeTypeLabels = (): Record<string, string> => {
   const t = useT();
   return {
     OUTCOME_SALES: t('ads_native_sales', 'Sales (OUTCOME_SALES)'),

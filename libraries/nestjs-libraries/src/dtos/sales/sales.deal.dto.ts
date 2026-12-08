@@ -20,6 +20,11 @@ import {
   SalesWinBackStage,
 } from '@prisma/client';
 
+// OPTED_OUT is set only by an opt-out reply, never chosen by a person
+export const MANUAL_LOST_REASONS = Object.values(SalesLostReason).filter(
+  (reason) => reason !== SalesLostReason.OPTED_OUT
+);
+
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
@@ -78,7 +83,7 @@ export class SalesStageDto {
   to: SalesStage | SalesWinBackStage;
 
   @ValidateIf((dto: SalesStageDto) => dto.to === SalesStage.LOST)
-  @IsIn(Object.values(SalesLostReason))
+  @IsIn(MANUAL_LOST_REASONS)
   lostReason?: SalesLostReason;
 
   @IsOptional()

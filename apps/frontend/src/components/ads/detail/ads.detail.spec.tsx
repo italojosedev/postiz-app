@@ -20,6 +20,9 @@ const push = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 const mutate = vi.hoisted(() => vi.fn());
+const metricsHook = vi.hoisted(() =>
+  vi.fn((_id: string | null, _range: string) => ({ data: undefined as any }))
+);
 const actions = vi.hoisted(() => ({
   approve: vi.fn(),
   start: vi.fn(),
@@ -32,6 +35,7 @@ const actions = vi.hoisted(() => ({
 }));
 const state = vi.hoisted(() => ({
   mobile: false,
+  limits: undefined as any,
   id: 'c1',
   campaign: {
     data: undefined as any,
@@ -65,7 +69,8 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
   useAdActions: () => actions,
   useAdCampaign: () => state.campaign,
-  useAdLimits: () => ({ data: undefined as any }),
+  useAdLimits: () => ({ data: state.limits }),
+  useAdMetrics: metricsHook,
 }));
 
 import {
@@ -140,12 +145,14 @@ const approved = () => {
 
 beforeEach(() => {
   state.mobile = false;
+  state.limits = undefined;
   state.campaign = { data: undefined, error: undefined, isLoading: false };
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  metricsHook.mockReturnValue({ data: undefined });
 });
 
 describe('AdsDetail', () => {
@@ -438,6 +445,76 @@ describe('AdsDetail', () => {
     expect(screen.getByText('Resume')).toBeTruthy();
   });
 
+  it('an OFF_LIMIT campaign offers Pause, Edit and End, not Resume', async () => {
+    state.limits = [
+      {
+        organization: { id: 'o1', name: 'ALYA' },
+        currency: 'USD',
+        limitCents: 60000,
+        spentCents: 60000,
+        resetsOn: '2027-01-01',
+        reached: {
+          at: '2026-12-07T14:10:00.000Z',
+          limitCents: 60000,
+          offCount: 1,
+        },
+      },
+    ];
+    actions.pause.mockResolvedValue({
+      ok: true,
+      data: { ...approved(), status: 'PAUSED' },
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'OFF_LIMIT',
+          deployments: [
+            {
+              platform: 'META',
+              account: { id: 'a1', name: 'Ads', status: 'CONNECTED' },
+              dailyBudgetCents: 4000,
+              nativeType: 'NATIVE',
+              texts: [],
+              interests: [],
+              syncStatus: 'PENDING',
+              syncError: null,
+              syncedAt: null,
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByText('Resume')).toBeNull();
+    // C2-7: a running edit is allowed, as on a PAUSED campaign
+    expect(
+      screen
+        .getAllByRole('button')
+        .map(({ textContent }) => textContent)
+        .filter((label) => ['Edit', 'Pause', 'End'].includes(label || ''))
+    ).toEqual(['Pause', 'Edit', 'End']);
+    // the 1st brings it back only if its budget fits the limit
+    expect(
+      screen.getByText(
+        'Turned off by the spending limit. It comes back on Jan 1 if its daily budget fits the monthly limit, or sooner if you raise the limit.'
+      )
+    ).toBeTruthy();
+    // the sync turns the platforms off as after a Pause
+    expect(screen.getByText('Turning off on Meta…')).toBeTruthy();
+    fireEvent.click(screen.getByText('Pause'));
+    await waitFor(() => expect(actions.pause).toHaveBeenCalledWith('c1'));
+    fireEvent.click(screen.getByText('Edit'));
+    expect(push).toHaveBeenCalledWith('/ads/c1/edit');
+  });
+
+  it('an OFF_LIMIT campaign offers Edit in the mobile footer too', () => {
+    state.mobile = true;
+    render(<AdsDetail campaign={{ ...approved(), status: 'OFF_LIMIT' }} />);
+    expect(screen.getByTestId('ads-detail-footer').textContent).toBe(
+      'PauseEditEnd'
+    );
+  });
+
   it('an ACTIVE campaign offers Pause, Edit and End', () => {
     render(<AdsDetail campaign={{ ...approved(), status: 'ACTIVE' }} />);
     expect(screen.getByText('Pause')).toBeTruthy();
@@ -466,6 +543,68 @@ describe('AdsDetail', () => {
     fireEvent.click(screen.getByText('Platforms'));
     expect(screen.queryAllByTestId('variant-cell')).toHaveLength(0);
     expect(screen.getByTestId('platforms-tab')).toBeTruthy();
+  });
+
+  it('the Telemetry tab shows once the campaign has deployments', () => {
+    const { unmount } = render(<AdsDetail campaign={approved()} />);
+    expect(screen.queryByText('Telemetry')).toBeNull();
+    // a campaign that never ran is not asked for results
+    expect(metricsHook).toHaveBeenLastCalledWith(null, '7d');
+    unmount();
+
+    const metrics = {
+      currency: 'USD',
+      range: { from: '', to: '' },
+      pulledAt: null as any,
+      platforms: ['META'],
+      totals: {
+        spendCents: 0,
+        impressions: 0,
+        clicks: 0,
+        cpcCents: null as any,
+      },
+      byPlatform: [] as any[],
+      byVariant: [] as any[],
+    };
+    metricsHook.mockReturnValue({ data: metrics });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'ACTIVE',
+          deployments: [
+            {
+              platform: 'META',
+              account: { id: 'a1', name: 'Gamelo', status: 'CONNECTED' },
+              dailyBudgetCents: 4000,
+              nativeType: 'OUTCOME_SALES',
+              texts: [],
+              interests: [],
+              syncStatus: 'SYNCED',
+              syncError: null,
+              syncedAt: null,
+            },
+          ],
+        }}
+      />
+    );
+    expect(metricsHook).toHaveBeenLastCalledWith('c1', '7d');
+    fireEvent.click(screen.getByText('Telemetry'));
+    expect(screen.getByTestId('telemetry-tab')).toBeTruthy();
+    expect(
+      screen.getByText('Pulled from Meta every hour. Not pulled yet.')
+    ).toBeTruthy();
+
+    // changing the range refetches
+    fireEvent.change(screen.getByLabelText('Range'), {
+      target: { value: '30d' },
+    });
+    expect(metricsHook).toHaveBeenLastCalledWith('c1', '30d');
+
+    // the matrix always reads the last 7 days
+    fireEvent.click(screen.getByText('Variants'));
+    expect(metricsHook).toHaveBeenLastCalledWith('c1', '7d');
+    expect(screen.getAllByTestId('variant-cell')).toHaveLength(6);
   });
 
   it('the Platforms tab is on mobile too', () => {

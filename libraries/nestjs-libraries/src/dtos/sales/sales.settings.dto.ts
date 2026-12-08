@@ -9,12 +9,14 @@ import {
   Max,
   Min,
   Validate,
+  ValidateIf,
   ValidationArguments,
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { SalesLostReason, SalesStage } from '@prisma/client';
+import { MANUAL_LOST_REASONS } from '@gitroom/nestjs-libraries/dtos/sales/sales.deal.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -94,11 +96,24 @@ export class SalesSettingsDto {
 
   @IsDefined()
   @IsObject()
-  @Validate(mapOf(Object.values(SalesLostReason), 1, 730, true))
+  @Validate(mapOf(MANUAL_LOST_REASONS, 1, 730, true))
   winBackDays: Partial<Record<SalesLostReason, number | null>>;
 
   @IsDefined()
   @IsObject()
   @Validate(mapOf(null, 0, 1_000_000, false))
   skuLimits: Record<string, number>;
+}
+
+export class SalesScraperDto {
+  @IsBoolean()
+  on: boolean;
+}
+
+export class SalesCnpjProviderDto {
+  // null clears the default
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @Length(1, 60)
+  provider: string | null;
 }
