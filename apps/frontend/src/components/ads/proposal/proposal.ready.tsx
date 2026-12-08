@@ -425,6 +425,13 @@ export const ProposalReady: FC<{
           )}
         </span>
       </div>
+      <span className="text-[12px] leading-[1.5] text-textItemBlur">
+        {t(
+          'ads_proposal_approvals_card',
+          'This proposal is also waiting as a card in Approvals. Approving it in either place launches V{{next}}.',
+          { next }
+        )}
+      </span>
     </div>
   );
 

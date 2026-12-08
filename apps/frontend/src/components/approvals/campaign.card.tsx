@@ -1,9 +1,10 @@
 'use client';
 
-import { FC, useState } from 'react';
+import { FC, ReactNode, useState } from 'react';
 import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  CampaignChange,
   CampaignView,
   useProviderNames,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
@@ -11,24 +12,66 @@ import {
   channelLabels,
   formatMoney,
   formatRender,
+  limitNote,
   whatGetsMade,
 } from '@gitroom/frontend/components/approvals/campaign.format';
 
-export const CampaignChanges: FC<{ campaign: CampaignView }> = ({ campaign }) => {
+// A number tile of the desktop panels, with the line under it
+export const Stat: FC<{
+  label: string;
+  children: ReactNode;
+  note?: string;
+}> = ({ label, children, note }) => (
+  <div className="bg-newTableHeader border border-newTableBorder rounded-[12px] px-3 py-[10px]">
+    <small className="block text-[12px] text-textItemBlur">{label}</small>
+    <b className="block text-[26px] leading-[32px] font-semibold">{children}</b>
+    {!!note && (
+      <i className="block not-italic text-[11px] text-textItemBlur">{note}</i>
+    )}
+  </div>
+);
+
+// The amber box over the image: what changed, from what to what. Ad items
+// show their change rows in it too
+export const ChangesBox: FC<{
+  title: string;
+  side?: ReactNode;
+  rows: CampaignChange[];
+  children?: ReactNode;
+}> = ({ title, side, rows, children }) => (
+  <div className="absolute left-3 right-3 bottom-3 rounded-[8px] border border-[#ffac30] bg-black/70 px-3 py-2 text-[12px] text-white flex flex-col gap-[2px]">
+    <div className="flex justify-between gap-2 font-semibold text-[#ffac30]">
+      <span>{title}</span>
+      {side}
+    </div>
+    {children}
+    {rows.map((change) => (
+      <div key={change.label} className="flex justify-between gap-2">
+        <span>{change.label}</span>
+        <span className="font-semibold">
+          <s className="font-normal opacity-70 mr-1">{change.from}</s>
+          {change.to}
+        </span>
+      </div>
+    ))}
+  </div>
+);
+
+export const CampaignChanges: FC<{ campaign: CampaignView }> = ({
+  campaign,
+}) => {
   const t = useT();
   const [note, setNote] = useState(false);
 
   return (
-    <div className="absolute left-3 right-3 bottom-3 rounded-[8px] border border-[#ffac30] bg-black/70 px-3 py-2 text-[12px] text-white flex flex-col gap-[2px]">
-      <div className="flex justify-between gap-2 font-semibold text-[#ffac30]">
-        <span>
-          {t(
-            'campaign_changed_from',
-            'Changed from version {{n}}, after your note',
-            { n: campaign.version - 1 }
-          )}
-        </span>
-        {!!campaign.reworkNote && (
+    <ChangesBox
+      title={t(
+        'campaign_changed_from',
+        'Changed from version {{n}}, after your note',
+        { n: campaign.version - 1 }
+      )}
+      side={
+        !!campaign.reworkNote && (
           <button
             type="button"
             className="underline text-white"
@@ -36,19 +79,12 @@ export const CampaignChanges: FC<{ campaign: CampaignView }> = ({ campaign }) =>
           >
             {t('campaign_see_note', 'See note')}
           </button>
-        )}
-      </div>
+        )
+      }
+      rows={campaign.changes}
+    >
       {note && <div className="italic">{campaign.reworkNote}</div>}
-      {campaign.changes.map((change) => (
-        <div key={change.label} className="flex justify-between gap-2">
-          <span>{change.label}</span>
-          <span className="font-semibold">
-            <s className="font-normal opacity-70 mr-1">{change.from}</s>
-            {change.to}
-          </span>
-        </div>
-      ))}
-    </div>
+    </ChangesBox>
   );
 };
 
@@ -94,20 +130,15 @@ export const CampaignCard: FC<{
             <b className="block text-[26px] leading-[32px] font-semibold">
               {formatMoney(campaign.budgetCents)}
             </b>
-            {remaining !== null &&
-              (remaining < 0 ? (
-                <i className="block not-italic text-[11px] text-[#f97066]">
-                  {t('campaign_over_limit', "{{amount}} over this month's limit", {
-                    amount: formatMoney(-remaining),
-                  })}
-                </i>
-              ) : (
-                <i className="block not-italic text-[11px] text-textItemBlur">
-                  {t('campaign_left_this_month', 'of {{amount}} left this month', {
-                    amount: formatMoney(remaining),
-                  })}
-                </i>
-              ))}
+            {remaining !== null && (
+              <i
+                className={`block not-italic text-[11px] ${
+                  remaining < 0 ? 'text-[#f97066]' : 'text-textItemBlur'
+                }`}
+              >
+                {limitNote(t, remaining, campaign.currency)}
+              </i>
+            )}
           </div>
           <div className="bg-newTableHeader border border-newTableBorder rounded-[12px] px-3 py-[10px]">
             <small className="block text-[12px] text-textItemBlur">
@@ -147,7 +178,9 @@ export const CampaignCard: FC<{
           <span>{whatGetsMade(t, campaign)}</span>
         </div>
         <div className="flex items-center justify-between text-[13px] text-textItemBlur">
-          <span>{dayjs(campaign.publishDate).format('ddd, MMM D · h:mm A')}</span>
+          <span>
+            {dayjs(campaign.publishDate).format('ddd, MMM D · h:mm A')}
+          </span>
           <button
             type="button"
             className="text-newTextColor font-semibold underline"

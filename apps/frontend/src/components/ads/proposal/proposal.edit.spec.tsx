@@ -179,6 +179,15 @@ describe('ProposalEdit', () => {
     expect(screen.queryByText(/The agent wrote/)).toBeNull();
   });
 
+  it('says the Approvals card is updated on save', () => {
+    render(<ProposalEdit campaign={campaign} proposal={proposal} />);
+    expect(
+      screen.getByText(
+        'The card in Approvals is updated when you save, so anyone reviewing it there sees the same version.'
+      )
+    ).toBeTruthy();
+  });
+
   it('your edits can be undone one by one', () => {
     render(<ProposalEdit campaign={campaign} proposal={proposal} />);
     expect(within(edits()).getByText('No changes yet')).toBeTruthy();
