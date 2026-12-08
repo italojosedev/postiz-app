@@ -32,6 +32,14 @@ export interface CampaignFailure {
   }[];
 }
 
+// A channel approve would refuse, with what validatePosts said about its post
+export interface CampaignChannelProblem {
+  integrationId: string;
+  name: string | null;
+  problem: 'DISCONNECTED' | 'INVALID_POST';
+  reason: string | null;
+}
+
 export interface CampaignView {
   id: string;
   organization: { id: string; name: string };
@@ -242,82 +250,25 @@ export class CampaignsService {
       throw new BadRequestException('Keep at least one channel.');
     }
 
-    const found = new Map(
-      (
-        await this._campaignsRepository.channelIntegrations(
-          campaign.organizationId,
-          channels.map(({ integrationId }) => integrationId)
-        )
-      ).map((item) => [item.id, item])
-    );
-    const connected = channels.filter(({ integrationId }) => {
-      const integration = found.get(integrationId);
-
-      return (
-        integration &&
-        !integration.deletedAt &&
-        !integration.disabled &&
-        !integration.refreshNeeded
-      );
-    });
-
-    const content = version.copy
-      .split(/\n\s*\n/)
-      .map(
-        (paragraph) =>
-          `<p>${escape(paragraph.trim()).replace(/\n/g, '<br>')}</p>`
-      )
-      .join('');
     const group = makeId(10);
-    const posts = connected.map((channel) => ({
-      integration: { id: channel.integrationId },
-      group,
-      date: this._scheduledAt(campaign.publishDate, channel.time),
-      settings: {
-        __type: found.get(channel.integrationId).providerIdentifier,
-      } as any,
-      value: [
-        {
-          content,
-          id: makeId(10),
-          delay: 0,
-          image: version.imageUrl
-            ? [{ id: makeId(10), path: version.imageUrl }]
-            : [],
-        },
-      ],
-    }));
-
-    const validation = posts.length
-      ? await this._postsService.validatePosts(campaign.organizationId, posts)
-      : [];
-    const invalid = new Set(
-      validation
-        .filter(
-          (item) =>
-            !item.valid ||
-            item.errors !== true ||
-            item.emptyContent ||
-            item.tooLong
-        )
-        .map((item) => item.id)
+    const { posts, problems } = await this._channelPosts(
+      campaign.organizationId,
+      campaign.publishDate,
+      { ...version, channels },
+      group
     );
 
     const now = new Date();
-    if (connected.length < channels.length || invalid.size) {
+    if (problems.length) {
       const done = await this._campaignsRepository.transition(id, DECIDABLE, {
         status: CampaignStatus.FAILED,
         failure: {
           at: now.toISOString(),
           channels: channels.map(({ integrationId }) => ({
             integrationId,
-            problem: !connected.some(
-              (item) => item.integrationId === integrationId
-            )
-              ? 'DISCONNECTED'
-              : invalid.has(integrationId)
-              ? 'INVALID_POST'
-              : 'HELD_BACK',
+            problem:
+              problems.find((item) => item.integrationId === integrationId)
+                ?.problem ?? 'HELD_BACK',
           })),
         } satisfies CampaignFailure,
         decidedAt: now,
@@ -401,6 +352,123 @@ export class CampaignsService {
     }
 
     return this._view(orgIds, id);
+  }
+
+  // What approving this campaign would refuse, checked before it is saved:
+  // the channels not connected in the organization and the posts that
+  // validatePosts rejects
+  async channelProblems(orgId: string, body: CreateCampaignDto) {
+    const { problems } = await this._channelPosts(
+      orgId,
+      new Date(body.publishDate),
+      body.version,
+      makeId(10)
+    );
+
+    return problems;
+  }
+
+  // The post approve schedules on each channel of a version: the copy as
+  // escaped paragraphs and the image, validated like any post. A channel
+  // that is not connected gets no post
+  private async _channelPosts(
+    orgId: string,
+    publishDate: Date,
+    version: {
+      copy: string;
+      imageUrl?: string | null;
+      channels: CampaignChannel[];
+    },
+    group: string
+  ) {
+    const found = new Map(
+      (
+        await this._campaignsRepository.channelIntegrations(
+          orgId,
+          version.channels.map(({ integrationId }) => integrationId)
+        )
+      ).map((item) => [item.id, item])
+    );
+    const connected = version.channels.filter(({ integrationId }) => {
+      const integration = found.get(integrationId);
+
+      return (
+        integration &&
+        !integration.deletedAt &&
+        !integration.disabled &&
+        !integration.refreshNeeded
+      );
+    });
+
+    const content = version.copy
+      .split(/\n\s*\n/)
+      .map(
+        (paragraph) =>
+          `<p>${escape(paragraph.trim()).replace(/\n/g, '<br>')}</p>`
+      )
+      .join('');
+    const posts = connected.map((channel) => ({
+      integration: { id: channel.integrationId },
+      group,
+      date: this._scheduledAt(publishDate, channel.time),
+      settings: {
+        __type: found.get(channel.integrationId).providerIdentifier,
+      } as any,
+      value: [
+        {
+          content,
+          id: makeId(10),
+          delay: 0,
+          image: version.imageUrl
+            ? [{ id: makeId(10), path: version.imageUrl }]
+            : [],
+        },
+      ],
+    }));
+
+    const validation = posts.length
+      ? await this._postsService.validatePosts(orgId, posts)
+      : [];
+    const invalid = validation.filter(
+      (item) =>
+        !item.valid || item.errors !== true || item.emptyContent || item.tooLong
+    );
+
+    const problems: CampaignChannelProblem[] = version.channels.flatMap(
+      ({ integrationId }): CampaignChannelProblem[] => {
+        if (!connected.some((item) => item.integrationId === integrationId)) {
+          return [
+            {
+              integrationId,
+              name: found.get(integrationId)?.name ?? null,
+              problem: 'DISCONNECTED',
+              reason: null,
+            },
+          ];
+        }
+
+        const item = invalid.find(({ id }) => id === integrationId);
+
+        return item
+          ? [
+              {
+                integrationId,
+                name: item.name,
+                problem: 'INVALID_POST',
+                reason: item.emptyContent
+                  ? 'The post should have at least one character or one image'
+                  : !item.valid
+                  ? item.settingsError || 'Please fix your settings'
+                  : item.errors !== true
+                  ? item.errors
+                  : `The maximum characters is ${item.maximumCharacters}`,
+              },
+            ]
+          : [];
+      }
+    );
+
+    return { posts, problems };
   }
 
   // The publish date with its UTC hours and minutes replaced by the channel time

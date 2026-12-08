@@ -189,7 +189,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Trocar as mídias de um post que não foi publicado | "Troque a imagem desse post" | \`postAttachmentsTool\` | Disponível | — |
 | Excluir um post | "Apague o post de ontem no LinkedIn" | \`deletePostTool\` | Disponível | — |
 | Aprovar um post na conversa | "Pode aprovar esse post" | — | Em breve | dupla, na conversa |
-| Enviar um post para a fila de Aprovações | "Deixe esse post aguardando aprovação" | — | Em breve | — |
+| Enviar um post para a fila de Aprovações | "Deixe esse post aguardando aprovação" | \`postToApprovalQueueTool\` | Disponível | — |
 | Aprovar depois um post que está em espera | "Aprove o post que ficou aguardando" | — | Em breve | dupla, na conversa |
 
 ## Análises
