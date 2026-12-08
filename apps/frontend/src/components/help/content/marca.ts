@@ -159,13 +159,15 @@ O agente usa a [Central da Marca](/help/marca) como referência para escrever no
 
 ## Aprovar ações na conversa
 
-Algumas ações, as que criam ou alteram dados (agendar um post, alterar configurações ou anexos de um post, excluir um post, buscar dados de uma plataforma para preencher configurações e salvar a voz, o posicionamento, o público, as cores, as fontes ou os produtos da marca), só rodam depois da sua autorização. Ver o que falta configurar e ver as contas de ads não alteram nada e rodam sem pedir. Quando isso acontece, aparece um cartão na conversa:
+Algumas ações, as que criam ou alteram dados (agendar um post, alterar configurações ou anexos de um post, excluir um post, buscar dados de uma plataforma para preencher configurações e salvar a voz, o posicionamento, o público, as cores, as fontes ou os produtos da marca), só rodam depois da sua autorização. Quando isso acontece, aparece um cartão na conversa:
 
 - Título **Aprovar esta ação?** e o nome da ação.
 - **Detalhes**, para ver os dados exatos que o agente vai usar.
 - Os botões **Recusar** e **Aprovar**.
 
 Se você recusar, o agente avisa que a ação foi cancelada e não tenta de novo, a menos que você peça. Apenas o clique no botão aprova a ação: escrever "sim" na conversa não basta.
+
+Ver o que falta configurar e ver as contas de ads não alteram nada, então rodam sem esse cartão.
 
 O cartão **Aprovar esta ação?** existe só no agente do app. Pelo Claude conectado ao MCP, essas ações rodam sem esse cartão.
 
