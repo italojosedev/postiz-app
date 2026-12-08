@@ -23,9 +23,9 @@ A tela **Campaigns** tem, à esquerda, os filtros e, no centro, a lista.
 - **Organizations**: escolha de quais organizações mostrar campanhas.
 - Os atalhos **Spending limits** e **Ad accounts** levam ao limite de gasto e às conexões (veja [Contas de anúncios](/help/ads-conexoes)).
 
-No alto ficam os quadros **Spend**, **Purchases**, **ROAS** e **Active variants**. Hoje só **Active variants** tem número: os três primeiros aparecem com um traço (—), porque o Postiz ainda não lê os resultados das plataformas (veja **Em breve**, no fim desta página).
+No alto ficam os quadros **Spend**, **Purchases**, **ROAS** e **Active variants**. **Spend** e **Active variants** têm número. **Purchases** e **ROAS** aparecem com um traço (—) e a nota **Purchases appear once a sales source is connected**: o Postiz ainda não tem uma fonte de vendas ligada (veja **Em breve**, no fim desta página). O seletor de período do alto (veja **Resultados**, abaixo) muda o que o quadro **Spend** e a coluna **Spend** da tabela somam.
 
-A tabela mostra **Campaign**, **Made by**, **Objective**, **Daily budget**, **Platforms**, **Spend**, **ROAS** e **Status**. Uma campanha escrita pelo agente tem a marca **Made by AI agent**; se uma pessoa mexeu depois, aparece **Edited by** com o nome dela.
+A tabela mostra **Campaign**, **Made by**, **Objective**, **Daily budget**, **Platforms**, **Spend**, **ROAS** e **Status**. **Spend** mostra o gasto lido das plataformas; **ROAS** continua com traço. Uma campanha escrita pelo agente tem a marca **Made by AI agent**; se uma pessoa mexeu depois, aparece **Edited by** com o nome dela.
 
 ## O caminho de uma campanha
 
@@ -37,6 +37,7 @@ A tabela mostra **Campaign**, **Made by**, **Objective**, **Daily budget**, **Pl
 | **Approved · not live** | Aprovada, ainda não foi para as plataformas | Um administrador, com **Start** |
 | **Active** | Rodando em pelo menos uma plataforma | **Pause** ou **End** |
 | **Paused** | Desligada nas plataformas | **Resume** ou **End** |
+| **Off, limit reached** | Desligada pelo limite de gasto da organização | O limite: volta sozinha quando ele permite (veja **Limite de gasto**) |
 | **Ended** | Encerrada. Não volta a rodar | Ninguém |
 
 Uma campanha **Active** ou **Approved** com mudanças esperando mostra também **Changes waiting for approval**.
@@ -125,10 +126,23 @@ Em **Spending limits** (atalho na lateral), cada organização que você adminis
 
 Clique em **Save limits** para gravar. Só administradores mudam o limite, e o agente de IA não consegue aumentá-lo.
 
-**Como o limite vale hoje:** ao aprovar, retomar, iniciar ou aprovar um aumento de orçamento, o Postiz soma o orçamento diário de todas as campanhas já aprovadas e confere se o valor, multiplicado pelos dias que restam no mês, cabe no que sobra. Se não couber, a ação é recusada com **This budget does not fit the spending limit. The most that fits is {valor} a day.** O quadro **Spending limit** do formulário mostra o que resta.
+**Como o limite vale:** ao aprovar, retomar, iniciar ou aprovar um aumento de orçamento, o Postiz soma o orçamento diário de todas as campanhas já aprovadas e confere se o valor, multiplicado pelos dias que restam no mês, cabe no que sobra. Se não couber, a ação é recusada com **This budget does not fit the spending limit. The most that fits is {valor} a day.** O quadro **Spending limit** do formulário mostra o que resta.
 
-> [!WARNING]
-> A tela de limites descreve um corte automático (**It is a hard stop**) e a leitura do gasto a cada hora. Isso ainda **não** está ativo: hoje o gasto que a tela mostra é sempre zero e nenhuma campanha é desligada sozinha ao atingir o limite. Veja **Em breve**.
+### Corte automático
+
+O limite também corta sozinho (a tela diz **It is a hard stop.**). A cada hora, depois de ler o gasto das plataformas, o Postiz confere cada organização que tem limite e campanhas que já foram iniciadas:
+
+- Se o gasto do mês, somado a 2 horas do orçamento diário das campanhas que rodam, chega ao limite, **todas** as campanhas **Active** da organização, e as **Approved** que já foram enviadas às plataformas, passam a **Off, limit reached** e são desligadas nas plataformas.
+- Quando isso acontece, a lista mostra o aviso **{organização} reached its spending limit**, com **See what ran** (abre a aba **Off, limit reached**) e **Raise the limit**. A campanha mostra **Turned off by the spending limit.** com o dia em que volta.
+- Uma campanha **Off, limit reached** não tem **Resume**: ela só volta pelo limite. Você ainda pode **Pause**, **Edit** e **End**.
+- Ela volta (para **Approved**, e o Postiz a liga de novo nas plataformas) no primeiro dia do mês seguinte, ou na hora em que um administrador aumenta o limite em **Spending limits**. As campanhas voltam uma a uma, da mais antiga para a mais nova, e só as que cabem no limite: as outras continuam desligadas.
+- Ao salvar um limite menor, o corte também é feito na hora, sem esperar a leitura da hora seguinte.
+
+> [!NOTE]
+> O gasto é lido a cada hora, então a última hora pode passar um pouco do limite. A tela de limites mostra quanto passou (**went over in the last hour before the cut**).
+
+> [!NOTE]
+> O Postiz grava avisos de limite perto de atingir (conforme **Warn before the limit**), de limite atingido e de falha ao desligar uma campanha, mas ainda não os entrega por Telegram nem dentro do app (veja **Em breve**).
 
 ## Aprovar, iniciar, pausar e encerrar
 
@@ -158,9 +172,24 @@ O orçamento diário é dividido em partes iguais entre as plataformas que rodam
 - **Travados**: **Objective** e **Landing page** (mudar a página quebraria o rastreio dos resultados passados). Um texto que já rodou não pode ser reescrito: adicione uma nova cópia.
 - Pelo menos uma cópia e um arquivo precisam ficar ligados.
 
+## Resultados
+
+Os resultados vêm das próprias plataformas (Meta e Google Ads): a cada hora o Postiz lê o gasto, as impressões e os cliques de cada campanha iniciada, e guarda. Cada leitura relê os últimos 3 dias, porque as plataformas corrigem os números recentes. Uma campanha encerrada continua sendo lida por 3 dias, para os últimos gastos entrarem. Se a leitura de uma plataforma falha, a campanha mantém os últimos números até a próxima hora. Se o acesso da conta expirou, reconecte (veja [Contas de anúncios](/help/ads-conexoes)).
+
+O **Range** (seletor de período) tem **Today**, **Last 7 days** (o padrão), **Last 30 days** e **This month**. Ele aparece no alto da lista de campanhas e na aba **Telemetry** da campanha.
+
+Na campanha, a aba **Telemetry** aparece depois que a campanha foi enviada a uma plataforma. Ela mostra:
+
+- A nota **Pulled from {plataformas} every hour. Last pull {tempo}.** (ou **Not pulled yet.** antes da primeira leitura).
+- Os quadros **Spend**, **Impressions**, **CPC**, **Purchases** e **ROAS**. O CPC é o gasto dividido pelos cliques no link.
+- A tabela **By platform**, com o formato (tipo de campanha) de cada plataforma.
+- A tabela **By variant**, com cada par de texto e arquivo e o código do seu link de rastreio. Uma plataforma que escreve os próprios textos aparece numa linha única (**written from every copy**).
+
+**Purchases** e **ROAS** ficam com traço (—): eles dependem de uma fonte de vendas, que ainda não existe. A matriz da aba **Variants** também mostra o gasto dos últimos 7 dias (**Last 7 days.**).
+
 ## Detalhe e aba Platforms
 
-A página da campanha mostra **Objective**, **Daily budget**, **Audience**, **Variants** (a matriz de textos e arquivos) e a aba **Platforms**. Para cada plataforma, a aba mostra como a campanha foi traduzida: tipo de campanha, orçamento por dia, idades, interesses, os anúncios (um por variante), os links de rastreio e a página de destino. O estado vem em palavras: **In sync**, **Starting…**, **Turning off…**, **Failed: {motivo}**, **Could not turn off: {motivo}** ou **Access expired** (com **Reconnect**).
+A página da campanha mostra **Objective**, **Daily budget**, **Audience**, **Variants** (a matriz de textos e arquivos) e as abas **Platforms** e **Telemetry**. Para cada plataforma, a aba mostra como a campanha foi traduzida: tipo de campanha, orçamento por dia, idades, interesses, os anúncios (um por variante), os links de rastreio e a página de destino. O estado vem em palavras: **In sync**, **Starting…**, **Turning off…**, **Failed: {motivo}**, **Could not turn off: {motivo}** ou **Access expired** (com **Reconnect**).
 
 > [!NOTE]
 > O Postiz repete uma sincronização que falha por até 6 horas. Se a plataforma recusar os textos, o motivo aparece na aba **Platforms**; corrija e use **Start** de novo.
@@ -173,10 +202,9 @@ Hoje o Claude ainda não lista, cria nem pausa campanhas de ads: isso chega em u
 
 Estas partes ainda não estão disponíveis:
 
-- **Resultados**: gasto, compras e ROAS reais, lidos das plataformas a cada hora, com a telemetria por campanha, plataforma e variante.
-- **Corte automático do limite**: desligar as campanhas ao atingir o limite e religar quando o limite sobe ou no dia 1º do mês.
+- **Compras e ROAS**: dependem de uma fonte de vendas. Hoje o Postiz lê das plataformas só gasto, impressões e cliques.
 - **Pagamentos e leads**: ligação com Stripe, Pagar.me e Mercado Pago, entrada de leads e o alerta de ROAS.
-- **Alertas no Telegram** e avisos dentro do app.
+- **Entrega dos alertas**: os avisos de limite já são gravados, mas ainda não chegam pelo Telegram nem dentro do app.
 - **Propostas de otimização** (V2) feitas pelo agente.
 - **Aprovações** lendo as campanhas de ads.
 - **Claude**: listar campanhas, ver resultados, criar rascunho e pausar.
@@ -247,7 +275,7 @@ export const vendasPage: HelpPage = {
   title: 'Vendas',
   body: `# Vendas
 
-Encontre empresas que combinam com o seu cliente ideal, revise cada resultado e acompanhe os negócios do primeiro contato até ganho ou perdido. Nenhuma mensagem sai do Postiz por aqui.
+Encontre empresas que combinam com o seu cliente ideal, revise cada resultado, mande sequências de e-mails e acompanhe os negócios do primeiro contato até ganho ou perdido. Os e-mails saem das caixas de e-mail da própria organização, e só depois de uma pessoa aprovar cada mensagem.
 
 ## Onde fica
 
@@ -262,18 +290,22 @@ As Vendas são **da organização atual**, como os posts: cada organização tem
 > [!NOTE]
 > As telas de Vendas ainda não têm tradução para o português: os nomes aparecem em inglês, e este guia usa os mesmos.
 
-A tela tem seis abas, à esquerda: **Pipeline**, **Win-back**, **Find businesses**, **Review**, **Plans** e **Settings**.
+A tela tem nove abas, à esquerda: **Pipeline**, **Win-back**, **Find businesses**, **Review**, **Plans**, **Sequences**, **Outbox**, **Replies** e **Settings**. **Outbox** mostra quantas mensagens esperam por você e **Replies** quantas respostas ainda estão sem classificação.
 
 ## Quem pode o quê
 
 | Ação | Usuário | Administrador | Super Administrador |
 |---|---|---|---|
 | Buscar, revisar, adicionar empresas, mexer nos negócios e escrever planos | Sim | Sim | Sim |
-| Conectar ou remover a chave do Google, mudar **Settings** | Não | Sim | Sim |
+| Criar sequências, inscrever negócios, parar uma inscrição, aprovar, editar ou pular mensagens do **Outbox** e classificar respostas | Sim | Sim | Sim |
+| Ver as caixas de e-mail (**Mailboxes**) | Sim | Sim | Sim |
+| Conectar, testar, pausar, retomar, mudar o limite diário ou remover uma caixa de e-mail | Não | Sim | Sim |
+| Conectar ou remover a chave do Google ou de uma fonte de CNPJ, ligar o raspador gratuito, mudar **Settings** | Não | Sim | Sim |
 | Ver e acrescentar à lista de descadastro (**Opt-out list**) | Não | Sim | Sim |
-| Excluir uma empresa ou um contato (pedido LGPD) | Não | Sim | Sim |
+| Desfazer um descadastro detectado numa resposta | Não | Sim | Sim |
+| Excluir uma empresa ou um contato (pedido LGPD) e usar a página de **Privacy** | Não | Sim | Sim |
 
-Quem não é administrador vê **Only an admin can change sources and settings.** e **Only an admin can see the opt-out list.**
+Quem não é administrador vê, por exemplo, **Only an admin can change sources and settings.**, **Only an admin can see the opt-out list.**, **Only an admin can connect mailboxes.** e **Only an admin can erase data.**
 
 ## 1. Planos de vendas
 
@@ -289,16 +321,47 @@ Um plano guarda a meta, o cliente ideal e os números do funil. Abra a aba **Pla
 
 ## 2. Encontrar empresas
 
-A aba **Find businesses** busca empresas no Google Maps: "Search Google Maps for businesses that match a plan. You review every result before anything happens."
+A aba **Find businesses** busca empresas: "Search Google Maps for businesses that match a plan. You review every result before anything happens." Em **New search**, o campo **Where to look** tem duas opções: **Google Maps** e **CNPJ (CNAE + city)**.
+
+### Busca no Google Maps
 
 **Antes de buscar (administrador):** em **Settings**, conecte a sua chave do **Google Places** (Places API New). A busca usa a chave da sua organização, e o Google cobra dessa chave. Sem chave a tela avisa **Connect a Google key in Settings first.**
 
 1. Clique em **New search**.
-2. Escolha o **Sales plan**: ele preenche **What to look for** e **Where** (você pode mudar). Escolha **Radius** e **At most** (quantas empresas).
-3. A tela estima o uso da cota gratuita do Google (**About {n} businesses · uses {x} of your {y} free calls this month**). Se a busca passar da cota gratuita, um aviso mostra o que falta e pede para confirmar com **Continue on my key (Google bills you)**. Se o limite mensal da chave já foi atingido, a busca é recusada até um administrador aumentar o limite em **Settings**.
+2. Escolha o **Sales plan**: ele preenche **What to look for** e **Where** (você pode mudar). Escolha **Radius** e **At most** (quantas empresas, até 60 por busca).
+3. A tela estima o uso da cota gratuita do Google (**About {n} businesses · uses {x} of your {y} free calls this month**). Se a busca passar da cota gratuita, um aviso (**This search passes your free Google quota**) mostra o que falta e pede para confirmar com **Continue on my key (Google bills you)**. Se o limite mensal da chave já foi atingido, a busca é recusada até um administrador aumentar o limite em **Settings**.
 4. Clique em **Search**. A busca roda em segundo plano e você pode sair da página (**{n} of {total} checked**). Para cada empresa, o Postiz checa o site e consulta o CNPJ quando acha um.
 
 A lista **Recent searches** guarda as buscas anteriores.
+
+> [!NOTE]
+> A contagem de uso é feita pelo Postiz. O Google conta a cota gratuita para toda a sua conta de cobrança do Google, inclusive o uso fora do Postiz.
+
+### Busca por CNAE e cidade (CNPJ)
+
+Escolha **CNPJ (CNAE + city)** para achar empresas pela atividade e pela cidade, em bases de CNPJ (dados da Receita Federal), sem usar o Google.
+
+**Antes de buscar (administrador):** em **Settings**, na seção **CNPJ search (CNAE + city)**, conecte a chave de uma fonte: **CNPJá**, **CNPJ.ws** ou **Casa dos Dados**. Cada fonte mostra se o plano é **Free plan** ou **Paid** e tem o botão **Create an account**. Se mais de uma estiver conectada, **Use for CNPJ searches** escolhe a padrão. Sem fonte conectada a tela avisa **Connect a CNPJ source in Sources first**.
+
+1. Em **New search**, escolha **CNPJ (CNAE + city)**.
+2. Em **Activities (CNAE)**, escolha de 1 a 5 atividades (**Up to {n} activities**). Com um plano, **Use plan ICP** traz as categorias do plano que são códigos CNAE de 7 dígitos.
+3. Em **City**, escolha a cidade.
+4. Escolha **At most**: 50, 100 ou 200 empresas, e a **Source**, se houver mais de uma.
+5. A tela estima o uso (**Up to {n} businesses · uses {x} of your {y} free {fonte} records this month**). Se passar da cota gratuita da fonte, aparece **This search passes your free quota of {fonte}** e você confirma com **Continue on my {fonte} key**. Se o limite mensal da fonte foi atingido, a busca é recusada até um administrador aumentá-lo.
+6. Clique em **Search**. O resultado abre na lista de revisão, como na busca do Google Maps.
+
+> [!WARNING]
+> Os telefones e e-mails do cadastro de CNPJ costumam ser do contador, não da empresa. Confira antes de enviar qualquer coisa (**Phones and e-mails in the registry are often the accountant's. Check before you reach out.**).
+
+### Raspador gratuito do Google Maps
+
+O raspador (**Free scraper**) busca no Google Maps sem usar a chave do Google. Ele só existe quando quem hospeda o Postiz configurou o servidor do raspador; sem isso a opção não aparece. Cada organização precisa escolher usá-lo:
+
+1. Um administrador abre **Settings** e liga **Free scraper**. A tela avisa que isso coleta dados do Google Maps sem a permissão do Google, o que vai contra os termos do Google, e que a sua organização escolhe usar. Confirme em **Yes, turn it on**. A tela guarda quem ligou e quando.
+2. Na busca do Google Maps, o raspador entra quando não há chave do Google (botão **Use the free scraper**) ou quando a busca passa da cota gratuita do mês (botão **Use the free scraper** no aviso). Ele nunca é usado sem você escolher.
+3. As empresas encontradas ficam marcadas com a origem **Scraper**.
+
+Se o raspador não terminar, a busca mostra **The search did not finish**, com **Try again**.
 
 ## 3. Revisar os resultados
 
@@ -324,13 +387,13 @@ A **Legal basis (required)** é uma destas: **Legitimate interest (B2B)**, **Con
 
 A aba **Pipeline** é um quadro de negócios, "from first contact to won or lost". No alto: **Open deals**, **Pipeline value / month**, **Ready for a call** e **Stale**. Filtre por **Owner**, **Sales plan** e **Min Fit**.
 
-As colunas são **New**, **In sequence**, **Replied**, **Meeting**, **Qualified**, **Proposal**, **Negotiation**, **Won** e **Lost**. Arraste um cartão para mudar de etapa. **In sequence** e **Replied** vêm do envio de e-mails, que ainda não está disponível (veja **Em breve**).
+As colunas são **New**, **In sequence**, **Replied**, **Meeting**, **Qualified**, **Proposal**, **Negotiation**, **Won** e **Lost**. Arraste um cartão para mudar de etapa. O Postiz também move cartões sozinho: ao inscrever um negócio de **New** numa sequência ele vai para **In sequence**, e quando a pessoa responde ele vai para **Replied** (veja as seções de sequências e respostas, abaixo).
 
-Clique num cartão para abrir o painel do negócio: **Stage**, **Value**, **Owner**, **Sales plan**, **Next action** com **Date**, **Notes** (**Add note**) e a linha do tempo **Activity**. Se duas pessoas mexem no mesmo negócio, a segunda vê **Someone moved this deal first.**
+Clique num cartão para abrir o painel do negócio: **Stage**, **Value**, **Owner**, **Sales plan**, **Next action** com **Date**, **Notes** (**Add note**) e a linha do tempo **Activity**. Se o contato tem e-mail e o negócio não está fechado, aparece o botão **Enroll in a sequence**; um negócio já inscrito mostra a sequência e o passo (**{sequência} · step {n} of {m}**) e o botão **Stop**. A linha do tempo registra os eventos de e-mail (**Enrolled in a sequence**, **E-mail sent**, **Replied**, **Interested**, **E-mail bounced**, **Opted out**, **Opt-out undone**). Se duas pessoas mexem no mesmo negócio, a segunda vê **Someone moved this deal first.**
 
 - Um cartão fica **parado** (**Stale**) quando passa dos dias definidos para a etapa. O painel diz, por exemplo, "{n} days in {etapa}, over the {max} days set for this stage".
-- **Mark as lost** pede um motivo (**Price**, **Timing, not now**, **No answer**, **Chose a competitor**, **Not our ICP** ou **Other**) e uma nota opcional. O motivo mostra em quantos dias o negócio volta ao Win-back (**win back after {n} days**) ou **never**.
-- Um negócio **Won** ou **Lost** fica fechado.
+- **Mark as lost** pede um motivo (**Price**, **Timing, not now**, **No answer**, **Chose a competitor**, **Not our ICP** ou **Other**) e uma nota opcional. O motivo **Opted out** só é colocado pelo Postiz, quando a pessoa pede para sair (veja **Respostas**). O motivo mostra em quantos dias o negócio volta ao Win-back (**win back after {n} days**) ou **never**.
+- Um negócio **Won** ou **Lost** fica fechado, e a sequência dele para.
 
 ### Win-back
 
@@ -342,12 +405,13 @@ As etapas são **Eligible**, **Requalify**, **New offer**, **Reengaged**, **Reop
 
 Clique no nome da empresa para ver **Company data**, onde cada campo mostra de onde veio: **Address**, **Phone**, **Website**, **Rating**, **CNAE**, **Opened**, os **Contacts**, os **Deals** e a **Activity**. **Refresh** atualiza os dados e **Enrich** guarda um CNPJ para consultar. **Origin of this data (LGPD)** mostra a **Source** (**Google Maps**, **CNPJ**, **CSV**, **Ad** ou **Manual**) e a **Legal basis**.
 
-Um administrador pode atender um pedido de exclusão: **Delete (LGPD request)** na empresa ou **Delete contact** no contato. O e-mail e o telefone vão para a lista de descadastro, para nunca serem adicionados de novo.
+Um administrador pode atender um pedido de exclusão: **Delete (LGPD request)** na empresa ou **Delete contact** no contato. O e-mail e o telefone vão para a lista de descadastro, para nunca serem adicionados de novo. Para apagar os dados de vez, use a página de privacidade (veja **Privacidade e exclusão definitiva**, abaixo).
 
 ## 7. Settings e descadastro
 
-A aba **Settings** (**Sources and settings**) tem, para administradores:
+A aba **Settings** (**Sources and settings**) tem links para **Mailboxes**, **Opt-out list** e **Privacy and data erasure (LGPD)**, e, para administradores:
 
+- **Free scraper** (só quando o servidor tem o raspador, veja acima) e **CNPJ search (CNAE + city)**, com as chaves das fontes de CNPJ.
 - **Google Places**: **Connect** com a **Google API key** (guardada criptografada e nunca mostrada de novo), **Test again** e **Remove key**.
 - **Usage this month**: quanto foi usado, contado pelo Postiz. A cota gratuita do Google vale para toda a sua conta de cobrança do Google; defina uma cota também no Google Cloud (**Open Google Cloud quotas**).
 - **Monthly limit per SKU**: acima dele o Postiz não chama o Google com essa chave até um administrador aumentar.
@@ -358,7 +422,118 @@ A aba **Settings** (**Sources and settings**) tem, para administradores:
 
 Clique em **Save settings**.
 
-A **Opt-out list** (link em **Settings**) reúne pessoas e empresas que pediram para não ser contatadas: "Nothing is ever sent to them." Um administrador acrescenta itens à mão em **Add manually** (**Kind**: **E-mail**, **Phone** ou **Domain**, **Value** e **Reason**), para um pedido que veio por telefone, pessoalmente ou por carta. As entradas **não podem ser removidas**: ficam como uma impressão digital, para sobreviver a uma exclusão. As automáticas aparecem como **Automatic**.
+A **Opt-out list** (link em **Settings**) reúne pessoas e empresas que pediram para não ser contatadas: "Nothing is ever sent to them." Um administrador acrescenta itens à mão em **Add manually** (**Kind**: **E-mail**, **Phone** ou **Domain**, **Value** e **Reason**), para um pedido que veio por telefone, pessoalmente ou por carta. As entradas **não podem ser removidas**: ficam como uma impressão digital, para sobreviver a uma exclusão. As automáticas aparecem como **Automatic**: um descadastro por resposta ou pelo link do e-mail entra aqui sozinho.
+
+## 8. Caixas de e-mail
+
+Os e-mails de vendas saem das suas próprias caixas de e-mail, nunca de um endereço do Postiz: "Sales e-mails go out from your own mailboxes, never from Postiz." Em **Settings**, clique em **Mailboxes**. A tela mostra **Sent today**, **Bounce rate, 7 days**, **Replies read today** (com **Last check**) e a lista **Connected**.
+
+1. Um administrador clica em **Connect a mailbox**.
+2. Preencha **E-mail address**, **From name**, **SMTP host**, **SMTP port**, **IMAP host**, **IMAP port** e **App password**. **DKIM selector (optional)** ajuda a conferir o DNS. O SMTP envia e o IMAP lê as respostas.
+3. Para **Gmail and Google Workspace**, use uma senha de app (Conta Google > Segurança > Senhas de app): o Postiz nunca vê a sua senha do Google.
+4. Clique em **Connect**. O Postiz testa a conexão antes de guardar. A senha é guardada criptografada e não aparece depois. O mesmo endereço não pode ser conectado duas vezes.
+
+Cada caixa mostra o estado: **Sending**, **Paused** ou **Needs attention** (não consegue enviar), o uso do dia (**Today**, **{n} left, the rest go tomorrow**) e o resultado do DNS (SPF, DKIM e DMARC: **Found**, **Missing** ou **Not checked**). No menu da caixa (**Mailbox menu**) um administrador tem **Test**, **Check DNS**, **Pause** ou **Resume**, **Edit cap** (**Daily cap**) e **Remove mailbox**.
+
+- O limite diário começa em 30 e vai no máximo a 50 e-mails por caixa. Se houver mais de uma caixa, o envio é dividido entre elas.
+- Os e-mails saem de segunda a sexta, das 8h às 18h no fuso da caixa (o do administrador que a conectou; se não houver, São Paulo), com um intervalo de 1 a 3 minutos entre um e outro.
+- Uma caixa se pausa sozinha quando mais de 2% dos e-mails do dia voltam (**A mailbox pauses itself above 2% in a day**, e com pelo menos 2 devoluções). As mensagens aprovadas esperam até você retomá-la (**Its approved messages wait until you resume it.**).
+- **Remove mailbox** pede confirmação: as sequências dela param e as mensagens não enviadas são puladas (**Its sequences stop and its unsent messages are skipped.**).
+- O Postiz lê a caixa de entrada de cada caixa a cada 5 minutos para achar as respostas.
+
+## 9. Sequências
+
+Uma sequência é uma série de passos (e-mails e tarefas) que o Postiz prepara para cada negócio inscrito: "Each due step becomes a message in the Outbox. Nothing is sent until a person approves it."
+
+### Criar uma sequência
+
+1. Abra a aba **Sequences** e clique em **New sequence**. A lista mostra, para cada uma, **{n} steps**, **{n} enrolled** e **{n} replies**.
+2. Preencha **Sequence name**, **Language** (português ou inglês: define o rodapé do e-mail) e, se quiser, o **Sales plan**. A nova sequência já vem com um modelo de 4 passos.
+3. Em cada passo, escolha o tipo (**Step type**): **E-mail** (com **Subject** e **Message**) ou **Task**, e o **Day** em que ele vence (0 é o dia da inscrição). O dia de cada passo precisa vir depois do anterior. Use **Insert variable** para colocar dados do negócio no texto: \`first_name\`, \`name\`, \`company\`, \`city\`, \`rating\`, \`reviews\`, \`website\`, \`sender_name\` e \`sender_company\` (escritas entre chaves duplas).
+4. Um e-mail pode ser **Send as a reply in the same thread** (**Written as a reply**), mas só depois de um e-mail anterior. O primeiro passo tem de ser um e-mail novo, não uma resposta.
+5. Use **Add a step** (até 7 passos), **Move up**, **Move down** e **Remove step**. A tela avisa quando o primeiro e-mail passa de 80 palavras (**The first e-mail has {n} words; short first e-mails get more replies.**).
+6. Em **Preview for a contact**, veja a sequência salva preenchida com os dados de um negócio. Se faltar uma variável, a tela mostra **Missing variable: {nomes}.** e a mensagem fica retida no Outbox até você preencher o dado ou mudar o texto.
+7. Clique em **Save**.
+
+Uma **Task** não envia nada: ela vira a próxima ação do negócio, para o dono fazer à mão. O passo de WhatsApp aparece como **Group C**, ainda não disponível.
+
+Todo e-mail sai em texto simples, com um rodapé que o texto da sequência não remove: onde a empresa foi encontrada e o jeito de sair (responder SAIR ou abrir o link de descadastro). O Postiz **não** usa rastreio de abertura; só conta os cliques nos links do texto (veja **Engagement**, abaixo).
+
+### Inscrever negócios
+
+- Na sequência, **Enroll deals** abre a lista **Deals in New** (filtre por **Sales plan**). Marque os negócios (**Select all**, **Clear**) e clique em **Enroll {n} deals**. Você escolhe a caixa em **Send from** ou deixa **Spread across mailboxes**. São até 200 negócios por vez.
+- No painel de um negócio, **Enroll in a sequence** inscreve só aquele.
+- A tela confirma (**{n} deals enrolled.**; **Their first message waits in the Outbox for your approval.**) e lista os que não entraram (**Not enrolled**), cada um com o motivo: **No e-mail address**, **On the opt-out list**, **Already in another sequence**, **Already went through this sequence**, **The deal is closed**, **No active mailbox to send from** ou **Could not start it, try again**.
+- Ao ser inscrito, um negócio de **New** vai para **In sequence**.
+
+### O que para uma sequência
+
+A sequência de um negócio para quando:
+
+- a pessoa responde (o negócio vai para **Replied**);
+- a resposta pede para sair, ou a pessoa usa o link de descadastro (o contato vai para a **Opt-out list**);
+- o e-mail volta (**bounce**) e o endereço é marcado como inválido;
+- o negócio é ganho ou perdido (**Won** ou **Lost**);
+- alguém clica em **Stop** no negócio, ou a caixa ou a sequência é removida;
+- o contato ou a empresa entra na lista de descadastro, ou o contato fica sem e-mail.
+
+Quando a sequência para, as mensagens ainda não enviadas dela são puladas ou bloqueadas.
+
+## 10. Outbox: aprovação de cada mensagem
+
+Nada sai sem uma pessoa aprovar: "Every message your sequences prepared. Nothing goes out until you approve it." Cada passo de e-mail que vence vira uma mensagem na aba **Outbox**.
+
+No alto: **Waiting for you**, **Sent today** e **Replies today**. Filtre por **Sequence**, **Mailbox** e **Show** (**Ready to approve** ou **Held or blocked**).
+
+1. Em cada mensagem, confira o destinatário, o assunto e o texto. **Edit** deixa mudar **Subject** e **Message**; clique em **Save**. O Postiz preenche as variáveis de novo, e uma variável que ainda falta continua impedindo a aprovação.
+2. Clique em **Approve** para aprovar uma, ou marque várias (**Select**, **{n} selected**) e use **Approve {n}**. **Skip** (ou **Skip {n}**) pula a mensagem: ela não sai, e o negócio segue para o próximo passo.
+3. Uma mensagem aprovada sai dentro do limite diário da caixa e da janela de envio (veja **Caixas de e-mail**). O Postiz confere de novo a lista de descadastro e o limite na hora de enviar.
+
+Cada mensagem tem um estado: **{n} ready** (pronta para aprovar), **{n} held** (retida: variável faltando, caixa pausada ou removida, ou fora do horário ou do limite do dia, com a hora prevista de saída) ou **{n} blocked** (bloqueada porque o contato está na lista de descadastro; pular uma mensagem bloqueada encerra a inscrição). Só uma mensagem esperando aprovação pode ser editada. O Outbox mostra também o consentimento do contato (**E-mail OK** ou **Opted out**) e a origem da empresa.
+
+## 11. Respostas
+
+A aba **Replies** reúne as respostas às suas sequências: "A reply stops that deal's sequence right away." As caixas são lidas a cada 5 minutos, e cada resposta é ligada a um negócio pelo fio da conversa e pelo endereço (**Replies are read from your mailboxes every 5 minutes and matched to deals by thread and address.**). Filtre por **Classification** e por **Period** (**Last {n} days**).
+
+O Postiz classifica cada e-mail que chega, nesta ordem:
+
+| Classificação | Quando | O que o Postiz faz |
+|---|---|---|
+| **Bounced** | O e-mail voltou | Marca o endereço como inválido, para a sequência e pausa a caixa se as devoluções do dia passarem de 2% |
+| **Out of office** | Resposta automática (por exemplo "ausente", "férias", "out of office") | Só guarda a resposta: o negócio e a sequência não mudam |
+| **Opt-out** | O texto pede para sair (por exemplo "sair", "remover", "descadastrar", "não tenho interesse", "stop", "unsubscribe") | Coloca o e-mail na lista de descadastro, para a sequência, bloqueia as mensagens que faltam e leva o negócio, se ainda aberto, para **Lost** com o motivo **Opted out** |
+| **New** | Qualquer outra resposta de uma pessoa | Para a sequência, pula as mensagens que faltam e leva o negócio de **New** ou **In sequence** para **Replied** |
+
+Em cada resposta, a seção **What Postiz did** lista o que foi feito. Você pode:
+
+- Marcar como **Interested** ou **Not now** (vale para respostas de pessoas, não para devoluções, descadastros e respostas automáticas). **Interested** soma pontos de **Engagement**, uma vez por resposta.
+- Usar **Link to a deal** quando a resposta veio **Not matched to a deal**: **Find a deal** procura por empresa ou contato. **Open the deal** abre o negócio.
+- Um administrador pode usar **Not an opt-out, undo** quando o Postiz entendeu errado: o desfazer vale por 7 dias depois da resposta, e fica no histórico do negócio.
+
+### Engagement
+
+A nota **Engagement** de um negócio agora é alimentada por estes sinais: resposta (+30), marcada como **Interested** (+30), primeiro clique num link de um e-mail (+10) e a primeira vez que o negócio vai para **Meeting** (+40). A nota perde 40% a cada 30 dias. Um negócio fica **Ready for a call** quando passa nas notas mínimas de **Fit** e **Engagement** (veja **Settings**).
+
+## 12. Link de descadastro
+
+Todo e-mail de sequência leva um link de descadastro no rodapé e os cabeçalhos de descadastro com um clique (que os programas de e-mail mostram como "Cancelar inscrição"). A pessoa que abre o link, sem conta nem login, vê **Stop receiving e-mails from {empresa}?** e o botão **Unsubscribe**; depois, **Done. You will not receive e-mails from {empresa} again.** A página mostra só o nome da sua organização, nada sobre o destinatário.
+
+O efeito é o mesmo de uma resposta pedindo para sair: o e-mail vai para a **Opt-out list**, as sequências dele param, as mensagens que faltam são bloqueadas e o negócio, se ainda aberto, vai para **Lost** com **Opted out**. Se o link não vale ou não pôde ser processado, a página diz **This link is not valid or could not be processed. Try again later.**
+
+Os links do texto do e-mail passam por um endereço do Postiz que conta o clique e leva para o destino. Só o primeiro clique de cada mensagem soma pontos.
+
+## 13. Privacidade e exclusão definitiva (LGPD)
+
+Em **Settings**, o link **Privacy and data erasure (LGPD)** abre a página de privacidade: "Erase personal data for good when someone asks, or when your organization decides to. Erasing cannot be undone." Só **Administrador** e **Super Administrador** usam (os outros leem **Only an admin can erase data.**). Ela tem três ações:
+
+- **Erase a person's data**: preencha **E-mail**, **Phone**, **CNPJ** ou **Domain** (um só basta; registros já excluídos também entram na busca) e clique em **Find**. A tela mostra o que achou (**Companies**, **Contacts**, **Deals**, **Search results**, **E-mails**, **Replies**) e **Erase permanently** apaga, depois de confirmar (**Yes, erase it**). Se a busca achar uma empresa, os contatos dela também são apagados. O e-mail, o telefone e o domínio ficam na lista de descadastro como um código, para a pessoa nunca mais ser contatada.
+- **Erase deleted records**: empresas e contatos que você excluiu ainda guardam nome, telefone e e-mail. **Start** apaga isso de vez.
+- **Erase all Sales data**: apaga tudo sobre as empresas e pessoas de Vendas da organização inteira. Apaga: empresas, contatos, negócios e seu histórico, resultados de busca, e-mails esperando ou enviados e respostas. Fica: a lista de descadastro (como códigos), planos de vendas, sequências, caixas de e-mail, chaves das fontes e contagens de uso. Para confirmar, digite o nome da organização no campo **Type {nome} to confirm**.
+
+As duas últimas rodam em segundo plano (**The erasure started.**), uma de cada vez (**An erasure is running.**). A seção **History** mostra quem apagou o quê e quando, com o estado (**Running**, **Done** ou **Failed**). Só valores mascarados ficam guardados.
+
+> [!WARNING]
+> Apagar não tem volta. Confirme o que a tela mostra antes de clicar em **Yes, erase it**.
 
 ## Pelo Claude
 
@@ -368,9 +543,7 @@ O Claude ainda não tem ferramentas de Vendas no MCP. Veja [O que o MCP pode faz
 
 Ainda não estão disponíveis:
 
-- **Envio de e-mails**: caixas de e-mail da organização, sequências, a fila de saída (**Outbox**) com aprovação de cada mensagem e a leitura das respostas. É isso que alimenta a nota **Engagement** e as etapas **In sequence** e **Replied**.
-- **Busca de empresas por CNAE e cidade** em bases de CNPJ e o **raspador gratuito** do Google Maps.
-- **Página de exclusão definitiva** de dados pessoais (LGPD) em lote.
-- Leads vindos de anúncios, recuperação de checkout e Aprovações, e canais como o WhatsApp.
+- Passos de WhatsApp nas sequências e outros canais além do e-mail.
+- Leads vindos de anúncios, recuperação de checkout e Aprovações.
 `,
 };
