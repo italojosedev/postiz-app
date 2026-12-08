@@ -510,4 +510,41 @@ describe('AdsAccountsService', () => {
     expect(row.status).toBe(AdAccountStatus.EXPIRED);
     expect(row.expiredAt).not.toBeNull();
   });
+
+  it('forOrganization answers null for a member who is not an admin', async () => {
+    await ctx.seedAccount(ctx.a.id, AdPlatform.META);
+
+    expect(await service.forOrganization(ctx.a.user, ctx.a.id)).toBeNull();
+    expect(
+      await service.forOrganization(ctx.a.disabledAdmin, ctx.a.id)
+    ).toBeNull();
+    expect(await service.forOrganization(ctx.a.admin, ctx.b.id)).toBeNull();
+  });
+
+  it('forOrganization answers only the accounts of the asked organization', async () => {
+    await ctx.prisma.userOrganization.create({
+      data: {
+        userId: ctx.a.admin,
+        organizationId: ctx.b.id,
+        role: 'ADMIN',
+      },
+    });
+    await ctx.seedAccount(ctx.a.id, AdPlatform.META, { name: 'Account A' });
+    await ctx.seedAccount(ctx.b.id, AdPlatform.GOOGLE_ADS, {
+      name: 'Account B',
+    });
+
+    const view = await service.forOrganization(ctx.a.admin, ctx.a.id);
+
+    expect(view).toEqual({
+      accounts: [
+        {
+          platform: AdPlatform.META,
+          name: 'Account A',
+          status: 'CONNECTED',
+          currency: expect.any(String),
+        },
+      ],
+    });
+  });
 });

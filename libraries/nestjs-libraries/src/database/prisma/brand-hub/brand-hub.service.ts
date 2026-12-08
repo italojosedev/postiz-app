@@ -52,6 +52,15 @@ import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeFromBuffer } = require('file-type');
 
+export type BrandPart =
+  | 'voice'
+  | 'positioning'
+  | 'audience'
+  | 'colors'
+  | 'fonts'
+  | 'logo'
+  | 'products';
+
 type Saver = { name: string | null; lastName: string | null } | null;
 
 const isManager = (role: Role) =>
@@ -425,6 +434,49 @@ export class BrandHubService {
         updatedAt: brandDna?.visualIdentityUpdatedAt ?? null,
         updatedBy: this.displayName(brandDna?.visualIdentityUpdatedBy ?? null),
       },
+    };
+  }
+
+  // What the brand still lacks, for the setup status. Products are optional
+  async completeness(organizationId: string) {
+    const [dna, products] = await Promise.all([
+      this.getBrandDna(organizationId),
+      this.getProducts(organizationId),
+    ]);
+    const filled = (markdown: string | null) => !!markdown?.trim();
+    const { colors, fonts, logos } = dna.visualIdentity;
+    const parts: { key: BrandPart; filled: boolean; required: boolean }[] = [
+      { key: 'voice', filled: filled(dna.brandVoice.markdown), required: true },
+      {
+        key: 'positioning',
+        filled: filled(dna.positioning.markdown),
+        required: true,
+      },
+      {
+        key: 'audience',
+        filled:
+          dna.audience.ageMin != null ||
+          dna.audience.ageMax != null ||
+          dna.audience.interests.length > 0,
+        required: true,
+      },
+      { key: 'colors', filled: !!colors.primary, required: true },
+      {
+        key: 'fonts',
+        filled: !!fonts.headings || !!fonts.body,
+        required: true,
+      },
+      { key: 'logo', filled: !!logos.primary, required: true },
+      {
+        key: 'products',
+        filled: products.some((product) => product.active),
+        required: false,
+      },
+    ];
+
+    return {
+      parts,
+      complete: parts.every((part) => !part.required || part.filled),
     };
   }
 

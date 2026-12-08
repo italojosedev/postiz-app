@@ -25,6 +25,7 @@ import { UploadWidgetTool } from '@gitroom/nestjs-libraries/chat/tools/upload.wi
 import { UploadWidgetTicketTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.ticket.tool';
 import { UploadWidgetStatusTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.status.tool';
 import { BrandContextTool } from '@gitroom/nestjs-libraries/chat/tools/brand.context.tool';
+import { SetupStatusTool } from '@gitroom/nestjs-libraries/chat/tools/setup.status.tool';
 
 export const toolList = [
   IntegrationListTool,
@@ -40,6 +41,7 @@ export const toolList = [
   IntegrationAnalyticsTool,
   PostAnalyticsTool,
   BrandContextTool,
+  SetupStatusTool,
   GenerateVideoOptionsTool,
   VideoFunctionTool,
   GenerateVideoTool,

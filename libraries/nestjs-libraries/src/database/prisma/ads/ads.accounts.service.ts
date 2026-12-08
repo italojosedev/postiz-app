@@ -159,6 +159,26 @@ export class AdsAccountsService {
     }));
   }
 
+  // The accounts of one organization the user administers, null for anyone
+  // else: it never throws, the setup status of a member who is not an admin
+  async forOrganization(userId: string, organizationId: string) {
+    const orgs = await this._adsRepository.adminOrgs(userId);
+    if (!orgs.some((org) => org.id === organizationId)) {
+      return null;
+    }
+
+    const rows = await this._adsAccountsRepository.list([organizationId]);
+
+    return {
+      accounts: rows.map(({ platform, name, status, currency }) => ({
+        platform,
+        name,
+        status: status as 'CONNECTED' | 'EXPIRED',
+        currency,
+      })),
+    };
+  }
+
   async list(userId: string) {
     const orgs = await this._orgs(userId);
     const rows = await this._adsAccountsRepository.list(orgs.map((o) => o.id));

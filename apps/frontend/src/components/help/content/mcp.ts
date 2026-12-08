@@ -139,7 +139,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 
 | Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
 |---|---|---|---|---|
-| Verificar o que falta configurar (marca, canais, contas de ads) | "Meu Postiz está configurado?" | \`setupStatusTool\` | Em breve | — |
+| Verificar o que falta configurar (marca, canais, contas de ads) | "Meu Postiz está configurado?" | \`setupStatusTool\` | Disponível | — |
 
 ## Marca
 
