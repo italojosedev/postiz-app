@@ -10,10 +10,10 @@ import {
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
   ChangesBox,
+  LimitLine,
   Stat,
 } from '@gitroom/frontend/components/approvals/campaign.card';
 import {
-  formatLimit,
   limitNote,
   Translate,
 } from '@gitroom/frontend/components/approvals/campaign.format';
@@ -37,6 +37,10 @@ export const adGestures: Record<AdApprovalKind, AdGesture[]> = {
   PROPOSAL: ['pass', 'rework', 'approve'],
   CHANGES: ['pass', 'approve'],
 };
+
+// The gesture of an action on this item; undefined when its kind hides it
+export const adGesture = (item: AdApprovalItem, action: string) =>
+  adGestures[item.kind].find((gesture) => gesture === action);
 
 // Where "Open in Ads" goes
 export const adHref = ({ kind, id }: AdApprovalItem) =>
@@ -129,13 +133,7 @@ export const AdRowCells: FC<{ item: AdApprovalItem }> = ({ item }) => {
         <b className="text-[16px] font-semibold">
           {adMoney(item, item.dailyBudgetCents)}
         </b>
-        {item.remainingCents !== null && (
-          <small className="text-[11px] text-textItemBlur">
-            {t('campaign_of_left', 'of {{amount}} left', {
-              amount: formatLimit(item.remainingCents, item.currency),
-            })}
-          </small>
-        )}
+        <LimitLine remaining={item.remainingCents} currency={item.currency} />
       </span>
       <span className="text-[16px] font-semibold">{t('ads_none', '—')}</span>
       <PlatformIcons platforms={item.platforms} />
@@ -365,7 +363,12 @@ export const useAdOutcome = () => {
       const count = refusal.checks.filter(
         ({ ok, blocking }) => !ok && blocking
       ).length;
-      return count
+      return count === 1
+        ? t(
+            'approvals_ad_checks_toast_one',
+            '1 thing to fix before it goes out.'
+          )
+        : count
         ? t(
             'approvals_ad_checks_toast',
             '{{count}} things to fix before it goes out.',

@@ -10,10 +10,10 @@ import {
   CampaignView,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
-  formatLimit,
   formatMoney,
   formatRender,
 } from '@gitroom/frontend/components/approvals/campaign.format';
+import { LimitLine } from '@gitroom/frontend/components/approvals/campaign.card';
 import { AdRowCells } from '@gitroom/frontend/components/approvals/ad.approval';
 
 const columns =
@@ -114,16 +114,10 @@ export const CampaignTable: FC<{
               <b className="text-[16px] font-semibold">
                 {formatMoney(campaign.budgetCents)}
               </b>
-              {campaign.remainingCents !== null && (
-                <small className="text-[11px] text-textItemBlur">
-                  {t('campaign_of_left', 'of {{amount}} left', {
-                    amount: formatLimit(
-                      campaign.remainingCents,
-                      campaign.currency
-                    ),
-                  })}
-                </small>
-              )}
+              <LimitLine
+                remaining={campaign.remainingCents}
+                currency={campaign.currency}
+              />
             </span>
             <span className="text-[16px] font-semibold">
               {formatRender(t, campaign.renderMinutes)}

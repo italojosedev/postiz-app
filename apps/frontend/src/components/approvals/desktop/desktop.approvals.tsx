@@ -34,7 +34,7 @@ import {
 import {
   AdGesture,
   AdPassConfirm,
-  adGestures,
+  adGesture,
   adHref,
   adPassCopy,
   useAdOutcome,
@@ -288,7 +288,7 @@ export const DesktopApprovals: FC = () => {
 
   // C6-3: hidden gestures do nothing; a pass is confirmed first (C6-7)
   const actAd = (item: AdApprovalItem, action: PanelAction) => {
-    const gesture = adGestures[item.kind].find((g) => g === action);
+    const gesture = adGesture(item, action);
     if (!gesture) {
       return;
     }
@@ -444,7 +444,8 @@ export const DesktopApprovals: FC = () => {
       ) {
         return;
       }
-      if (!selected && !selectedItem) {
+      // C6-3: an arrow the ad item hides is left to the page
+      if (selectedItem ? !adGesture(selectedItem, action) : !selected) {
         return;
       }
       event.preventDefault();

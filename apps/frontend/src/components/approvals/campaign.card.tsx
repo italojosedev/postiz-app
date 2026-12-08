@@ -8,6 +8,7 @@ import {
   CampaignView,
   useProviderNames,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
+import type { AdCurrency } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
   channelLabels,
   formatMoney,
@@ -30,6 +31,26 @@ export const Stat: FC<{
     )}
   </div>
 );
+
+// The limit line under a budget, red once it is over; nothing without a limit
+export const LimitLine: FC<{
+  remaining: number | null;
+  currency: AdCurrency;
+}> = ({ remaining, currency }) => {
+  const t = useT();
+  if (remaining === null) {
+    return null;
+  }
+  return (
+    <i
+      className={`block not-italic text-[11px] ${
+        remaining < 0 ? 'text-[#f97066]' : 'text-textItemBlur'
+      }`}
+    >
+      {limitNote(t, remaining, currency)}
+    </i>
+  );
+};
 
 // The amber box over the image: what changed, from what to what. Ad items
 // show their change rows in it too
@@ -99,7 +120,6 @@ export const CampaignCard: FC<{
       ? t('campaign_version', 'Version {{n}}', { n: campaign.version })
       : statusLabel;
   const { data: providerNames } = useProviderNames();
-  const remaining = campaign.remainingCents;
 
   return (
     <article className="w-full h-full flex flex-col bg-newBgColorInner border border-newTableBorder rounded-[20px] overflow-hidden text-newTextColor">
@@ -130,15 +150,10 @@ export const CampaignCard: FC<{
             <b className="block text-[26px] leading-[32px] font-semibold">
               {formatMoney(campaign.budgetCents)}
             </b>
-            {remaining !== null && (
-              <i
-                className={`block not-italic text-[11px] ${
-                  remaining < 0 ? 'text-[#f97066]' : 'text-textItemBlur'
-                }`}
-              >
-                {limitNote(t, remaining, campaign.currency)}
-              </i>
-            )}
+            <LimitLine
+              remaining={campaign.remainingCents}
+              currency={campaign.currency}
+            />
           </div>
           <div className="bg-newTableHeader border border-newTableBorder rounded-[12px] px-3 py-[10px]">
             <small className="block text-[12px] text-textItemBlur">

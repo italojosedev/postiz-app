@@ -12,7 +12,7 @@ export const formatMoney = (cents: number) => {
 };
 
 // C6-4: the Ads amount left this month, in the organization's ads currency
-export const formatLimit = (cents: number, currency: AdCurrency) =>
+const formatLimit = (cents: number, currency: AdCurrency) =>
   formatAdMoney(cents, currency, { whole: true });
 
 // The limit line under a budget; undefined without a limit. It may be

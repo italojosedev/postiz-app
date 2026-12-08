@@ -24,9 +24,14 @@ const fetch = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({
   rows: [] as any[],
   ads: [] as any[],
+  // the real useAdApprovals, through the real SWR, reads the mocked fetch
+  realAds: false,
 }));
 
-vi.mock('swr', () => ({ useSWRConfig: () => ({ mutate }) }));
+vi.mock('swr', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSWRConfig: () => ({ mutate }),
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@gitroom/react/toaster/toaster', () => ({
   useToaster: () => ({ show }),
@@ -40,29 +45,33 @@ vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 }));
 vi.mock(
   '@gitroom/frontend/components/approvals/approvals.hooks',
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    useProviderNames: () => ({ data: { x: 'X' } }),
-    useApprovalOrganizations: () => ({
-      data: [
-        { id: 'o1', name: 'ALYA' },
-        { id: 'o2', name: 'Gamelo' },
-      ],
-    }),
-    useCampaigns: () => ({ data: state.rows }),
-    useRenderWaitingCampaigns: () => ({ data: [] as any[], mutate: vi.fn() }),
-    useCampaignCounts: () => ({
-      data: {
-        AWAITING: 2,
-        REWORKING: 1,
-        APPROVED: 12,
-        BOOSTED: 7,
-        PASSED: 4,
-        FAILED: 1,
-      },
-    }),
-    useAdApprovals: () => ({ data: state.ads }),
-  })
+  async (importOriginal) => {
+    const actual = await importOriginal<any>();
+    return {
+      ...actual,
+      useProviderNames: () => ({ data: { x: 'X' } }),
+      useApprovalOrganizations: () => ({
+        data: [
+          { id: 'o1', name: 'ALYA' },
+          { id: 'o2', name: 'Gamelo' },
+        ],
+      }),
+      useCampaigns: () => ({ data: state.rows }),
+      useRenderWaitingCampaigns: () => ({ data: [] as any[], mutate: vi.fn() }),
+      useCampaignCounts: () => ({
+        data: {
+          AWAITING: 2,
+          REWORKING: 1,
+          APPROVED: 12,
+          BOOSTED: 7,
+          PASSED: 4,
+          FAILED: 1,
+        },
+      }),
+      useAdApprovals: (orgIds: string[] | null) =>
+        state.realAds ? actual.useAdApprovals(orgIds) : { data: state.ads },
+    };
+  }
 );
 
 import { DesktopApprovals } from '@gitroom/frontend/components/approvals/desktop/desktop.approvals';
@@ -158,6 +167,7 @@ const renderModal = () => {
 beforeEach(() => {
   state.rows = [campaign()];
   state.ads = [adItem(), proposalItem(), changesItem()];
+  state.realAds = false;
   fetch.mockResolvedValue(answer({ ok: true, campaign: {} }));
   mutate.mockResolvedValue(undefined);
 });
@@ -473,14 +483,78 @@ describe('DesktopApprovals with ad items', () => {
     render(<DesktopApprovals />);
     // the post campaign's own budget stays in dollars
     expect(screen.getAllByText('$50').length).toBeGreaterThan(0);
-    expect(screen.getByText(/^of R\$\s125,70 left$/)).toBeTruthy();
-    expect(screen.getByText(/^of R\$\s125,70 left this month$/)).toBeTruthy();
+    // the table row and the panel
+    expect(
+      screen.getAllByText(/^of R\$\s125,70 left this month$/)
+    ).toHaveLength(2);
 
     select('City services');
-    expect(screen.getByText("$20 over this month's limit")).toBeTruthy();
+    expect(screen.getAllByText("$20 over this month's limit")).toHaveLength(2);
 
     select('Spring sale');
     expect(screen.getAllByText(/^R\$\s40,00$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^of R\$\s300 left this month$/)).toBeTruthy();
+    expect(screen.getAllByText(/^of R\$\s300 left this month$/)).toHaveLength(
+      2
+    );
+  });
+
+  it('a negative remainder reads as over the limit in the rows', () => {
+    state.rows = [campaign({ remainingCents: -2000 })];
+    state.ads = [adItem({ remainingCents: -1550 })];
+    const { container } = render(<DesktopApprovals />);
+    // the campaign is selected: its row and its panel
+    expect(screen.getAllByText("$20 over this month's limit")).toHaveLength(2);
+    // the ad item is not: only its row
+    expect(screen.getByText("$15.50 over this month's limit")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/of -|-\$/);
+  });
+
+  it('a single failing check reads as one thing', async () => {
+    fetch.mockResolvedValueOnce(
+      answer({
+        ok: false,
+        campaign: {},
+        checks: [{ key: 'landing', ok: false, blocking: true }],
+      })
+    );
+    render(<DesktopApprovals />);
+    select('Spring sale');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        '1 thing to fix before it goes out.',
+        'warning'
+      )
+    );
+  });
+
+  it('a hidden arrow on an ad is left to the page', () => {
+    render(<DesktopApprovals />);
+    select('Spring sale');
+    // fireEvent answers false when the handler called preventDefault
+    expect(fireEvent.keyDown(window, { key: 'ArrowUp' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'ArrowDown' })).toBe(true);
+    select('Winter drop');
+    expect(fireEvent.keyDown(window, { key: 'ArrowUp' })).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(openModal).not.toHaveBeenCalled();
+  });
+
+  it('/ads/approvals answering 500 still lists the post campaigns with a numeric count', async () => {
+    state.realAds = true;
+    fetch.mockImplementation(async (url: string) =>
+      url.startsWith('/ads/approvals')
+        ? answer({ statusCode: 500, message: 'Internal server error' }, 500)
+        : answer({ ok: true, campaign: {} })
+    );
+    render(<DesktopApprovals />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/ads/approvals'));
+    // let SWR settle the failed answer
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByText('Holiday Drop').length).toBeGreaterThan(0);
+    expect(screen.getByText('Awaiting approval (1)')).toBeTruthy();
+    // the rail shows the post campaigns' 2, not NaN
+    expect(screen.getByText('2')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/NaN|undefined/);
   });
 });

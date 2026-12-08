@@ -228,12 +228,17 @@ export const useCampaignSummary = (orgIds: string[] | null) => {
 };
 
 // C6-1: the Ads decisions waiting, oldest first. C6-9: the key starts with
-// "campaigns-", so the mutate after every decision refreshes them too
+// "campaigns-", so the mutate after every decision refreshes them too. A
+// failed answer is an SWR error, never data: the post campaigns still show
 export const useAdApprovals = (orgIds: string[] | null) => {
   const fetch = useFetch();
   const url = withQuery('/ads/approvals', orgsQuery(orgIds));
   const load = useCallback(async () => {
-    return (await fetch(url)).json();
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The ads approvals answered ${response.status}`);
+    }
+    return response.json();
   }, [url]);
   return useSWR<AdApprovalItem[]>(
     noOrgs(orgIds) ? null : `campaigns-ads-${url}`,
