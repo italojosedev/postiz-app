@@ -27,7 +27,7 @@ Last update: 2026-12-07
 | 3 | Loss alert stays current; expired connection alert | Done, review pending | |
 | 4 | Delivering alerts in the app and on Telegram | Done, review pending | |
 | 5 | Answering alerts from the chat | Not started | |
-| 6 | Telegram alerts in Settings (frontend) | Not started | |
+| 6 | Telegram alerts in Settings (frontend) | Done, review pending | |
 | — | Final review of the whole branch, full test suite | Not started | |
 
 ## C3 tasks (branch `feat/ads-c3-sales`)
@@ -158,6 +158,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C3: run ESLint on the changed files (the repo's ESLint 8.57 config fails to load here: circular JSON in the react plugin config)
 - [ ] C4: with a real "Postiz Ads" bot, boot the backend on a public URL, confirm setWebhook succeeds, then open the link of `POST /ads/telegram/link`, press Start and see the chat linked; a second press of the same link gets the expired reply (needs the bot)
 - [ ] C4: run the orchestrator with RUN_CRON and a real bot; watch one alert arrive in the app and in Telegram
+- [ ] C4: connect Telegram from Settings with a real bot and receive an alert
 
 ## Known open items (accepted, can wait)
 

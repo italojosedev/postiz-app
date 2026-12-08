@@ -2731,5 +2731,12 @@
   "ads_losing_money_text": "ROAS has been below 1.0 for the last 48 hours: {{spent}} spent, {{back}} back. Turn it off on {{platforms}}?",
   "ads_keep_running": "Keep running",
   "ads_turn_off_only": "Turn off only",
-  "ads_kept_running_done": "Campaign keeps running"
+  "ads_kept_running_done": "Campaign keeps running",
+  "ads_telegram_title": "Telegram alerts",
+  "ads_telegram_description": "Get the ads alerts of the organizations you administer in Telegram, and answer them from the chat.",
+  "ads_telegram_connect": "Connect Telegram",
+  "ads_telegram_waiting": "Open Telegram and press Start. The link works for 15 minutes.",
+  "ads_telegram_connected": "Connected as {{name}}",
+  "ads_telegram_disconnect": "Disconnect",
+  "ads_telegram_error": "Telegram could not be updated, try again"
 }
