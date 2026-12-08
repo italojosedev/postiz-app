@@ -8,11 +8,7 @@ import {
   brandWriter,
 } from '@gitroom/nestjs-libraries/chat/brand.write';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
-import {
-  COLOR_ROLES,
-  FONT_CATALOG,
-  FONT_ROLES,
-} from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
+import { FONT_CATALOG } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
 
 const color = z
   .string()
@@ -85,44 +81,11 @@ Only a member with the Brand Editor right can save them. The result is { saved }
           return writer;
         }
 
-        // The kit the Brand Hub screen sends, from the stored one: the same
-        // elements and no file, so the logos and elements stay
-        const { visualIdentity } = await this._brandHubService.getBrandDna(
-          writer.organizationId
-        );
-        const colors: Record<string, string | null | undefined> =
-          inputData.colors || {};
-        const fonts: Record<string, unknown> = inputData.fonts || {};
-        const kit = {
-          colors: Object.fromEntries(
-            COLOR_ROLES.map((role) => [
-              role,
-              colors[role] !== undefined
-                ? colors[role]
-                : visualIdentity.colors[role],
-            ])
-          ),
-          fonts: Object.fromEntries(
-            FONT_ROLES.map((role) => [
-              role,
-              fonts[role] !== undefined
-                ? fonts[role]
-                : visualIdentity.fonts[role],
-            ])
-          ),
-          elements: visualIdentity.elements.map(({ id, name }) => ({
-            id,
-            name,
-          })),
-          clear: [] as string[],
-        };
-
         try {
-          const dna = await this._brandHubService.saveVisualIdentity(
+          const dna = await this._brandHubService.saveColorsAndFonts(
             writer.organizationId,
             writer.userId,
-            JSON.stringify(kit),
-            []
+            { colors: inputData.colors, fonts: inputData.fonts }
           );
           return {
             saved: {

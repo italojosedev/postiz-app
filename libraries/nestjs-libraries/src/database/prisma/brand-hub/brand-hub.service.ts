@@ -513,6 +513,53 @@ export class BrandHubService {
     body: BrandAudienceDto
   ) {
     await this.assertCanEdit(organizationId, userId);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => this.writeAudience(organizationId, body, tx)
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  // Saves only the Audience fields that are sent, merged inside the write lock
+  // with the stored ones, and checked with the rules of BrandAudienceDto
+  async saveAudienceFields(
+    organizationId: string,
+    userId: string,
+    fields: Partial<BrandAudienceDto>
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const stored = await this._brandHubRepository.getAudience(
+          organizationId,
+          tx
+        );
+        const body = plainToInstance(BrandAudienceDto, {
+          ageMin: fields.ageMin !== undefined ? fields.ageMin : stored.ageMin,
+          ageMax: fields.ageMax !== undefined ? fields.ageMax : stored.ageMax,
+          interests: fields.interests ?? stored.interests,
+        });
+        const errors = shapeErrors(await validate(body));
+        if (errors.length) {
+          this.refuse(errors);
+        }
+
+        return this.writeAudience(organizationId, body, tx);
+      }
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  // The write of an Audience, inside withOrgWriteLock: an interest repeated
+  // with another case is kept once
+  private writeAudience(
+    organizationId: string,
+    body: BrandAudienceDto,
+    tx: Prisma.TransactionClient
+  ) {
     const seen = new Set<string>();
     const interests = body.interests.filter((interest) => {
       const key = interest.toLowerCase();
@@ -522,21 +569,16 @@ export class BrandHubService {
       seen.add(key);
       return true;
     });
-    await this._brandHubRepository.withOrgWriteLock(
-      organizationId,
-      async (tx) =>
-        this._brandHubRepository.saveAudience(
-          organizationId,
-          {
-            ageMin: body.ageMin ?? null,
-            ageMax: body.ageMax ?? null,
-            interests,
-          },
-          tx
-        )
-    );
 
-    return this.getBrandDna(organizationId);
+    return this._brandHubRepository.saveAudience(
+      organizationId,
+      {
+        ageMin: body.ageMin ?? null,
+        ageMax: body.ageMax ?? null,
+        interests,
+      },
+      tx
+    );
   }
 
   async savePositioning(
@@ -633,6 +675,14 @@ export class BrandHubService {
       this.refuse([{ path: 'kit', message: 'Send the kit as a JSON object.' }]);
     }
 
+    return this.checkKitObject(raw, parts);
+  }
+
+  // The checks of checkKit on a kit already parsed
+  private async checkKitObject(
+    raw: object,
+    parts: BrandFilePart[]
+  ): Promise<CheckedKit> {
     const dto = plainToInstance(VisualIdentityDto, raw, {
       enableImplicitConversion: false,
     });
@@ -937,6 +987,66 @@ export class BrandHubService {
           organizationId,
           userId,
           checked.visualIdentity,
+          tx
+        );
+      }
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  // Saves only the colors and fonts, merged inside the write lock with the
+  // stored ones: a role left out keeps its value, null clears it. Checked as
+  // saveVisualIdentity checks them; the logos and Graphic Elements are kept
+  async saveColorsAndFonts(
+    organizationId: string,
+    userId: string,
+    sent: {
+      colors?: Partial<BrandVisualIdentity['colors']>;
+      fonts?: Partial<BrandVisualIdentity['fonts']>;
+    }
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        const stored = snapshot.visualIdentity;
+        const colors: Record<string, string | null | undefined> =
+          sent.colors || {};
+        const fonts: Record<string, unknown> = sent.fonts || {};
+        // a kit without elements: this save never touches the files
+        const { visualIdentity } = await this.checkKitObject(
+          {
+            colors: Object.fromEntries(
+              COLOR_ROLES.map((role) => [
+                role,
+                colors[role] !== undefined
+                  ? colors[role]
+                  : stored?.colors[role] ?? null,
+              ])
+            ),
+            fonts: Object.fromEntries(
+              FONT_ROLES.map((role) => [
+                role,
+                fonts[role] !== undefined
+                  ? fonts[role]
+                  : stored?.fonts[role] ?? null,
+              ])
+            ),
+            elements: [],
+          },
+          []
+        );
+
+        this.assertWithinCap(snapshot, { ...snapshot, visualIdentity });
+        return this._brandHubRepository.saveVisualIdentity(
+          organizationId,
+          userId,
+          visualIdentity,
           tx
         );
       }

@@ -4,13 +4,11 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
-  brandInput,
   brandRefusal,
   brandWriter,
 } from '@gitroom/nestjs-libraries/chat/brand.write';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import {
-  BrandAudienceDto,
   MAX_AUDIENCE_INTEREST_LENGTH,
   MAX_AUDIENCE_INTERESTS,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.audience.dto';
@@ -75,25 +73,15 @@ Only a member with the Brand Editor right can save it. The result is { saved } w
           return writer;
         }
 
-        const { audience } = await this._brandHubService.getBrandDna(
-          writer.organizationId
-        );
-        const input = await brandInput(BrandAudienceDto, {
-          ageMin:
-            inputData.ageMin !== undefined ? inputData.ageMin : audience.ageMin,
-          ageMax:
-            inputData.ageMax !== undefined ? inputData.ageMax : audience.ageMax,
-          interests: inputData.interests ?? audience.interests,
-        });
-        if ('error' in input) {
-          return input;
-        }
-
         try {
-          const dna = await this._brandHubService.saveAudience(
+          const dna = await this._brandHubService.saveAudienceFields(
             writer.organizationId,
             writer.userId,
-            input.body
+            {
+              ageMin: inputData.ageMin,
+              ageMax: inputData.ageMax,
+              interests: inputData.interests,
+            }
           );
           return { saved: dna.audience };
         } catch (err) {

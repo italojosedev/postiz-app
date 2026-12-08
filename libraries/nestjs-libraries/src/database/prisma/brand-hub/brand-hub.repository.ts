@@ -310,6 +310,24 @@ export class BrandHubRepository {
     });
   }
 
+  // The Audience as the locked transaction sees it
+  async getAudience(organizationId: string, tx: Prisma.TransactionClient) {
+    const brandDna = await tx.brandDna.findUnique({
+      where: { organizationId },
+      select: {
+        audienceAgeMin: true,
+        audienceAgeMax: true,
+        audienceInterests: true,
+      },
+    });
+
+    return {
+      ageMin: brandDna?.audienceAgeMin ?? null,
+      ageMax: brandDna?.audienceAgeMax ?? null,
+      interests: brandDna?.audienceInterests ?? [],
+    };
+  }
+
   saveAudience(
     organizationId: string,
     audience: {

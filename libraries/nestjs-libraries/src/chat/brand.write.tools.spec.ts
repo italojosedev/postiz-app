@@ -279,6 +279,42 @@ describe('brand writing tools', () => {
       });
     });
 
+    it('keeps interests saved while the tool was running', async () => {
+      await ctx.service.saveAudience(ctx.a.id, ctx.a.admin, {
+        ageMin: 25,
+        ageMax: 45,
+        interests: ['Baking'],
+      });
+      // someone changes the interests in the app right after the brand is
+      // read: a tool that merged what it read outside the lock would bring
+      // back the old interests
+      const read = ctx.service.getBrandDna.bind(ctx.service);
+      vi.spyOn(ctx.service, 'getBrandDna').mockImplementationOnce(
+        async (organizationId: string) => {
+          const dna = await read(organizationId);
+          await ctx.service.saveAudience(ctx.a.id, ctx.a.admin, {
+            ageMin: dna.audience.ageMin,
+            ageMax: dna.audience.ageMax,
+            interests: ['Coffee'],
+          });
+          return dna;
+        }
+      );
+
+      await call(
+        tools.audience,
+        { ageMin: 30, ageMax: 50 },
+        ctx.a.id,
+        ctx.a.admin
+      );
+
+      expect((await ctx.service.getBrandDna(ctx.a.id)).audience).toEqual({
+        ageMin: 30,
+        ageMax: 50,
+        interests: ['Coffee'],
+      });
+    });
+
     it('refuses an audience the DTO refuses', async () => {
       const out = await call(
         tools.audience,
@@ -351,6 +387,66 @@ describe('brand writing tools', () => {
         headings: { family: 'Inter', weight: 400 },
         body: { family: 'Lato', weight: 700 },
       });
+    });
+
+    it('clears a font with null', async () => {
+      await seedKit(ctx.a.id, ctx.a.admin);
+
+      const out = await call(
+        tools.visualIdentity,
+        { fonts: { headings: null } },
+        ctx.a.id,
+        ctx.a.admin
+      );
+
+      expect(out.saved.fonts).toEqual({ headings: null, body: null });
+      expect(out.saved.colors.primary).toBe('#612BD3');
+      expect(
+        (await ctx.service.getBrandDna(ctx.a.id)).visualIdentity.fonts.headings
+      ).toBeNull();
+    });
+
+    it('keeps a Graphic Element added while the tool was running', async () => {
+      await seedKit(ctx.a.id, ctx.a.admin);
+      // someone adds an element in the app right after the brand is read
+      const read = ctx.service.getBrandDna.bind(ctx.service);
+      vi.spyOn(ctx.service, 'getBrandDna').mockImplementationOnce(
+        async (organizationId: string) => {
+          const dna = await read(organizationId);
+          await ctx.service.saveVisualIdentity(
+            ctx.a.id,
+            ctx.a.admin,
+            JSON.stringify({
+              colors: dna.visualIdentity.colors,
+              fonts: dna.visualIdentity.fonts,
+              elements: [
+                ...dna.visualIdentity.elements.map(({ id, name }) => ({
+                  id,
+                  name,
+                })),
+                { name: 'Wave' },
+              ],
+            }),
+            [part('elements.2', svg('wave'))]
+          );
+          return dna;
+        }
+      );
+
+      await call(
+        tools.visualIdentity,
+        inputs.visualIdentity,
+        ctx.a.id,
+        ctx.a.admin
+      );
+
+      const after = await read(ctx.a.id);
+      expect(after.visualIdentity.colors.primary).toBe('#112233');
+      expect(after.visualIdentity.elements.map((e) => e.name)).toEqual([
+        'Card Stack',
+        'Sparkle',
+        'Wave',
+      ]);
     });
 
     it('refuses a font that is not in the catalog and saves nothing', async () => {
