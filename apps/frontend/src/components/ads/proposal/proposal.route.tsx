@@ -35,14 +35,15 @@ const ProposalNotice: FC<{ campaign: AdCampaignView; text: string }> = ({
 };
 
 // The campaign and its open proposal; undefined while either loads, null
-// when either is not found
+// when either is not found. A refresh that fails keeps what was loaded, so
+// an editor open for a while does not lose its edits
 const useProposalRoute = () => {
   const { id } = useParams<{ id: string }>();
   const campaign = useAdCampaign(id);
   const proposal = useAdProposal(id);
   const notFound =
-    !!campaign.error ||
-    !!proposal.error ||
+    (!!campaign.error && campaign.data === undefined) ||
+    (!!proposal.error && proposal.data === undefined) ||
     (!!campaign.data && !campaign.data.id);
   const loading = !campaign.data || proposal.data === undefined;
 

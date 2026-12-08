@@ -127,7 +127,19 @@ const changes = (summary: ProposalReadyData['summary']) =>
     .join(', ');
 
 // C5-11: why a proposal is waiting or stopped. HTML: the label is escaped
-const failReason = (reason: AdProposalFailReason, label: string | null) => {
+// A turn-off (OFF) that fails is the platform's doing: its ERROR and
+// TIMEOUT are not the agent's (final review ruling)
+const failReason = (
+  reason: AdProposalFailReason,
+  label: string | null,
+  key: AdProposalStepKey
+) => {
+  if (key === 'OFF' && reason === 'ERROR') {
+    return 'it refused the request';
+  }
+  if (key === 'OFF' && reason === 'TIMEOUT') {
+    return 'it did not answer';
+  }
   switch (reason) {
     case 'ACCOUNT_EXPIRED':
       return 'access expired';
@@ -341,7 +353,7 @@ export class AdsAlertsService {
       }
       case AdAlertKind.PROPOSAL_FAILED: {
         const data = alert.data as unknown as ProposalFailedData;
-        const reason = failReason(data.reason, data.label);
+        const reason = failReason(data.reason, data.label, data.key);
         const buttons = [
           [{ label: 'Try again', data: action('R') }],
           [openProposal],

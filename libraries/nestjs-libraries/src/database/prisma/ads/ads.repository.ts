@@ -1908,6 +1908,7 @@ export class AdsRepository {
         id: true,
         kind: true,
         adCampaignId: true,
+        data: true,
         choice: true,
         choiceById: true,
       },

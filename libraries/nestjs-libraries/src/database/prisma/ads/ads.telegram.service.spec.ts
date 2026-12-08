@@ -723,12 +723,18 @@ describe('AdsTelegramService', () => {
     it('R on a proposal alert tries again', async () => {
       await repository.link(ctx.a.admin, '4242', 'Ana');
       const { campaignId, alertId } = await alertOn(
-        AdAlertKind.PROPOSAL_FAILED
+        AdAlertKind.PROPOSAL_FAILED,
+        { data: { proposalId: 'proposal-1' } }
       );
 
       await service.update(press(`ad:${alertId}:R`), SECRET);
 
-      expect(proposals.retry).toHaveBeenCalledWith(ctx.a.admin, campaignId);
+      // only the proposal the alert is about is tried again
+      expect(proposals.retry).toHaveBeenCalledWith(
+        ctx.a.admin,
+        campaignId,
+        'proposal-1'
+      );
       expect(requested).toEqual([]);
       expect(sent()).toEqual([
         {

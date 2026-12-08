@@ -234,7 +234,10 @@ describe('ProposalEdit', () => {
   });
 
   it('approve saves the edits first', async () => {
-    actions.editProposal.mockResolvedValue({ ok: true, data: proposal });
+    actions.editProposal.mockResolvedValue({
+      ok: true,
+      data: { ...proposal, updatedAt: '2026-11-29T19:25:00.000Z' },
+    });
     actions.approveProposal.mockResolvedValue({
       ok: true,
       data: { ok: true, campaign },
@@ -259,7 +262,28 @@ describe('ProposalEdit', () => {
       ],
       assets: [{ id: 'p-a', mediaId: 'm-a' }],
     });
-    expect(actions.approveProposal).toHaveBeenCalledWith('c1');
+    // the version just saved is the one approved
+    expect(actions.approveProposal).toHaveBeenCalledWith(
+      'c1',
+      '2026-11-29T19:25:00.000Z'
+    );
+  });
+
+  it('approve without edits approves the proposal as it was opened', async () => {
+    actions.approveProposal.mockResolvedValue({
+      ok: true,
+      data: { ok: true, campaign },
+    });
+    render(<ProposalEdit campaign={campaign} proposal={proposal} />);
+
+    fireEvent.click(screen.getByText('Approve and launch V2'));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/ads/c1'));
+    expect(actions.editProposal).not.toHaveBeenCalled();
+    expect(actions.approveProposal).toHaveBeenCalledWith(
+      'c1',
+      '2026-11-29T19:20:00.000Z'
+    );
   });
 
   it('a save that stays on the editor starts again from the saved rows', async () => {

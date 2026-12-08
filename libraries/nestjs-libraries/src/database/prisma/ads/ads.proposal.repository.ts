@@ -313,6 +313,46 @@ export class AdsProposalRepository {
     return count > 0;
   }
 
+  // Like change, and these assets of the proposed version are removed in
+  // the same transaction; never the rows of the version the campaign runs.
+  // false means nothing was written
+  changeRemoving(
+    id: string,
+    runId: string,
+    from: AdProposalStatus[],
+    updatedAt: Date,
+    data: Prisma.AdProposalUncheckedUpdateManyInput,
+    assetIds: string[]
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const where = { id, runId, status: { in: from }, updatedAt };
+      const proposal = await tx.adProposal.findFirst({
+        where,
+        select: { adCampaignId: true, version: true },
+      });
+      if (!proposal) {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({ where, data });
+      if (!count) {
+        return false;
+      }
+      await tx.adAsset.updateMany({
+        where: {
+          id: { in: assetIds },
+          adCampaignId: proposal.adCampaignId,
+          version: proposal.version,
+          deletedAt: null,
+          adCampaign: { version: { lt: proposal.version } },
+        },
+        data: { deletedAt: new Date() },
+      });
+
+      return true;
+    });
+  }
+
   // A copy of the proposed version (after its other copies) and its part, in
   // one transaction, only while the proposal is WORKING in this run. The id
   // of the new row, null when nothing was written. instead is a row of the

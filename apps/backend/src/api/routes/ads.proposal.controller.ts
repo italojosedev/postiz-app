@@ -4,6 +4,7 @@ import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
 import {
+  AdProposalApproveDto,
   AdProposalEditDto,
   AdProposalRewriteDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
@@ -29,10 +30,15 @@ export class AdsProposalController {
     return this._adsProposalService.edit(user.id, id, body);
   }
 
-  // "Approve and launch V2": the campaign runs the proposed version
+  // "Approve and launch V2": the campaign runs the proposed version, as it
+  // was reviewed (409 when it changed meanwhile)
   @Post('/:id/proposal/approve')
-  async approve(@GetUserFromRequest() user: User, @Param('id') id: string) {
-    return this._adsProposalService.approve(user.id, id);
+  async approve(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdProposalApproveDto
+  ) {
+    return this._adsProposalService.approve(user.id, id, body);
   }
 
   @Post('/:id/proposal/cancel')

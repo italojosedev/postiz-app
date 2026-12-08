@@ -494,6 +494,52 @@ describe('AdsAlertsService', () => {
       });
     });
 
+    it('PROPOSAL_FAILED on a turn-off blames the platform, not the agent', () => {
+      const offFailed = (
+        state: 'ON_HOLD' | 'STOPPED',
+        reason: string,
+        key = 'OFF'
+      ) =>
+        service.message(
+          alertOf(
+            AdAlertKind.PROPOSAL_FAILED,
+            {
+              proposalId: 'proposal-1',
+              version: 2,
+              state,
+              step: 2,
+              key,
+              platform: key === 'OFF' ? AdPlatform.GOOGLE_ADS : null,
+              reason,
+              label: null,
+              notOff: key === 'OFF' ? [AdPlatform.GOOGLE_ADS] : [],
+            },
+            summerSale
+          )
+        );
+
+      // the workflow holds with ERROR: most refusals are stored as ERROR
+      expect(offFailed('ON_HOLD', 'ERROR')).toMatchObject({
+        title: 'V1 is still spending on Google',
+        body: '<b>Summer sale</b> of Acme: Google refused to turn V1 off (it refused the request). The V2 proposal waits, and Postiz tries again every hour.',
+        inApp: { title: 'V1 is still spending on Google', name: 'Summer sale' },
+      });
+      expect(offFailed('ON_HOLD', 'TIMEOUT').body).toContain(
+        'Google refused to turn V1 off (it did not answer).'
+      );
+      // stopped after 7 days on hold
+      expect(offFailed('STOPPED', 'ERROR').body).toBe(
+        '<b>Summer sale</b> of Acme: it refused the request. V1 may still be spending on Google.'
+      );
+      expect(offFailed('STOPPED', 'TIMEOUT').body).toBe(
+        '<b>Summer sale</b> of Acme: it did not answer. V1 may still be spending on Google.'
+      );
+      // a step of the agent keeps its reason
+      expect(offFailed('STOPPED', 'ERROR', 'READ').body).toBe(
+        '<b>Summer sale</b> of Acme: the agent could not finish. V1 is off and nothing is being spent.'
+      );
+    });
+
     it('PROPOSAL_FAILED once stopped, with each reason', () => {
       const stopped = (reason: string, label: string | null = null) =>
         service.message(

@@ -121,7 +121,7 @@ describe('useAdActions', () => {
     await result.current.finishProposal('c1');
     await result.current.editProposal('c1', body);
     await result.current.rewriteProposal('c1', 'Shorter');
-    await result.current.approveProposal('c1');
+    await result.current.approveProposal('c1', '2026-12-08T19:00:00.000Z');
 
     expect(fetch.mock.calls).toEqual([
       ['/ads/c1/proposal/cancel', { method: 'POST' }],
@@ -134,7 +134,15 @@ describe('useAdActions', () => {
         '/ads/c1/proposal/rewrite',
         { method: 'POST', body: JSON.stringify({ note: 'Shorter' }) },
       ],
-      ['/ads/c1/proposal/approve', { method: 'POST' }],
+      [
+        '/ads/c1/proposal/approve',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            expectedUpdatedAt: '2026-12-08T19:00:00.000Z',
+          }),
+        },
+      ],
     ]);
   });
 

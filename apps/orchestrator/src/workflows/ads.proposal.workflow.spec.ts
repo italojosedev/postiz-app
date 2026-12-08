@@ -23,7 +23,7 @@ vi.mock('@temporalio/workflow', () => ({
   defineSignal: vi.fn((name: string) => name),
 }));
 
-import { condition } from '@temporalio/workflow';
+import { condition, setHandler } from '@temporalio/workflow';
 import { adProposalWorkflow } from '@gitroom/orchestrator/workflows/ads.proposal.workflow';
 
 const step = (key: string, platform: string | null, state = 'NEXT') => ({
@@ -216,6 +216,43 @@ describe('adProposalWorkflow', () => {
       'TIMEOUT'
     );
     expect(activities.adProposalLimits).not.toHaveBeenCalled();
+  });
+
+  it('try again pressed while a turn-off round runs is not lost', async () => {
+    // Meta refuses once; the admin presses Try again while that round of
+    // tries is still running
+    vi.mocked(setHandler).mockClear();
+    activities.adProposalTurnOff.mockImplementation(
+      async (_: string, __: string, platform: string) => {
+        if (
+          platform === 'META' &&
+          activities.adProposalTurnOff.mock.calls.length <= 2
+        ) {
+          const again = vi
+            .mocked(setHandler)
+            .mock.calls.find(
+              ([signal]) => (signal as unknown) === 'adProposalAgain'
+            );
+          (again![1] as () => void)();
+          return 'failed';
+        }
+        return 'done';
+      }
+    );
+    activities.adProposalHold.mockResolvedValue('done');
+    const waited: boolean[] = [];
+    vi.mocked(condition).mockImplementationOnce(
+      async (until: () => boolean) => {
+        waited.push(until());
+      }
+    );
+
+    await adProposalWorkflow({ proposalId: 'p', from: 1, runId: 'run-1' });
+
+    // the hour's wait ends at once: Meta is tried again now
+    expect(waited[0]).toBe(true);
+    expect(activities.adProposalTurnOff).toHaveBeenCalledTimes(3);
+    expect(activities.adProposalRead).toHaveBeenCalled();
   });
 
   it('a cut that arrives goes on to the limits', async () => {

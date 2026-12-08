@@ -11,6 +11,7 @@ import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.se
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
+import { ProposalFailedData } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.alerts.service';
 
 // C4-4: the bot speaks English only, there is no translation on the server
 const CONNECTED =
@@ -262,7 +263,12 @@ export class AdsTelegramService {
     const campaignId = alert.adCampaignId;
     if (action === 'R' && alert.kind === AdAlertKind.PROPOSAL_FAILED) {
       try {
-        await this._adsProposalService.retry(link.userId, campaignId);
+        // the proposal of the alert: a button of an older one is closed
+        await this._adsProposalService.retry(
+          link.userId,
+          campaignId,
+          (alert.data as unknown as ProposalFailedData | null)?.proposalId
+        );
       } catch (err) {
         // the proposal moved on: only a refusal of the proposal closes the
         // alert, an admin check or a failure is answered by _onButton

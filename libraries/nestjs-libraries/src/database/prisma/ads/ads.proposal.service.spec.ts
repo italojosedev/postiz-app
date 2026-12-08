@@ -376,6 +376,11 @@ describe('AdsProposalService', () => {
     copies: view.copies.map(({ id, name, text }) => ({ id, name, text })),
     assets: view.assets.map(({ id, mediaId }) => ({ id, mediaId })),
   });
+  // "Approve and launch V2" on the proposal as it was opened
+  const approveOf = async (campaignId: string) =>
+    proposals.approve(ctx.a.admin, campaignId, {
+      expectedUpdatedAt: (await viewOf(campaignId)).updatedAt,
+    });
   const deploymentsOf = (campaignId: string) =>
     ctx.prisma.adDeployment.findMany({
       where: { adCampaignId: campaignId },
@@ -1041,6 +1046,55 @@ describe('AdsProposalService', () => {
     expect(await alertsOf(id, AdAlertKind.PROPOSAL_V1_OFF)).toHaveLength(1);
   });
 
+  it('once V1 is off everywhere, a sync pass settles it', async () => {
+    const id = await losing();
+    const request = vi.spyOn(sync, 'request');
+    const { id: proposalId, runId } = await propose(id);
+    for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
+      expect(await proposals.turnOff(proposalId, runId, platform, 1)).toBe(
+        'done'
+      );
+    }
+    // a pass already in flight may have pushed ACTIVE after the OFF steps:
+    // one more pass converges on PAUSED
+    expect(request).not.toHaveBeenCalled();
+    expect(await proposals.offDone(proposalId, runId)).toBe('done');
+    expect(request.mock.calls).toEqual([[id]]);
+    expect(rawClient.workflow.signalWithStart).toHaveBeenCalledWith(
+      'adSyncWorkflow',
+      expect.objectContaining({ workflowId: `ad_sync_${id}` })
+    );
+
+    // Temporal down: the proposal goes on all the same
+    const other = await losing();
+    const second = await propose(other);
+    temporal.client.getRawClient.mockReturnValue(null);
+    for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
+      await proposals.turnOff(second.id, second.runId, platform, 1);
+    }
+    expect(await proposals.offDone(second.id, second.runId)).toBe('done');
+    expect((await proposalOf(other)).status).toBe(AdProposalStatus.WORKING);
+  });
+
+  it('a turn-off whose run was lost asks for a sync pass', async () => {
+    const id = await losing();
+    const request = vi.spyOn(sync, 'request');
+    const { id: proposalId, runId } = await propose(id);
+    // the proposal is cancelled while Meta is being turned off
+    providers[AdPlatform.META].sync.mockImplementation(
+      async (input: AdsSyncInput) => {
+        await proposals.cancel(ctx.a.admin, id);
+        return synced(input, AdPlatform.META);
+      }
+    );
+
+    expect(await proposals.turnOff(proposalId, runId, AdPlatform.META, 1)).toBe(
+      'stopped'
+    );
+
+    expect(request.mock.calls).toEqual([[id]]);
+  });
+
   it('a step finishing after cancel changes nothing', async () => {
     const id = await losing();
     const { id: proposalId, runId } = await propose(id);
@@ -1110,6 +1164,24 @@ describe('AdsProposalService', () => {
     ).toBe(0);
     expect(await proposals.view(ctx.a.admin, id)).toBeNull();
     expect((await ads.get(ctx.a.admin, id)).proposal).toBeNull();
+  });
+
+  it("try again from an old proposal's alert changes nothing", async () => {
+    const id = await losing();
+    const { id: proposalId } = await onHold(id);
+    const before = await proposalOf(id);
+
+    // the button of an alert of another proposal of this campaign
+    await expect(
+      proposals.retry(ctx.a.admin, id, 'an-older-proposal')
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(handle.signal).not.toHaveBeenCalled();
+    expect(started()).toHaveLength(1);
+    expect(await proposalOf(id)).toEqual(before);
+
+    // the alert of this proposal still tries again
+    await proposals.retry(ctx.a.admin, id, proposalId);
+    expect(handle.signal).toHaveBeenCalledWith('adProposalAgain');
   });
 
   it('cancel, discard and retry follow the status', async () => {
@@ -1341,9 +1413,11 @@ describe('AdsProposalService', () => {
           assets: [{ mediaId: image }],
         })
       ).rejects.toBeInstanceOf(NotFoundException);
-      await expect(proposals.approve(userId, id)).rejects.toBeInstanceOf(
-        NotFoundException
-      );
+      await expect(
+        proposals.approve(userId, id, {
+          expectedUpdatedAt: new Date().toISOString(),
+        })
+      ).rejects.toBeInstanceOf(NotFoundException);
     }
     expect((await proposalOf(id)).status).toBe(AdProposalStatus.WORKING);
     expect(handle.terminate).not.toHaveBeenCalled();
@@ -1604,6 +1678,53 @@ describe('AdsProposalService', () => {
       assets: [{ fromId: asset.id, label: 'Image A', action: 'KEEP' }],
     });
     expect(await proposals.run(proposalId)).toMatchObject({ copies: 2 });
+  });
+
+  it('V1 rows an admin turned off are read but not carried into V2', async () => {
+    const id = await losing(undefined, {
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer' },
+      ],
+      mediaIds: [image, video],
+    });
+    const [[one, two], [imageA, videoB]] = await rowsOf(id, 1);
+    // the admin switched Two and Image A off while V1 ran
+    await ctx.prisma.adCopy.update({
+      where: { id: two.id },
+      data: { enabled: false },
+    });
+    await ctx.prisma.adAsset.update({
+      where: { id: imageA.id },
+      data: { enabled: false },
+    });
+    const { id: proposalId, runId } = await off(id);
+    // the model names nothing but Video B, which it drops
+    agent({ assets: [{ label: 'Video B', action: 'DROP' }] }, copyText);
+
+    await agentRun(proposalId, runId);
+
+    // the agent still reads them: they are V1's history
+    const [, context] = calls('proposal')[0];
+    expect(context).toContain('"copy":"Two"');
+    expect(context).toContain('"asset":"Image A"');
+    // V2 starts from what V1 ran: the one asset left stays, not Image A
+    expect((await proposalOf(id)).plan).toMatchObject({
+      copies: [{ fromId: one.id, name: 'One', action: 'KEEP' }],
+      assets: [{ fromId: videoB.id, label: 'Video B', action: 'KEEP' }],
+    });
+    const [v2Copies, v2Assets] = await rowsOf(id, 2);
+    expect(v2Copies.map(({ name, enabled }) => ({ name, enabled }))).toEqual([
+      { name: 'One', enabled: true },
+    ]);
+    expect(v2Assets.map(({ mediaId }) => mediaId)).toEqual([video]);
+    const view = await viewOf(id);
+    expect(view.copies.map(({ name, change }) => [name, change])).toEqual([
+      ['One', 'KEPT'],
+    ]);
+    expect(view.assets.map(({ label, change }) => [label, change])).toEqual([
+      ['Video B', 'KEPT'],
+    ]);
   });
 
   it('copies are written one by one with the Brand Voice', async () => {
@@ -2249,6 +2370,10 @@ describe('AdsProposalService', () => {
     await expect(
       proposals.cutDone(ctx.a.id, proposalId, uploaded('png'))
     ).rejects.toBeInstanceOf(BadRequestException);
+    // the job is an .mp4, as the public contract says: no other video
+    await expect(
+      proposals.cutDone(ctx.a.id, proposalId, uploaded('mov'))
+    ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(media.saveFile).not.toHaveBeenCalled();
     expect((await proposalOf(id)).cut).toMatchObject({
@@ -2535,7 +2660,7 @@ describe('AdsProposalService', () => {
     ]);
 
     // approving writes the codes the view showed; V1 keeps its own
-    expect((await proposals.approve(ctx.a.admin, id)).ok).toBe(true);
+    expect((await approveOf(id)).ok).toBe(true);
     const variants = await ctx.prisma.adVariant.findMany({
       where: { adCampaignId: id, version: 2 },
       orderBy: { code: 'asc' },
@@ -2761,6 +2886,100 @@ describe('AdsProposalService', () => {
     expect(started()).toHaveLength(0);
   });
 
+  it('a V2 written by hand after a cut stop does not cut again on rewrite', async () => {
+    const { id, proposalId, runId } = await toCut();
+    expect(await proposals.requestCut(proposalId, runId)).toBe('waiting');
+    // the cut arrives just as the workflow gave up on it
+    await proposals.cutDone(ctx.a.id, proposalId, uploaded());
+    expect((await rowsOf(id, 2))[1].map(({ label }) => label)).toEqual([
+      'Image A',
+      'Video B',
+      'Video C',
+    ]);
+    expect(await proposals.stop(proposalId, runId, 5, 'TIMEOUT')).toBe('done');
+
+    // "Write V2 yourself": the cut is left out, as without it
+    await proposals.finish(ctx.a.admin, id);
+    const finished = await proposalOf(id);
+    expect(finished).toMatchObject({
+      status: AdProposalStatus.READY,
+      cut: null,
+    });
+    expect(await cutStep(id)).toMatchObject({ state: 'SKIPPED' });
+    const [, v2Assets] = await rowsOf(id, 2);
+    expect(v2Assets.map(({ label }) => label)).toEqual(['Image A', 'Video B']);
+    expect(
+      (finished.parts as { kind: string; id: string }[]).filter(
+        ({ kind }) => kind === 'ASSET'
+      )
+    ).toEqual(
+      v2Assets.map(({ id: assetId }) =>
+        expect.objectContaining({ id: assetId })
+      )
+    );
+    expect((await viewOf(id)).assets.map(({ label }) => label)).toEqual([
+      'Image A',
+      'Video B',
+    ]);
+
+    // "Rewrite proposal": the run goes through CUT without asking for it
+    await proposals.rewrite(ctx.a.admin, id, 'Shorter, please.');
+    const rewriting = await proposalOf(id);
+    expect(await cutStep(id)).toMatchObject({ state: 'SKIPPED' });
+    await writeAll(proposalId, rewriting.runId);
+    expect(await proposals.requestCut(proposalId, rewriting.runId)).toBe(
+      'skipped'
+    );
+    expect(await proposals.cutsFor(ctx.a.id)).toEqual([]);
+    expect(await proposals.limits(proposalId, rewriting.runId)).toBe('done');
+    expect(await proposals.finishRun(proposalId, rewriting.runId)).toBe('done');
+    expect((await rowsOf(id, 2))[1].map(({ label }) => label)).toEqual([
+      'Image A',
+      'Video B',
+    ]);
+  });
+
+  it('propose without the cut as the last step, with Temporal down, stops the proposal', async () => {
+    // on Meta only: no LIMITS step, so CUT is the last one
+    const id = await losing([AdPlatform.META], { mediaIds: [image, video] });
+    const { id: proposalId, runId } = await off(id);
+    await campaigns.heartbeat(ctx.a.id);
+    agent({ cut: { from: 'Video B', seconds: 15, replaces: null } });
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    await writeAll(proposalId, runId);
+    expect(await proposals.stop(proposalId, runId, 4, 'WORKER_OFFLINE')).toBe(
+      'done'
+    );
+    rawClient.workflow.start.mockRejectedValue(new Error('connection refused'));
+
+    await proposals.skipCut(ctx.a.admin, id);
+
+    // never left WORKING with nothing to run it
+    expect(await proposalOf(id)).toMatchObject({
+      status: AdProposalStatus.STOPPED,
+      failure: { step: 4, reason: 'UNAVAILABLE' },
+    });
+  });
+
+  it('propose without the cut drops a video a late upload wrote', async () => {
+    const { id, proposalId, runId } = await toCut();
+    expect(await proposals.requestCut(proposalId, runId)).toBe('waiting');
+    await proposals.cutDone(ctx.a.id, proposalId, uploaded());
+    expect(await proposals.stop(proposalId, runId, 5, 'TIMEOUT')).toBe('done');
+
+    await proposals.skipCut(ctx.a.admin, id);
+
+    const skipped = await proposalOf(id);
+    expect(skipped.cut).toBeNull();
+    const [, v2Assets] = await rowsOf(id, 2);
+    expect(v2Assets.map(({ label }) => label)).toEqual(['Image A', 'Video B']);
+    expect(
+      (skipped.parts as { kind: string }[]).filter(
+        ({ kind }) => kind === 'ASSET'
+      )
+    ).toHaveLength(2);
+  });
+
   it('a V2 finished by hand shows its limits counted', async () => {
     const id = await losing(undefined, {
       copies: [
@@ -2794,7 +3013,7 @@ describe('AdsProposalService', () => {
     });
     const request = vi.spyOn(sync, 'request');
 
-    expect(await proposals.approve(ctx.a.admin, id)).toEqual({
+    expect(await approveOf(id)).toEqual({
       ok: false,
       reason: 'OVER_LIMIT',
       maxDailyCents: expect.any(Number),
@@ -2813,7 +3032,7 @@ describe('AdsProposalService', () => {
     });
     const request = vi.spyOn(sync, 'request');
 
-    expect(await proposals.approve(ctx.a.admin, id)).toEqual({
+    expect(await approveOf(id)).toEqual({
       ok: false,
       reason: 'NO_ACCOUNT',
     });
@@ -2835,7 +3054,7 @@ describe('AdsProposalService', () => {
     const request = vi.spyOn(sync, 'request');
     const before = Date.now();
 
-    const decision = await proposals.approve(ctx.a.admin, id);
+    const decision = await approveOf(id);
 
     expect(decision.ok).toBe(true);
     // the campaign runs V2: its view is the rows of V2
@@ -2907,9 +3126,43 @@ describe('AdsProposalService', () => {
 
     // no proposal is open now: a second press changes nothing
     expect(await proposals.view(ctx.a.admin, id)).toBeNull();
-    await expect(proposals.approve(ctx.a.admin, id)).rejects.toBeInstanceOf(
-      ConflictException
-    );
+    await expect(
+      proposals.approve(ctx.a.admin, id, { expectedUpdatedAt: view.updatedAt })
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('approve is refused when the proposal changed after it was opened', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const deployments = await deploymentsOf(id);
+    // admin A opens #6; admin B raises the budget meanwhile
+    const opened = await viewOf(id);
+    await proposals.edit(ctx.a.admin, id, {
+      ...editOf(opened),
+      dailyBudgetCents: 3000,
+    });
+    const request = vi.spyOn(sync, 'request');
+
+    await expect(
+      proposals.approve(ctx.a.admin, id, {
+        expectedUpdatedAt: opened.updatedAt,
+      })
+    ).rejects.toMatchObject({
+      constructor: ConflictException,
+      message: 'The proposal changed, open it again.',
+    });
+
+    expect(await campaignRow(id)).toMatchObject({
+      version: 1,
+      status: AdCampaignStatus.PAUSED,
+    });
+    expect(await proposalOf(id)).toMatchObject({
+      status: AdProposalStatus.READY,
+      decidedById: null,
+    });
+    expect(await deploymentsOf(id)).toEqual(deployments);
+    expect(request).not.toHaveBeenCalled();
+    // opened again, it is approved
+    expect((await approveOf(id)).ok).toBe(true);
   });
 
   it('approve on a campaign that changed meanwhile leaves the proposal ready', async () => {
@@ -2933,7 +3186,7 @@ describe('AdsProposalService', () => {
       }
     );
 
-    await expect(proposals.approve(ctx.a.admin, id)).rejects.toMatchObject({
+    await expect(approveOf(id)).rejects.toMatchObject({
       constructor: ConflictException,
       message: 'The proposal changed, open it again.',
     });
@@ -2949,7 +3202,7 @@ describe('AdsProposalService', () => {
       where: { id },
       data: { startedAt: new Date(Date.now() - 10 * DAY) },
     });
-    expect((await proposals.approve(ctx.a.admin, id)).ok).toBe(true);
+    expect((await approveOf(id)).ok).toBe(true);
     for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
       await sync.syncPlatform(id, platform);
     }

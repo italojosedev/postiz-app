@@ -8,7 +8,10 @@ import {
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
-import { AdProposalEditDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+import {
+  AdProposalApproveDto,
+  AdProposalEditDto,
+} from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 const pipeFor = (
   method: keyof AdsController,
@@ -132,6 +135,27 @@ describe('AdsController', () => {
     expect(Reflect.getMetadata(PATH_METADATA, AdsProposalController)).toBe(
       '/ads'
     );
+  });
+
+  it('a proposal is approved as it was reviewed', async () => {
+    // the body the approve handler validates
+    const metatype = Reflect.getMetadata(
+      'design:paramtypes',
+      AdsProposalController.prototype,
+      'approve'
+    )[2];
+    expect(metatype).toBe(AdProposalApproveDto);
+    const pipe = new ValidationPipe({ transform: true });
+    const approve = (value: unknown) =>
+      pipe.transform(value, { type: 'body', metatype });
+
+    expect(
+      await approve({ expectedUpdatedAt: '2026-12-08T10:00:00.000Z' })
+    ).toBeInstanceOf(AdProposalApproveDto);
+    expect((await messagesOf(approve({}))).length).toBe(1);
+    expect(
+      (await messagesOf(approve({ expectedUpdatedAt: 'yesterday' }))).length
+    ).toBe(1);
   });
 
   it('a proposal edit keeps one to ten copies and assets', async () => {

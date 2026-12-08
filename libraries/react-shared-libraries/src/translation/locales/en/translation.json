@@ -2741,6 +2741,7 @@
   "ads_telegram_error": "Telegram could not be updated, try again",
   "ads_proposal_reason_refused": "it refused the request",
   "ads_proposal_reason_unfinished": "the agent could not finish",
+  "ads_proposal_reason_no_answer": "it did not answer",
   "ads_proposal_reason_expired": "access expired",
   "ads_proposal_reason_rate": "too many requests",
   "ads_proposal_reason_offline": "the render machine is offline, so {{label}} could not be cut",

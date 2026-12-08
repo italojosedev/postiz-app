@@ -408,6 +408,42 @@ describe('ProposalSteps', () => {
     expect(mutate).toHaveBeenCalled();
   });
 
+  it('a platform that fails to turn V1 off is blamed, not the agent', () => {
+    // the workflow holds with ERROR, or TIMEOUT when the platform is silent
+    const failed = (reason: string) => {
+      const held = onHold();
+      return {
+        ...held,
+        steps: held.steps.map((item: any) =>
+          item.key === 'OFF' && item.state === 'FAILED'
+            ? { ...item, params: { reason, tries: 3 } }
+            : item
+        ),
+        failure: { ...held.failure, reason },
+      };
+    };
+    const { rerender } = render(
+      <ProposalSteps campaign={campaign()} proposal={failed('ERROR')} />
+    );
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Meta is off, but Google Ads refused the request: it refused the request.'
+    );
+    expect(row('OFF', 1).textContent).toContain(
+      'Google Ads answered “it refused the request”.'
+    );
+
+    rerender(
+      <ProposalSteps campaign={campaign()} proposal={failed('TIMEOUT')} />
+    );
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Meta is off, but Google Ads refused the request: it did not answer.'
+    );
+    expect(row('OFF', 1).textContent).toContain(
+      'Google Ads answered “it did not answer”.'
+    );
+    expect(document.body.textContent).not.toContain('could not finish');
+  });
+
   it('stopped at the cut offers propose without it', async () => {
     actions.skipCut.mockResolvedValue(ok(proposal()));
     actions.finishProposal.mockResolvedValue(

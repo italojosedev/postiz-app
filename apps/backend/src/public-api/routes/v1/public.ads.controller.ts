@@ -51,7 +51,7 @@ export class PublicAdsController {
   @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
   @ApiOperation({
     summary: 'Upload a cut video (organization API key only)',
-    description: `Multipart field file. It is saved in the Media library like POST /public/v1/upload, and only a video is taken (400 otherwise). Responds with 404 when the cut is not waiting. ${WORKER_ONLINE}`,
+    description: `Multipart field file. It is saved in the Media library like POST /public/v1/upload, and only an .mp4 video is taken (400 otherwise). Responds with 404 when the cut is not waiting. ${WORKER_ONLINE}`,
   })
   async cutDone(
     @GetOrgFromRequest() org: Organization,

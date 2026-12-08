@@ -160,8 +160,10 @@ export async function adProposalWorkflow({
           await adDeliverAlerts();
           return;
         }
-        again = false;
+        // a Try again pressed while the last round ran ends the wait at
+        // once: it is reset only once the wait is over
         await condition(() => again, '1 hour');
+        again = false;
         refused = await turnOff(refused);
       }
       if (!refused) {

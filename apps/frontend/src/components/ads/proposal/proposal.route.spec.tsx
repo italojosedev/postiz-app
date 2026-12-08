@@ -97,6 +97,27 @@ describe('ProposalRoute', () => {
     expect(screen.getByText('This campaign was not found.')).toBeTruthy();
   });
 
+  it('a failed refresh keeps what was loaded on screen', () => {
+    // SWR keeps the last data when a revalidation (on focus, a poll) fails
+    state.proposal = {
+      data: { id: 'p1', status: 'READY' },
+      error: new Error('network'),
+    };
+    const { unmount } = render(<ProposalEditRoute />);
+    expect(screen.getByText('editing')).toBeTruthy();
+    expect(screen.queryByText('This campaign was not found.')).toBeNull();
+    unmount();
+
+    state.campaign = { data: campaign, error: new Error('network') };
+    state.proposal = {
+      data: { id: 'p1', status: 'WORKING' },
+      error: undefined,
+    };
+    render(<ProposalRoute />);
+    expect(screen.getByText('steps WORKING')).toBeTruthy();
+    expect(screen.queryByText('This campaign was not found.')).toBeNull();
+  });
+
   it('the editor opens a ready proposal', () => {
     state.proposal = { data: { id: 'p1', status: 'READY' }, error: undefined };
     render(<ProposalEditRoute />);

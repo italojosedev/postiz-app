@@ -129,7 +129,7 @@ export const ProposalReady: FC<{
   const approve = async () => {
     setBusy(true);
     try {
-      await decide(await actions.approveProposal(id));
+      await decide(await actions.approveProposal(id, proposal.updatedAt));
     } catch {
       toaster.show(
         t('ads_action_failed', 'Could not update the campaign.'),

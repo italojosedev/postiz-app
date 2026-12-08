@@ -363,6 +363,13 @@ export class AdProposalEditDto {
   assets: AdAssetDto[];
 }
 
+// C5-10 POST /ads/:id/proposal/approve: the proposal as the admin reviewed
+// it; approving one that changed since is refused (final review ruling)
+export class AdProposalApproveDto {
+  @IsDateString()
+  expectedUpdatedAt: string;
+}
+
 // C5-8: why the local render worker could not cut a video
 export const AD_RENDER_CUT_REASON_MAX = 500;
 

@@ -1021,8 +1021,11 @@ export const useAdActions = () => {
       call<AdProposalView>(`/ads/${id}/proposal`, 'PUT', body),
     rewriteProposal: (id: string, note: string) =>
       call<AdProposalView>(`/ads/${id}/proposal/rewrite`, 'POST', { note }),
-    approveProposal: (id: string) =>
-      call<AdDecision>(`/ads/${id}/proposal/approve`, 'POST'),
+    // the proposal as the admin reviewed it: 409 when it changed since
+    approveProposal: (id: string, expectedUpdatedAt: string) =>
+      call<AdDecision>(`/ads/${id}/proposal/approve`, 'POST', {
+        expectedUpdatedAt,
+      }),
     saveLimits: (body: AdLimitsBody) =>
       call<AdLimitView[]>('/ads/limits', 'PUT', body),
     draft: (body: { organizationId: string; brief: string }) =>

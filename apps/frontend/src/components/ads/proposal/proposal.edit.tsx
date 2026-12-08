@@ -159,17 +159,18 @@ export const ProposalEdit: FC<{
   const refresh = () =>
     mutate((key) => typeof key === 'string' && key.startsWith('ads-'));
 
-  // The rows as they are now; a stale save answers 409
-  const save = async () => {
+  // The rows as they are now; a stale save answers 409. The saved proposal,
+  // null when nothing was saved
+  const save = async (): Promise<AdProposalView | null> => {
     if (cents === null) {
-      return false;
+      return null;
     }
     if (copies.some(({ text }) => !text.trim())) {
       toaster.show(
         t('ads_copy_text_required', 'Write the text or remove this copy.'),
         'warning'
       );
-      return false;
+      return null;
     }
     const result = await actions.editProposal(id, {
       expectedUpdatedAt: proposal.updatedAt,
@@ -197,7 +198,7 @@ export const ProposalEdit: FC<{
       if (conflict) {
         refresh();
       }
-      return false;
+      return null;
     }
     // the saved rows, with the ids the server gave new and replaced ones, so
     // the next save and "Your edits" start from them
@@ -207,17 +208,19 @@ export const ProposalEdit: FC<{
     setAssets(saved.assets.map(proposalAsset));
     setBudget(toBudgetText(saved.dailyBudgetCents, currency));
     await refresh();
-    return true;
+    return saved;
   };
 
-  // Each action saves the unsaved edits first, so nothing typed is lost
-  const run = async (action: () => Promise<void>) => {
+  // Each action saves the unsaved edits first, so nothing typed is lost. It
+  // gets the proposal as it is now: the saved one after a save
+  const run = async (action: (current: AdProposalView) => Promise<void>) => {
     setBusy(true);
     try {
-      if (edits.length && !(await save())) {
+      const current = edits.length ? await save() : proposal;
+      if (!current) {
         return;
       }
-      await action();
+      await action(current);
     } catch {
       toaster.show(
         t('ads_action_failed', 'Could not update the campaign.'),
@@ -235,7 +238,9 @@ export const ProposalEdit: FC<{
     });
 
   const approve = () =>
-    run(async () => decide(await actions.approveProposal(id)));
+    run(async (current) =>
+      decide(await actions.approveProposal(id, current.updatedAt))
+    );
 
   const rewrite = () =>
     run(async () => {

@@ -328,7 +328,11 @@ describe('ProposalReady', () => {
     fireEvent.click(screen.getByText('Approve and launch V2'));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/ads/c1'));
-    expect(actions.approveProposal).toHaveBeenCalledWith('c1');
+    // the proposal as it is on screen
+    expect(actions.approveProposal).toHaveBeenCalledWith(
+      'c1',
+      proposal().updatedAt
+    );
     expect(toast).toHaveBeenCalledWith(
       'V2 approved. Starting it on its platforms',
       'success'

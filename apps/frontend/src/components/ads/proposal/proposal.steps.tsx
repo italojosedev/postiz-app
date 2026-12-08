@@ -16,6 +16,7 @@ import {
   AdProposalFailReason,
   AdProposalFailure,
   AdProposalStep,
+  AdProposalStepKey,
   AdProposalView,
   useAdActions,
   useAdLimits,
@@ -94,17 +95,18 @@ const StepIcon: FC<{ step: AdProposalStep; tone: Tone }> = ({ step, tone }) => {
   );
 };
 
-// C5-11: why a step failed, as the alerts say it
-const useReasonLabels = (
-  label: string
-): Record<AdProposalFailReason, string> => {
+// C5-11: why a step failed, as the alerts say it. A turn-off (OFF) that
+// fails is the platform's doing: its ERROR and TIMEOUT are not the agent's
+// (final review ruling). A reason not known here reads as a refusal
+const useReasonLabel = (label: string) => {
   const t = useT();
   const refused = t('ads_proposal_reason_refused', 'it refused the request');
   const unfinished = t(
     'ads_proposal_reason_unfinished',
     'the agent could not finish'
   );
-  return {
+  const noAnswer = t('ads_proposal_reason_no_answer', 'it did not answer');
+  const reasons: Record<AdProposalFailReason, string> = {
     ACCOUNT_EXPIRED: t('ads_proposal_reason_expired', 'access expired'),
     RATE_LIMITED: t('ads_proposal_reason_rate', 'too many requests'),
     NOT_ENOUGH_TEXT: refused,
@@ -126,6 +128,16 @@ const useReasonLabels = (
       'ads_proposal_reason_unavailable',
       'the agent could not start'
     ),
+  };
+  return (reason: AdProposalFailReason | undefined, key: AdProposalStepKey) => {
+    const why = reason || 'ERROR';
+    if (key === 'OFF' && why === 'ERROR') {
+      return refused;
+    }
+    if (key === 'OFF' && why === 'TIMEOUT') {
+      return noAnswer;
+    }
+    return reasons[why] ?? reasons.REJECTED;
   };
 };
 
@@ -155,7 +167,7 @@ export const ProposalSteps: FC<{
   const held = status === 'ON_HOLD' || status === 'STOPPED';
   // stopped before the cut was stored, the plan's video has no label here
   const label = cut?.label || t('ads_proposal_cut_fallback', 'the video');
-  const reasons = useReasonLabels(label);
+  const reasonOf = useReasonLabel(label);
   const money = (cents: number) => formatAdMoney(cents, currency);
 
   const offs = steps.filter(({ key }) => key === 'OFF');
@@ -328,7 +340,7 @@ export const ProposalSteps: FC<{
               '{{platform}} answered “{{reason}}”. Tried {{tries}} times, the last at {{time}}.',
               {
                 platform,
-                reason: reasons[reason || 'ERROR'] || reasons.REJECTED,
+                reason: reasonOf(reason, 'OFF'),
                 tries: step.params.tries ?? step.tries,
                 time: time(step.at),
               }
@@ -608,7 +620,7 @@ export const ProposalSteps: FC<{
                   {
                     others: platformList(offPlatforms('DONE')),
                     platform: platformList(refused),
-                    reason: reasons[refusedReason || 'ERROR'],
+                    reason: reasonOf(refusedReason, 'OFF'),
                   }
                 )
               : t(
@@ -616,7 +628,7 @@ export const ProposalSteps: FC<{
                   '{{platform}} refused the request: {{reason}}.',
                   {
                     platform: platformList(refused),
-                    reason: reasons[refusedReason || 'ERROR'],
+                    reason: reasonOf(refusedReason, 'OFF'),
                   }
                 )
             : stopSentence(failure),
