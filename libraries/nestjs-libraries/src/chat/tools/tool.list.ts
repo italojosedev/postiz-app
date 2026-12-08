@@ -2,6 +2,8 @@ import { IntegrationValidationTool } from '@gitroom/nestjs-libraries/chat/tools/
 import { IntegrationTriggerTool } from '@gitroom/nestjs-libraries/chat/tools/integration.trigger.tool';
 import { IntegrationSchedulePostTool } from './integration.schedule.post';
 import { PostToApprovalQueueTool } from '@gitroom/nestjs-libraries/chat/tools/post.to.approval.queue.tool';
+import { ApprovalsListTool } from '@gitroom/nestjs-libraries/chat/tools/approvals.list.tool';
+import { ApprovalApproveTool } from '@gitroom/nestjs-libraries/chat/tools/approval.approve.tool';
 import { GenerateVideoOptionsTool } from '@gitroom/nestjs-libraries/chat/tools/generate.video.options.tool';
 import { VideoFunctionTool } from '@gitroom/nestjs-libraries/chat/tools/video.function.tool';
 import { GenerateVideoTool } from '@gitroom/nestjs-libraries/chat/tools/generate.video.tool';
@@ -42,6 +44,8 @@ export const toolList = [
   IntegrationTriggerTool,
   IntegrationSchedulePostTool,
   PostToApprovalQueueTool,
+  ApprovalsListTool,
+  ApprovalApproveTool,
   PostsListTool,
   PostSettingsTool,
   PostAttachmentsTool,

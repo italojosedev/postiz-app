@@ -74,18 +74,6 @@ export class IntegrationSchedulePostTool implements AgentToolInterface {
   name = 'integrationSchedulePostTool';
   destructive = true;
 
-  // Same rule as approving a campaign: an active ADMIN or SUPERADMIN of the
-  // organization. An API key has no user, so it never approves
-  private async isApprover(organizationId: string, userId?: string) {
-    if (!userId) {
-      return false;
-    }
-
-    return (await this._campaignsService.organizations(userId)).some(
-      ({ id }) => id === organizationId
-    );
-  }
-
   run() {
     return createTool({
       id: 'schedulePostTool',
@@ -232,7 +220,11 @@ Approval on MCP connections (this changed: scheduling or publishing used to happ
           (context?.requestContext as any)?.get('ui') !== 'true' &&
           inputData.socialPost.some((p: any) => p.type !== 'draft');
 
-        if (needsApproval && !(await this.isApprover(organizationId, userId))) {
+        if (
+          needsApproval &&
+          !(userId &&
+            (await this._campaignsService.isDecider(userId, organizationId)))
+        ) {
           return {
             output: {
               errors:

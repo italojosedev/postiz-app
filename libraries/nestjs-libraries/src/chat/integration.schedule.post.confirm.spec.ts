@@ -71,7 +71,7 @@ describe('integrationSchedulePostTool confirmation', () => {
       }),
     };
     campaigns = {
-      organizations: vi.fn().mockResolvedValue([{ id: 'org1', name: 'Org' }]),
+      isDecider: vi.fn().mockResolvedValue(true),
     };
     tool = new IntegrationSchedulePostTool(
       posts,
@@ -86,18 +86,18 @@ describe('integrationSchedulePostTool confirmation', () => {
 
     expect(out.output.errors).toContain('postToApprovalQueueTool');
     expect(posts.createPost).not.toHaveBeenCalled();
-    expect(campaigns.organizations).not.toHaveBeenCalled();
+    expect(campaigns.isDecider).not.toHaveBeenCalled();
   });
 
   it('a user who is not an admin of the organization cannot publish now', async () => {
-    campaigns.organizations.mockResolvedValue([{ id: 'other', name: 'X' }]);
+    campaigns.isDecider.mockResolvedValue(false);
 
     const out = await call(
       { socialPost: socialPost({ type: 'now' }) },
       { user: 'u2' }
     );
 
-    expect(campaigns.organizations).toHaveBeenCalledWith('u2');
+    expect(campaigns.isDecider).toHaveBeenCalledWith('u2', 'org1');
     expect(out.output.errors).toContain('postToApprovalQueueTool');
     expect(posts.createPost).not.toHaveBeenCalled();
   });
@@ -237,7 +237,7 @@ describe('integrationSchedulePostTool confirmation', () => {
     ]);
     expect(posts.createPost).toHaveBeenCalledTimes(1);
     expect(posts.createPost.mock.calls[0][4]).toBeUndefined();
-    expect(campaigns.organizations).not.toHaveBeenCalled();
+    expect(campaigns.isDecider).not.toHaveBeenCalled();
   });
 
   it('the in-app chat schedules on the first call, without a token', async () => {
@@ -252,6 +252,6 @@ describe('integrationSchedulePostTool confirmation', () => {
     ]);
     expect(posts.createPost).toHaveBeenCalledTimes(1);
     expect(posts.createPost.mock.calls[0][4]).toBeUndefined();
-    expect(campaigns.organizations).not.toHaveBeenCalled();
+    expect(campaigns.isDecider).not.toHaveBeenCalled();
   });
 });

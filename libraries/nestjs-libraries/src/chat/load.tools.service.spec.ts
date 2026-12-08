@@ -22,6 +22,7 @@ import { BrandPositioningWriteTool } from '@gitroom/nestjs-libraries/chat/tools/
 import { BrandAudienceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.audience.write.tool';
 import { BrandVisualIdentityWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.visual.identity.write.tool';
 import { BrandProductWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.product.write.tool';
+import { ApprovalApproveTool } from '@gitroom/nestjs-libraries/chat/tools/approval.approve.tool';
 import { PostToApprovalQueueTool } from '@gitroom/nestjs-libraries/chat/tools/post.to.approval.queue.tool';
 import { runWithContext } from '@gitroom/nestjs-libraries/chat/async.storage';
 
@@ -174,6 +175,7 @@ describe('destructive Agent tools', () => {
         BrandVisualIdentityWriteTool,
         BrandProductWriteTool,
         PostToApprovalQueueTool,
+        ApprovalApproveTool,
       ])
     );
   });

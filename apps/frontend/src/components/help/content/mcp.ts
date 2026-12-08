@@ -190,7 +190,8 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Excluir um post | "Apague o post de ontem no LinkedIn" | \`deletePostTool\` | Disponível | — |
 | Aprovar um post na conversa | "Pode aprovar esse post" | — | Em breve | dupla, na conversa |
 | Enviar um post para a fila de Aprovações | "Deixe esse post aguardando aprovação" | \`postToApprovalQueueTool\` | Disponível | — |
-| Aprovar depois um post que está em espera | "Aprove o post que ficou aguardando" | — | Em breve | dupla, na conversa |
+| Ver os posts que estão em espera na fila de Aprovações | "O que está aguardando aprovação?" | \`approvalsListTool\` | Disponível | — |
+| Aprovar depois um post que está em espera | "Aprove o post que ficou aguardando" | \`approvalApproveTool\` | Disponível | dupla, na conversa |
 
 ## Análises
 

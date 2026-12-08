@@ -100,6 +100,13 @@ export class CampaignsService {
     return this._campaignsRepository.deciderOrgIds(userId);
   }
 
+  // An active ADMIN or SUPERADMIN of the organization, the ones who decide
+  async isDecider(userId: string, organizationId: string) {
+    return (await this.organizations(userId)).some(
+      ({ id }) => id === organizationId
+    );
+  }
+
   async list(
     userId: string,
     statuses: CampaignStatus[],
