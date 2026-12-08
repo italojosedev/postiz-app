@@ -25,7 +25,7 @@ Last update: 2026-12-07
 | 1 | Data model, Telegram client, link repository | Done, review pending | |
 | 2 | Linking from Settings and the webhook | Done, review pending | |
 | 3 | Loss alert stays current; expired connection alert | Done, review pending | |
-| 4 | Delivering alerts in the app and on Telegram | Not started | |
+| 4 | Delivering alerts in the app and on Telegram | Done, review pending | |
 | 5 | Answering alerts from the chat | Not started | |
 | 6 | Telegram alerts in Settings (frontend) | Not started | |
 | — | Final review of the whole branch, full test suite | Not started | |
@@ -157,6 +157,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C3: on a real Mercado Pago account, confirm a chargeback (`charged_back`) arrives as a status change and is counted as a full refund
 - [ ] C3: run ESLint on the changed files (the repo's ESLint 8.57 config fails to load here: circular JSON in the react plugin config)
 - [ ] C4: with a real "Postiz Ads" bot, boot the backend on a public URL, confirm setWebhook succeeds, then open the link of `POST /ads/telegram/link`, press Start and see the chat linked; a second press of the same link gets the expired reply (needs the bot)
+- [ ] C4: run the orchestrator with RUN_CRON and a real bot; watch one alert arrive in the app and in Telegram
 
 ## Known open items (accepted, can wait)
 
@@ -167,7 +168,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C1: a running edit on an Approved campaign whose platforms all failed re-runs the platform creation without the Start checks (budget can only go down there).
 - C1: a platform connected after Start cannot be added to a running campaign (Pause and Resume keep the platforms it started on).
 - C1: a platform whose first try fails shows "failed" while the orchestrator keeps retrying (up to 6 hours); a later success shows only after a page refresh.
-- C2: a deployment on an expired account is not pulled, so its spend is unknown until it is reconnected. Since C4 Task 3 the expiry writes a CONNECTION_EXPIRED alert (once per expiry), which C4 Task 4 delivers to the admins.
+- C2: a deployment on an expired account is not pulled, so its spend is unknown until it is reconnected. Since C4 Task 3 the expiry writes a CONNECTION_EXPIRED alert (once per expiry), which C4 Task 4 delivers to the admins (in the app and on Telegram).
 - C2: the list summary (Spend tile) ignores the madeBy filter.
 - C2: release race between a limit save and the hourly check (both can bring the same organization's campaigns back at once).
 - C2: the Telemetry tab is hidden when the campaign's only account is deleted.

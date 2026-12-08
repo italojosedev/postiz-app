@@ -1760,6 +1760,128 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // C4-5: the alerts still to send, created since a date and not chosen or
+  // closed, oldest first, with what their message names (C4-6). An alert of
+  // a deleted organization is left out
+  async undeliveredAlerts(since: Date) {
+    const alerts = await this._alert.model.adAlert.findMany({
+      where: { deliveredAt: null, choice: null, createdAt: { gte: since } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        organizationId: true,
+        adCampaignId: true,
+        kind: true,
+        data: true,
+        createdAt: true,
+      },
+    });
+    const orgs = await this._organization.model.organization.findMany({
+      where: {
+        id: { in: [...new Set(alerts.map((a) => a.organizationId))] },
+        deletedAt: null,
+      },
+      select: { id: true, name: true, adsCurrency: true },
+    });
+    const campaigns = await this._campaign.model.adCampaign.findMany({
+      where: {
+        id: {
+          in: alerts.flatMap(({ adCampaignId }) =>
+            adCampaignId ? [adCampaignId] : []
+          ),
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        createdByAi: true,
+        createdBy: { select: { name: true } },
+        deployments: {
+          select: { platform: true },
+          orderBy: { platform: 'asc' },
+        },
+      },
+    });
+    const orgById = new Map(
+      orgs.map(({ id, name, adsCurrency }) => [id, { name, adsCurrency }])
+    );
+    const campaignById = new Map(
+      campaigns.map((campaign) => [
+        campaign.id,
+        {
+          name: campaign.name,
+          createdByAi: campaign.createdByAi,
+          creatorName: campaign.createdBy?.name ?? null,
+          platforms: campaign.deployments.map(({ platform }) => platform),
+        },
+      ])
+    );
+
+    return alerts.flatMap((alert) => {
+      const organization = orgById.get(alert.organizationId);
+      if (!organization) {
+        return [];
+      }
+
+      return [
+        {
+          ...alert,
+          organization,
+          campaign: alert.adCampaignId
+            ? campaignById.get(alert.adCampaignId) ?? null
+            : null,
+        },
+      ];
+    });
+  }
+
+  // C4-5: an alert is sent by whoever marks it first. false when it was
+  // already sent, or chosen meanwhile
+  async claimAlert(id: string) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, deliveredAt: null, choice: null },
+      data: { deliveredAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  // C4-5: alerts never sent by a date are marked without sending, so a
+  // deploy never floods the chats. The number marked
+  async staleAlerts(before: Date) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { deliveredAt: null, createdAt: { lt: before } },
+      data: { deliveredAt: new Date() },
+    });
+
+    return count;
+  }
+
+  // C4-3: the admins of an organization who linked a Telegram chat, by the
+  // rule of adminOrgs
+  async linkedAdmins(orgId: string) {
+    const memberships =
+      await this._userOrganization.model.userOrganization.findMany({
+        where: {
+          organizationId: orgId,
+          disabled: false,
+          role: { in: [Role.ADMIN, Role.SUPERADMIN] },
+          organization: { deletedAt: null },
+          user: { adTelegramLink: { is: { chatId: { not: null } } } },
+        },
+        select: {
+          userId: true,
+          user: { select: { adTelegramLink: { select: { chatId: true } } } },
+        },
+      });
+
+    return memberships.flatMap(({ userId, user }) =>
+      user.adTelegramLink?.chatId
+        ? [{ userId, chatId: user.adTelegramLink.chatId }]
+        : []
+    );
+  }
+
   // C3-11: the organizations the hourly loss check reads: an ACTIVE Sales
   // campaign and a connected sales source, or an open LOSING_MONEY alert
   // the check still has to close (C4-9)

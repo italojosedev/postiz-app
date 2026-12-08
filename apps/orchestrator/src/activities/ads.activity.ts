@@ -10,11 +10,13 @@ import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ad
 import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
+import { AdsAlertsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.alerts.service';
 
 // The agent that drafts an ad campaign, one line per call, the sync of a
 // started campaign with its platforms, one platform per call, the hourly
 // pull of what they spent, one deployment per call, and the spending limit
-// and the loss alert checked after it, one organization per call
+// and the loss alert checked after it, one organization per call, and the
+// alerts they wrote delivered last
 @Injectable()
 @Activity()
 export class AdsActivity {
@@ -25,7 +27,8 @@ export class AdsActivity {
     private _adsSyncService: AdsSyncService,
     private _adsMetricsService: AdsMetricsService,
     private _adsLimitService: AdsLimitService,
-    private _adsRoasService: AdsRoasService
+    private _adsRoasService: AdsRoasService,
+    private _adsAlertsService: AdsAlertsService
   ) {}
 
   @ActivityMethod()
@@ -107,6 +110,16 @@ export class AdsActivity {
       await this._adsRoasService.check(orgId);
     } catch (err) {
       this._logger.error(`Ad losing money check of ${orgId} failed: ${err}`);
+    }
+  }
+
+  // C4-5: an alert that is not delivered now is delivered next hour
+  @ActivityMethod()
+  async adDeliverAlerts(): Promise<void> {
+    try {
+      await this._adsAlertsService.deliver();
+    } catch (err) {
+      this._logger.error(`Ad alert delivery failed: ${err}`);
     }
   }
 }

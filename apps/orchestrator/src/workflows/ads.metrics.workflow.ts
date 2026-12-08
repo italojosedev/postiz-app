@@ -8,14 +8,16 @@ import {
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 
 // Reads, a limit check whose writes are guarded and whose alerts are
-// written once, and the C3-11 loss check whose alerts are written once, so
-// running them again is harmless
+// written once, the C3-11 loss check whose alerts are written once, and the
+// C4-5 delivery that claims each alert before sending it, so running them
+// again is harmless
 const {
   adMetricsTargets,
   adLimitOrgs,
   adLimitCheck,
   adSalesOrgs,
   adLosingMoneyCheck,
+  adDeliverAlerts,
 } = proxyActivities<AdsActivity>({
   startToCloseTimeout: '1 minute',
   taskQueue: 'main',
@@ -94,6 +96,16 @@ const hour = async () => {
       // checked next hour
     }
     await Promise.allSettled(sales.map((orgId) => adLosingMoneyCheck(orgId)));
+  }
+
+  // C4-5: the alerts the checks above wrote reach the app and Telegram.
+  // Patched like the loss check
+  if (patched('ads-alert-delivery')) {
+    try {
+      await adDeliverAlerts();
+    } catch (err) {
+      // delivered next hour
+    }
   }
 };
 
