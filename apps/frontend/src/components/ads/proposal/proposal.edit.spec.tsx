@@ -262,6 +262,62 @@ describe('ProposalEdit', () => {
     expect(actions.approveProposal).toHaveBeenCalledWith('c1');
   });
 
+  it('a save that stays on the editor starts again from the saved rows', async () => {
+    const added = copy('Proof B', 'Watch it build in one take.', 'NEW');
+    const saved = {
+      ...proposal,
+      updatedAt: '2026-11-29T19:30:00.000Z',
+      copies: [...proposal.copies, { ...added, author: 'HUMAN', id: 'p-new' }],
+    };
+    actions.editProposal.mockResolvedValue({ ok: true, data: saved });
+    actions.approveProposal.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'OVER_LIMIT', maxDailyCents: 2000 },
+    });
+    render(<ProposalEdit campaign={campaign} proposal={proposal} />);
+
+    fireEvent.click(screen.getByText('Add a copy'));
+    fireEvent.change(screen.getAllByLabelText('Copy name')[3], {
+      target: { value: 'Proof B' },
+    });
+    fireEvent.change(texts()[3], {
+      target: { value: 'Watch it build in one take.' },
+    });
+    fireEvent.click(screen.getByText('Approve and launch V2'));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'This budget does not fit the spending limit. The most that fits is $20.00 a day.',
+        'warning'
+      )
+    );
+    expect(push).not.toHaveBeenCalled();
+    expect(within(edits()).getByText('No changes yet')).toBeTruthy();
+    expect(
+      (screen.getByText('Save changes') as HTMLButtonElement).disabled
+    ).toBe(true);
+
+    fireEvent.change(texts()[0], { target: { value: 'Engine 2.0 is live.' } });
+    fireEvent.click(screen.getByText('Approve and launch V2'));
+
+    await waitFor(() => expect(actions.editProposal).toHaveBeenCalledTimes(2));
+    expect(actions.editProposal).toHaveBeenLastCalledWith('c1', {
+      expectedUpdatedAt: '2026-11-29T19:30:00.000Z',
+      dailyBudgetCents: 3000,
+      copies: [
+        { id: 'p-Short', name: 'Short', text: 'Engine 2.0 is live.' },
+        { id: 'p-Long', name: 'Long', text: 'Engine 2.0 is out.' },
+        {
+          id: 'p-Proof',
+          name: 'Proof',
+          text: 'Watch a full project rebuild, live and uncut.',
+        },
+        { id: 'p-new', name: 'Proof B', text: 'Watch it build in one take.' },
+      ],
+      assets: [{ id: 'p-a', mediaId: 'm-a' }],
+    });
+  });
+
   it('a stale save says the proposal changed', async () => {
     actions.editProposal.mockResolvedValue({ ok: false, status: 409 });
     render(<ProposalEdit campaign={campaign} proposal={proposal} />);

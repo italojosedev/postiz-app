@@ -68,11 +68,13 @@ const Locked: FC<{ label: string; value: string }> = ({ label, value }) => (
 
 // #9 (C5-12): a person changes the ready proposal by hand, or asks the agent
 // to rewrite it. Provenance follows Group B: a copy back at the agent's text
-// is the agent's again
+// is the agent's again. The editor works on the proposal as it opened it, then
+// as its own saves answer: a newer one read in the background is not mixed in
+// (a save against it answers 409, "open it again")
 export const ProposalEdit: FC<{
   campaign: AdCampaignView;
   proposal: AdProposalView;
-}> = ({ campaign, proposal }) => {
+}> = ({ campaign, proposal: opened }) => {
   const t = useT();
   const router = useRouter();
   const toaster = useToaster();
@@ -84,14 +86,15 @@ export const ProposalEdit: FC<{
   const objectives = useObjectiveLabels();
   const audience = useAudienceChips(campaign.audience);
   const { data: limits } = useAdLimits([campaign.organization.id]);
-  const decide = useProposalDecision(campaign, proposal.version);
+  const decide = useProposalDecision(campaign, opened.version);
 
   const { id, currency } = campaign;
-  const v = proposal.fromVersion;
-  const next = proposal.version;
+  const v = opened.fromVersion;
+  const next = opened.version;
   const userName = user?.name || '';
   const money = (cents: number) => formatAdMoney(cents, currency);
 
+  const [proposal, setProposal] = useState(opened);
   const [copies, setCopies] = useState(() => proposal.copies.map(proposalCopy));
   const [assets, setAssets] = useState(() =>
     proposal.assets.map(proposalAsset)
@@ -196,6 +199,13 @@ export const ProposalEdit: FC<{
       }
       return false;
     }
+    // the saved rows, with the ids the server gave new and replaced ones, so
+    // the next save and "Your edits" start from them
+    const saved = result.data;
+    setProposal(saved);
+    setCopies(saved.copies.map(proposalCopy));
+    setAssets(saved.assets.map(proposalAsset));
+    setBudget(toBudgetText(saved.dailyBudgetCents, currency));
     await refresh();
     return true;
   };
