@@ -1,0 +1,24 @@
+# Redis for the Fly deployment of the app (see /fly.toml).
+# Private: no [http_service] and no [[services]], so it is reachable only from
+# the other Fly apps of the organization, at impulsa-redis.internal:6379.
+# Deployed by hand, not by CI:
+#   fly deploy -c var/fly/redis.fly.toml --ha=false
+# Needs the secret REDIS_PASSWORD.
+#
+# No volume and no persistence: the app keeps only short-lived state in Redis
+# (OAuth state, caches, rate-limit counters), so a restart may empty it.
+
+app = "impulsa-redis"
+primary_region = "iad"
+
+[build]
+  image = "redis:7-alpine"
+
+# A shell is needed to read the password from the secret. The image's own
+# entrypoint still runs, so Redis drops from root to the redis user.
+[experimental]
+  entrypoint = ["/bin/sh", "-c", "exec docker-entrypoint.sh redis-server --requirepass \"$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
