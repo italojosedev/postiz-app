@@ -16,7 +16,7 @@ Last update: 2026-12-08
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
 | C5 | V2 proposals | Done, merged into `dev` (`5d746600`). Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
-| C6 | Approvals reads ad campaigns | Done on `feat/ads-c6-approvals`, final review fixes pending re-review. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
+| C6 | Approvals reads ad campaigns | Done on `feat/ads-c6-approvals`, final review and its fix wave reviewed clean; not merged into `dev` yet. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
 
 ## C6 tasks (branch `feat/ads-c6-approvals`)
 
@@ -28,7 +28,7 @@ User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, 
 | 2 | One limit line for Approvals (backend) | Done, review clean | `18fca713` |
 | 3 | Ad items in Approvals on desktop | Done, review clean | `f80799f9`, `68414073` |
 | 4 | Ad cards in the mobile deck | Done, review clean | `df807f72` |
-| — | Final review fixes | Done, pending re-review | `37429059` |
+| — | Final review fixes | Done, re-review clean | `37429059`, `b1cfd7e1` |
 
 ## C5 tasks (branch `feat/ads-c5-v2`, merged)
 
@@ -264,3 +264,5 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: on a campaign without a LIMITS step, "Propose without {{label}}" with Temporal down stops the proposal at the CUT step (UNAVAILABLE); its "Try again" then asks for the cut again, so the admin presses "Propose without" once more.
 - C5: on an OFF failure #26 reads "{{platform}} refused the request: it refused the request." for ERROR, and the STOPPED alert reads "{{campaign}} of {{org}}: it refused the request." (final review ruling I-7 copy) — needs a wording pass.
 - C5: the agent may still cut Video C from a V1 video an admin turned off (the disabled row itself is not carried; the cut is a new V2 asset shown on #6 before approval).
+- C6: post-campaign cards read the limit with one `AdsService.limitView` per organization (about 4 queries each, before 2 in all); fine for the few organizations an admin has, batch it if Approvals gets slow (final review ruling R7).
+- C6: when the refetch after an ad decision fails, SWR keeps the old list, so a 409 reads "This changed since you opened it" and nothing is hidden; reloading shows the truth.

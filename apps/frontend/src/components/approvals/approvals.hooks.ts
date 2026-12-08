@@ -234,8 +234,9 @@ export const isAdApprovalsKey = (key: unknown) =>
   typeof key === 'string' && key.startsWith('campaigns-ads-');
 
 // C6-1: the Ads decisions waiting, oldest first. C6-9: the key starts with
-// "campaigns-", so the mutate after every decision refreshes them too. A
-// failed answer is an SWR error, never data: the post campaigns still show
+// "campaigns-", so a post-campaign decision refreshes them too; an ad
+// decision uses the hook's own mutate (isAdApprovalsKey). A failed answer is
+// an SWR error, never data: the post campaigns still show
 export const useAdApprovals = (orgIds: string[] | null) => {
   const fetch = useFetch();
   const url = withQuery('/ads/approvals', orgsQuery(orgIds));

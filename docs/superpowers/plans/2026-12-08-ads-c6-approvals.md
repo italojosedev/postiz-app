@@ -51,7 +51,7 @@
    - Tests: Task 3 `an ad over the limit stays with the max-fits toast` and Task 4 `a refused ad card stays on top`.
 2. **Two admins deciding the same ad item** (one in Ads, one in Approvals).
    - The second gets 409 and sees "This campaign was already decided."; the list refreshes.
-   - Test: Task 3 `a 409 on an ad item drops it with the already-decided toast`.
+   - Test: Task 3 `a 409 on an ad item drops it with the already-decided toast` (since the final review: a 409 says "changed" while the item is still listed and "already decided" once it left the list).
 3. **A V2 proposal edited after the card loaded.**
    - Approve sends the `expectedUpdatedAt` the card was built from, and a teammate's later save answers 409, never launching an unseen version.
    - Running changes get the same guard (C6-2).
@@ -103,7 +103,7 @@
 
   | Kind | → Approve | ← Pass | ↓ Rework | ↑ Boost |
   |---|---|---|---|---|
-  | CAMPAIGN | `POST /ads/:id/approve` | confirm, then `POST /ads/:id/back-to-draft` | hidden | hidden |
+  | CAMPAIGN | `POST /ads/:id/approve {expectedUpdatedAt}` | confirm, then `POST /ads/:id/back-to-draft` | hidden | hidden |
   | PROPOSAL | `POST /ads/:id/proposal/approve {expectedUpdatedAt}` | confirm, then `POST /ads/:id/proposal/discard` | rework note, then `POST /ads/:id/proposal/rewrite {note}` | hidden |
   | CHANGES | `POST /ads/:id/changes/approve {expectedUpdatedAt}` | confirm, then `POST /ads/:id/changes/discard` | hidden | hidden |
 
@@ -156,7 +156,7 @@
   - `AdsService.approvals(userId: string, orgIds?: string[]): Promise<AdApprovalItem[]>` (C6-1, C6-2).
   - `AdsService.available(limit: AdLimitView): number | null` (C6-4), now used by `fits`.
   - `AdsService.approveChanges(userId, id, expectedUpdatedAt?: string)`.
-- **DTOs:** `AdApprovalsQueryDto { orgs?: string }` and `AdChangesApproveDto { expectedUpdatedAt?: string }` (`@IsOptional() @IsDateString()`).
+- **DTOs:** `AdApprovalsQueryDto { orgs?: string }`, `AdChangesApproveDto { expectedUpdatedAt?: string }` and, since the final review, `AdApproveDto { expectedUpdatedAt?: string }` (`@IsOptional() @IsDateString()`).
 - **Endpoint:** `GET /ads/approvals?orgs=a,b`, declared **before** `GET /:id` in `AdsController`. `POST /ads/:id/changes/approve` reads the optional body.
 
 - [ ] **Step 1: Failing tests:**
