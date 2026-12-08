@@ -15,13 +15,15 @@ Cada conexão pertence a **uma organização**: o login por OAuth ou a chave de 
 
 ## O que o Claude faz hoje
 
-- Ler o contexto da marca (voz, posicionamento, identidade visual e produtos).
+- Verificar o que falta configurar na organização, nesta ordem: marca, canais e contas de ads.
+- Ler o contexto da marca (voz, posicionamento, identidade visual e produtos) e, com o login por OAuth, escrever a marca conversando.
 - Listar canais e clientes, e gerar o link para conectar um novo canal.
 - Listar a biblioteca de mídia e enviar imagens e vídeos a partir de uma URL ou do seu computador.
 - Gerar imagens e vídeos com IA (essas ferramentas só aparecem nas URLs diretas, não no conector do diretório do Claude).
 - Listar, criar, editar e excluir posts (rascunho, agendado ou imediato).
 - Consultar as métricas de canais e de posts.
 - Transformar um vídeo longo do YouTube em cortes curtos (clipping).
+- Mostrar a um administrador as contas de ads conectadas e o link para conectar outra.
 
 A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/help/mcp-acoes).
 
@@ -30,22 +32,21 @@ A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/hel
 > [!NOTE]
 > Tudo o que está nesta seção está marcado como **Em breve**. Ainda não está disponível: o Claude não faz isso hoje.
 
-- **Configuração guiada**: o Claude verifica o que falta na organização, nesta ordem: marca, canais e contas de ads.
-- **Escrever a marca** conversando com o Claude.
 - **Criar a arte** dos posts com o logo, as cores e as fontes da marca.
 - **Posts com aprovação**: aprovar na conversa, com confirmação dupla, ou deixar na fila de Aprovações.
 - **Ads**: listar campanhas, criar rascunhos para um administrador aprovar e pausar campanhas.
 
 ## Permissões
 
-A tabela abaixo mostra o que cada tipo de conexão poderá fazer quando os recursos chegarem. Hoje o Claude agenda e publica direto; quando a aprovação chegar (Em breve), agendar e publicar pelo MCP passarão a seguir esta tabela.
+A tabela abaixo mostra o que cada tipo de conexão pode fazer, incluindo o que chega com os recursos Em breve. Hoje o Claude agenda e publica direto; quando a aprovação chegar (Em breve), agendar e publicar pelo MCP passarão a seguir esta tabela.
 
 | Ação pelo MCP | Conexão OAuth, administrador | Conexão OAuth, outro membro | Conexão por chave de API |
 |---|---|---|---|
-| Ler status da configuração, marca, canais, mídia, posts e métricas (Em breve para o status da configuração) | Sim | Sim | Sim |
+| Ler status da configuração, marca, canais, mídia, posts e métricas | Sim | Sim | Sim |
 | Criar rascunhos (disponível hoje); gerar arte e enviar um post para a fila de Aprovações (Em breve) | Sim | Sim | Sim |
 | Aprovar um post na conversa ou aprovar um post em espera (Em breve) | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
-| Editar a Central da Marca (Em breve) | Conforme a permissão de editor da marca, como no app | Conforme a permissão de editor da marca | Não |
+| Editar a Central da Marca (voz, posicionamento, público, cores, fontes e produtos) | Conforme a permissão de editor da marca, como no app | Conforme a permissão de editor da marca | Não: o Claude pede para reconectar com OAuth ou editar no app |
+| Ver as contas de ads conectadas | Sim | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: listar, ver resultados, criar rascunho e pausar (Em breve) | Sim, a pausa com confirmação dupla | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: aprovar, iniciar, retomar e mudar o limite | Nunca pelo MCP, só no app | Nunca pelo MCP | Nunca pelo MCP |
 
@@ -110,7 +111,7 @@ claude mcp add --transport http postiz {{MCP_URL}}/mcp --header "Authorization: 
 \`\`\`
 
 > [!WARNING]
-> Hoje as conexões por chave de API publicam direto; quando a aprovação chegar, elas não aprovarão posts, não editarão a marca e não mexerão em ads (recursos Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
+> As conexões por chave de API não editam a marca nem veem as contas de ads, e, quando a aprovação chegar (Em breve, veja [MCP e Claude](/help/mcp)), também não aprovarão posts nem mexerão em campanhas. Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
 
 ## Teste a conexão
 
@@ -119,7 +120,10 @@ Depois de conectar, envie esta primeira mensagem ao Claude:
 > Meu Postiz está configurado?
 
 > [!NOTE]
-> A verificação guiada da configuração (\`setupStatusTool\`) é **Em breve**. Por enquanto, o Claude responde com o que consegue ler hoje, como a marca e a lista de canais.
+> No começo de cada conversa o Claude chama a \`setupStatusTool\`. Ela mostra o que falta na marca (voz, posicionamento, público, cores, fontes, logo principal e, como opcional, produtos), os canais (inclusive os desativados ou que precisam ser reconectados) e as contas de ads, e indica o próximo passo na ordem marca, canais e contas de ads, com os links. Qualquer conexão pode usar. Em instalações sem ads, as contas de ads aparecem como não disponíveis; para um não administrador ou uma conexão por chave de API, o Claude avisa que é preciso um administrador.
+
+> [!NOTE]
+> Para o Claude escrever a marca é preciso a conexão por OAuth (um usuário do Postiz) com o direito de editor da marca: administradores sempre, e os demais quando liberado em **Central da Marca > Editores da Marca**. Numa conexão por chave de API, o Claude pede para reconectar com OAuth ou editar no app. O logo e os elementos gráficos não são enviados pelo Claude: suba-os na [Central da Marca](/help/marca) (somente SVG).
 `,
 };
 
@@ -228,13 +232,13 @@ Pedidos reais que você pode fazer ao Claude, com o que acontece em cada um.
 
 Os exemplos marcados com **Em breve** mostram como será quando o recurso chegar. Hoje o Claude não os executa. Veja a lista completa em [O que o MCP pode fazer](/help/mcp-acoes).
 
-## 1. Verificar a configuração (Em breve)
+## 1. Verificar a configuração
 
 > **Você:** Meu Postiz está configurado?
 >
 > **Claude:** Sua marca está preenchida e você tem 3 canais conectados, mas falta conectar uma conta de ads. Quer começar por ela?
 
-Hoje o Claude responde com o que consegue ler (marca e canais). A verificação guiada, que segue a ordem marca, canais e contas de ads, chega com a \`setupStatusTool\`.
+Disponível hoje. O Claude usa a \`setupStatusTool\` e segue a ordem marca, canais e contas de ads, cuidando só do que falta.
 
 ## 2. Escrever uma semana de posts
 

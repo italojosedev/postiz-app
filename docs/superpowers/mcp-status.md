@@ -3,14 +3,14 @@
 Spec: `docs/superpowers/specs/2026-12-07-mcp-assistant-design.md`. Branch: `feat/mcp-assistant`
 (worktree `.claude/worktrees/mcp-assistant`). Updated as each step finishes.
 
-Last update: 2026-12-07
+Last update: 2026-12-08
 
 ## Overview
 
 | Stage | What | Status |
 |---|---|---|
 | 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). Waiting for the merge decision and the in-browser QA. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
-| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Plan written, waiting for the user's review: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
+| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Implemented on `feat/mcp-assistant`; final review pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
 | 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Not started |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
 | 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
@@ -18,17 +18,16 @@ Last update: 2026-12-07
 ## Waiting on the user
 
 - Stage 1: in-browser QA of `/help` and the merge decision for `feat/mcp-assistant`.
-- Stage 2: review of the plan, and whether the DB-backed specs may run with the main checkout's `.env`.
 
 ## Stage 2 tasks (branch `feat/mcp-assistant`)
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | OAuth user reaches the tools (MCP and in-app chat) | Not started | |
-| 2 | `setupStatusTool` (+ brand completeness, org ad accounts summary) | Not started | |
-| 3 | Brand writing tools (voice, positioning, audience, colors/fonts, products) | Not started | |
-| 4 | `adAccountsTool` (admins) | Not started | |
-| 5 | Server instructions, docs, status | Not started | |
+| 1 | OAuth user reaches the tools (MCP and in-app chat) | Done, review clean | `ebd74999` |
+| 2 | `setupStatusTool` (+ brand completeness, org ad accounts summary) | Done, review clean | `602e7d71` |
+| 3 | Brand writing tools (voice, positioning, audience, colors/fonts, products) | Done, review clean | `cd0c0506`, fix `75e07b7a` |
+| 4 | `adAccountsTool` (admins) | Done, review clean | `217f906f` |
+| 5 | Server instructions, docs, status | Done | this commit |
 
 ## Stage 1 tasks (branch `feat/mcp-assistant`)
 

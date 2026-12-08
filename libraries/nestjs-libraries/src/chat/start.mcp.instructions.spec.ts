@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+// Booting startMcp needs a Nest app, so the spec checks the constant and
+// that every MCPServer built in start.mcp.ts is given it
+describe('MCP_INSTRUCTIONS', () => {
+  it('tells Claude to check the setup first, in order', async () => {
+    const { MCP_INSTRUCTIONS } = await import('./start.mcp');
+    expect(MCP_INSTRUCTIONS).toContain('setupStatusTool');
+    expect(MCP_INSTRUCTIONS.indexOf('brand')).toBeLessThan(
+      MCP_INSTRUCTIONS.indexOf('channels')
+    );
+    expect(MCP_INSTRUCTIONS.indexOf('channels')).toBeLessThan(
+      MCP_INSTRUCTIONS.indexOf('ad accounts')
+    );
+    expect(MCP_INSTRUCTIONS).toContain('OAuth');
+  });
+
+  it('is given to every MCPServer', () => {
+    const source = readFileSync(join(__dirname, 'start.mcp.ts'), 'utf8');
+    const servers = source.split('new MCPServer(').slice(1);
+    expect(servers.length).toBeGreaterThan(0);
+    for (const server of servers) {
+      expect(server.slice(0, 120)).toMatch(/baseServerConfig|serverConfig/);
+    }
+  });
+});

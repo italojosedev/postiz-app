@@ -264,6 +264,10 @@ O Postiz primeiro tira a conta de novas sincronizações, depois **desliga as ca
 
 Se a conta era a única da plataforma, as campanhas que dependiam dela deixam de rodar nela. A outra plataforma continua com a parte que já tinha do orçamento: o Postiz não aumenta o orçamento dela sozinho.
 
+## Pelo Claude
+
+Um administrador conectado ao Claude por OAuth pode pedir para ver as contas de ads da organização: plataforma, nome, se está conectada ou expirada, a moeda e se há limite de gasto. O Claude também entrega os links para as conexões e para os limites. Conectar a conta em si continua sendo feito aqui no app. Quem não é administrador, ou usa uma chave de API, recebe o aviso de que é preciso um administrador. Veja [O que o MCP pode fazer](/help/mcp-acoes).
+
 ## Depois de conectar
 
 Com a conta conectada, **Start** na campanha aprovada envia os anúncios às plataformas, e **Pause**, **Resume**, **End** e as mudanças de orçamento são repassadas a elas. Veja [Ads](/help/ads).
