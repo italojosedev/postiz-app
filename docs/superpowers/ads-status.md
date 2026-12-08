@@ -15,10 +15,21 @@ Last update: 2026-12-08
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
-| C5 | V2 proposals | Done on `feat/ads-c5-v2`, final review and its fix wave reviewed clean; not merged into `dev` yet. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
-| C6 | Approvals reads ad campaigns | Not started |
+| C5 | V2 proposals | Done, merged into `dev` (`5d746600`). Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
+| C6 | Approvals reads ad campaigns | Plan written on `feat/ads-c6-approvals`, waiting for the user's review. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
 
-## C5 tasks (branch `feat/ads-c5-v2`)
+## C6 tasks (branch `feat/ads-c6-approvals`)
+
+User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, ← back to draft / discard with a confirm, ↓ rewrite only for V2, ↑ Boost hidden); the "left this month" line uses the Ads math everywhere and post-campaign budgets stop counting.
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | What waits for a decision (backend) | Not started | |
+| 2 | One limit line for Approvals (backend) | Not started | |
+| 3 | Ad items in Approvals on desktop | Not started | |
+| 4 | Ad cards in the mobile deck | Not started | |
+
+## C5 tasks (branch `feat/ads-c5-v2`, merged)
 
 | # | Task | Status | Commits |
 |---|---|---|---|
