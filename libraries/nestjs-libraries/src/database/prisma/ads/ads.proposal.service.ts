@@ -31,6 +31,7 @@ import {
 import {
   AdProposalCopyInput,
   AdProposalCut,
+  AdProposalEdit,
   AdProposalFailReason,
   AdProposalFailure,
   AdProposalFinding,
@@ -44,6 +45,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.repository';
 import {
   AdCampaignView,
+  AdDecision,
   AdsService,
   GOOGLE_DESCRIPTION_MAX,
   MIN_DAILY_PER_PLATFORM_CENTS,
@@ -68,6 +70,7 @@ import {
   MAX_AD_COPIES,
   MAX_AD_COPY_NAME,
   MAX_AD_COPY_REWRITE,
+  AdProposalEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
@@ -139,7 +142,13 @@ export interface AdProposalView {
   }[];
   turnedOffBy: { id: string; name: string } | null;
   turnedOffAt: string | null;
+  // C5-12 #26, #34: the platforms where V1 may still run (an OFF not done)
+  notOff: AdPlatform[];
 }
+
+// C5-7: what a row of the proposed version is against the version it replaces
+type CopyChange = AdProposalView['copies'][number]['change'];
+type AssetChange = AdProposalView['assets'][number]['change'];
 
 const workflowIdOf = (proposalId: string) => `ad_proposal_${proposalId}`;
 
@@ -218,6 +227,12 @@ const newStep = (
   tries: 0,
   params: {},
 });
+
+// C5-11: where V1 may still run: the platforms whose OFF is not done
+const notOffOf = (steps: AdProposalStep[]) =>
+  steps.flatMap(({ key, platform, state }) =>
+    key === 'OFF' && platform && state !== 'DONE' ? [platform] : []
+  );
 
 // The failure of the first OFF that still refuses, as its step stored it
 const offFailure = (steps: AdProposalStep[]): AdProposalFailure | null => {
@@ -1326,8 +1341,213 @@ export class AdsProposalService {
     return this.view(userId, campaignId);
   }
 
-  // C5-10: the open proposal, null when there is none. The parts written
-  // after the OFF steps are filled in by the later steps
+  // C5-10 PUT: the editor saves a READY proposal as it was opened
+  // (expectedUpdatedAt). A row left out is removed with its part, so a
+  // rewrite does not write it again; a row without an id is new; a new file
+  // on an asset replaces it. Who wrote a copy follows Ruling B-8, like
+  // AdsService._provenance: a text the agent wrote is the editor's once it
+  // changes, and AI again when it is set back; a person's copy keeps its
+  // author. The editor joins editedByIds. Every save changes the proposal, so
+  // a rewrite that read it before is refused
+  async edit(userId: string, campaignId: string, body: AdProposalEditDto) {
+    const campaign = await this._adsService.get(userId, campaignId);
+    const proposal = await this._adsProposalRepository.open(campaignId);
+    if (proposal?.status !== AdProposalStatus.READY) {
+      throw new ConflictException(
+        proposal
+          ? `The proposal is ${proposal.status}, only a ready one can be edited.`
+          : 'No proposal is open.'
+      );
+    }
+    if (
+      proposal.updatedAt.getTime() !==
+      new Date(body.expectedUpdatedAt).getTime()
+    ) {
+      throw new ConflictException('The proposal changed, open it again.');
+    }
+    const minimum =
+      MIN_DAILY_PER_PLATFORM_CENTS * Math.max(campaign.platforms.length, 1);
+    if (body.dailyBudgetCents < minimum) {
+      throw new BadRequestException(
+        `The daily budget cannot be below ${minimum} cents.`
+      );
+    }
+
+    const stored = await this._adsProposalRepository.rows(
+      campaignId,
+      proposal.version
+    );
+    // what is left in these maps once the body is read was removed; an id
+    // sent twice is new the second time
+    const storedCopies = new Map(stored.copies.map((copy) => [copy.id, copy]));
+    const storedAssets = new Map(
+      stored.assets.map((asset) => [asset.id, asset])
+    );
+    let edited = body.dailyBudgetCents !== proposal.dailyBudgetCents;
+
+    const copies: AdProposalEdit['copies'] = [];
+    const newCopies: AdProposalEdit['newCopies'] = [];
+    for (const copy of body.copies) {
+      const current = copy.id ? storedCopies.get(copy.id) : undefined;
+      if (!current) {
+        newCopies.push({
+          id: randomUUID(),
+          name: copy.name,
+          text: copy.text,
+          authorId: userId,
+        });
+        continue;
+      }
+      storedCopies.delete(current.id);
+      const changed = copy.text !== current.text;
+      const original = current.originalAiText;
+      edited ||= changed || copy.name !== current.name;
+      copies.push({
+        id: current.id,
+        name: copy.name,
+        text: copy.text,
+        author: copy.text === original ? AdAuthor.AI : AdAuthor.HUMAN,
+        authorId: copy.text === original ? null : userId,
+        setAuthor: changed && original !== null,
+      });
+    }
+
+    const newAssets: AdProposalEdit['newAssets'] = [];
+    // the asset a new file takes the place of, and the row it is written in
+    const replaced = new Map<string, string>();
+    for (const asset of body.assets) {
+      const current = asset.id ? storedAssets.get(asset.id) : undefined;
+      if (current) {
+        storedAssets.delete(current.id);
+      }
+      if (current?.mediaId === asset.mediaId) {
+        continue;
+      }
+      const id = randomUUID();
+      newAssets.push({ id, mediaId: asset.mediaId });
+      if (current) {
+        replaced.set(current.id, id);
+      }
+    }
+    const mediaIds = [...new Set(newAssets.map(({ mediaId }) => mediaId))];
+    if (
+      mediaIds.length &&
+      (await this._adsRepository.orgMedia(proposal.organizationId, mediaIds))
+        .length !== mediaIds.length
+    ) {
+      throw new BadRequestException(
+        'This file is not in the media of the organization.'
+      );
+    }
+
+    const removedCopyIds = [...storedCopies.keys()];
+    const removedAssetIds = [...storedAssets.keys(), ...replaced.keys()];
+    edited ||=
+      newCopies.length > 0 ||
+      newAssets.length > 0 ||
+      removedCopyIds.length > 0 ||
+      removedAssetIds.length > 0;
+    const gone = new Set([...removedCopyIds, ...storedAssets.keys()]);
+    const placed = new Set(replaced.values());
+    const parts: AdProposalPart[] = [
+      ...partsOf(proposal).flatMap((part) => {
+        if (gone.has(part.id)) {
+          return [];
+        }
+        // a new file replaces the row the asset came from
+        const instead = replaced.get(part.id);
+        return [
+          instead
+            ? { ...part, id: instead, replaces: part.fromId !== null }
+            : part,
+        ];
+      }),
+      ...newCopies.map(({ id }) => ({
+        kind: 'COPY' as const,
+        id,
+        fromId: null,
+        replaces: false,
+      })),
+      ...newAssets
+        .filter(({ id }) => !placed.has(id))
+        .map(({ id }) => ({
+          kind: 'ASSET' as const,
+          id,
+          fromId: null,
+          replaces: false,
+        })),
+    ];
+
+    const saved = await this._adsProposalRepository.edit(
+      proposal.id,
+      proposal.updatedAt,
+      {
+        dailyBudgetCents: body.dailyBudgetCents,
+        editedByIds:
+          edited && !proposal.editedByIds.includes(userId)
+            ? [...proposal.editedByIds, userId]
+            : proposal.editedByIds,
+        parts,
+        copies,
+        newCopies,
+        newAssets,
+        removedCopyIds,
+        removedAssetIds,
+      }
+    );
+    if (!saved) {
+      throw new ConflictException('The proposal changed, open it again.');
+    }
+
+    return this.view(userId, campaignId);
+  }
+
+  // C5-10 "Approve and launch V2". Refused first, changing nothing (Review
+  // Focus 4), on what AdsService.start decides: the spending limit (the
+  // campaign is PAUSED, so its budget is not committed) and a platform of the
+  // campaign with a connected account in the organization currency. Then the
+  // campaign runs the proposed version and is started like any approved
+  // campaign, and its decision is returned
+  async approve(userId: string, campaignId: string): Promise<AdDecision> {
+    const campaign = await this._adsService.get(userId, campaignId);
+    const proposal = await this._adsProposalRepository.open(campaignId);
+    if (proposal?.status !== AdProposalStatus.READY) {
+      throw new ConflictException(
+        proposal
+          ? `The proposal is ${proposal.status}, only a ready one can be approved.`
+          : 'No proposal is open.'
+      );
+    }
+
+    const [limit] = await this._adsService.limits(userId, [
+      campaign.organization.id,
+    ]);
+    const { fits, maxDailyCents } = this._adsService.fits(
+      limit,
+      proposal.dailyBudgetCents
+    );
+    if (!fits) {
+      return { ok: false, reason: 'OVER_LIMIT', maxDailyCents };
+    }
+    if (
+      !campaign.connectedPlatforms.some((platform) =>
+        campaign.platforms.includes(platform)
+      )
+    ) {
+      return { ok: false, reason: 'NO_ACCOUNT' };
+    }
+
+    if (
+      !(await this._adsRepository.approveProposal(campaignId, proposal, userId))
+    ) {
+      throw new ConflictException('The proposal changed, open it again.');
+    }
+
+    return this._adsService.start(userId, campaignId);
+  }
+
+  // C5-10: the open proposal, null when there is none. Its rows against the
+  // version it replaces (C5-7), and the variants they make
   async view(
     userId: string,
     campaignId: string
@@ -1335,14 +1555,27 @@ export class AdsProposalService {
     // not found unless the user administers its organization
     const campaign = await this._adsService.get(userId, campaignId);
     const proposal = await this._adsProposalRepository.open(campaignId);
-    if (!proposal) {
+    const row = proposal ? await this._campaign(proposal) : null;
+    if (!proposal || !row) {
       return null;
     }
+
+    const ofVersion = <T extends { version: number }>(rows: T[]) =>
+      rows.filter(({ version }) => version === proposal.version);
+    const { copies, assets, removed } = this._changes(
+      partsOf(proposal),
+      this._v1(row, proposal.version - 1),
+      { copies: ofVersion(row.copies), assets: ofVersion(row.assets) }
+    );
+    const cut = cutOf(proposal);
 
     const userIds = [
       ...new Set([
         ...(proposal.startedById ? [proposal.startedById] : []),
         ...proposal.editedByIds,
+        ...copies.flatMap(({ row: copy }) =>
+          copy.authorId ? [copy.authorId] : []
+        ),
       ]),
     ];
     const names = new Map(
@@ -1354,6 +1587,22 @@ export class AdsProposalService {
       id && names.has(id) ? { id, name: names.get(id)! } : null;
     const startedBy = person(proposal.startedById);
 
+    // C5-9: a ready proposal shows the copies of now (edited, or finished by
+    // hand before LIMITS ran), so its limits are never left pending
+    const over = copies.filter(
+      ({ row: copy }) => copy.text.length > GOOGLE_DESCRIPTION_MAX
+    ).length;
+    const steps = stepsOf(proposal).map((step) =>
+      step.key === 'LIMITS' && proposal.status === AdProposalStatus.READY
+        ? {
+            ...step,
+            state: 'DONE' as const,
+            at: step.at ?? proposal.updatedAt.toISOString(),
+            params: { over },
+          }
+        : step
+    );
+
     return {
       id: proposal.id,
       campaignId,
@@ -1363,13 +1612,45 @@ export class AdsProposalService {
       startedAt: proposal.createdAt.toISOString(),
       startedBy,
       updatedAt: proposal.updatedAt.toISOString(),
-      steps: stepsOf(proposal),
+      steps,
       failure: proposal.failure as unknown as AdProposalFailure | null,
       results: proposal.results as unknown as AdProposalResults | null,
       findings: proposal.findings as unknown as AdProposalFinding[],
-      copies: [],
-      assets: [],
-      removed: [],
+      copies: copies.map(({ row: copy, from, change }) => ({
+        id: copy.id,
+        name: copy.name,
+        text: copy.text,
+        author: copy.author,
+        authorName: copy.authorId ? names.get(copy.authorId) ?? null : null,
+        originalAiText: copy.originalAiText,
+        change,
+        from: from ? { id: from.id, name: from.name, text: from.text } : null,
+      })),
+      assets: assets.map(({ row: asset, from, change }) => ({
+        id: asset.id,
+        label: asset.label,
+        mediaId: asset.mediaId,
+        name: asset.media.name,
+        path: asset.media.path,
+        thumbnail: asset.media.thumbnail,
+        kind: asset.kind,
+        change,
+        from: from
+          ? {
+              id: from.id,
+              label: from.label,
+              name: from.media.name,
+              path: from.media.path,
+              thumbnail: from.media.thumbnail,
+            }
+          : null,
+        cutSeconds:
+          cut?.state === 'DONE' && cut.mediaId === asset.mediaId
+            ? cut.seconds
+            : null,
+      })),
+      // until it is ready, a row of V1 may still be written for V2
+      removed: proposal.status === AdProposalStatus.READY ? removed : [],
       dailyBudgetCents: proposal.dailyBudgetCents,
       agentDailyBudgetCents: proposal.agentDailyBudgetCents,
       fromDailyBudgetCents: campaign.dailyBudgetCents,
@@ -1379,15 +1660,35 @@ export class AdsProposalService {
           : proposal.dailyBudgetCents > campaign.dailyBudgetCents
           ? 'RAISED'
           : 'KEPT',
-      cut: null,
+      cut: cut
+        ? {
+            fromLabel:
+              row.assets.find(({ id }) => id === cut.fromAssetId)?.label ?? '',
+            label: cut.label,
+            seconds: cut.seconds,
+            state: cut.state,
+          }
+        : null,
       editedBy: proposal.editedByIds.flatMap((id) => {
         const editor = person(id);
         return editor ? [editor] : [];
       }),
-      variants: [],
+      // C5-7: the codes _variants writes on approval, copy by asset in their
+      // order. A pair whose copy and asset are both kept is carried over
+      variants: copies.flatMap((copy, index) =>
+        assets.map((asset, at) => ({
+          code: `v${proposal.version}-${String(
+            index * assets.length + at + 1
+          ).padStart(2, '0')}`,
+          copyId: copy.row.id,
+          assetId: asset.row.id,
+          carried: copy.change === 'KEPT' && asset.change === 'KEPT',
+        }))
+      ),
       // whoever started it turned V1 off, then
       turnedOffBy: startedBy,
       turnedOffAt: proposal.createdAt.toISOString(),
+      notOff: notOffOf(stepsOf(proposal)),
     };
   }
 
@@ -1886,54 +2187,81 @@ ${v1.assets
     }
   }
 
-  // C5-7: what each part of the proposed version is, against the version it
-  // replaces. A part whose row a rewrite removed and did not write again is
-  // left out, and a V1 row no part points to is removed
+  // C5-7: what each row of the proposed version is, against the version it
+  // replaces: replaced (its part says so, or an asset whose file changed),
+  // new (no row it comes from), else kept when its text or file is the same
+  // and rewritten when not. A V1 row no live row comes from is removed
+  private _changes<
+    C extends { id: string; text: string },
+    A extends { id: string; mediaId: string }
+  >(
+    parts: AdProposalPart[],
+    v1: ReturnType<AdsProposalService['_v1']>,
+    v2: { copies: C[]; assets: A[] }
+  ) {
+    const fromOf = <T extends { id: string }>(rows: T[], id: string) => {
+      const fromId = parts.find((part) => part.id === id)?.fromId;
+      return fromId ? rows.find((row) => row.id === fromId) : undefined;
+    };
+    const replaces = (id: string) =>
+      parts.some((part) => part.id === id && part.replaces);
+
+    const copies = v2.copies.map((row) => {
+      const from = fromOf(v1.copies, row.id);
+      const change: CopyChange = replaces(row.id)
+        ? 'REPLACED'
+        : !from
+        ? 'NEW'
+        : from.text === row.text
+        ? 'KEPT'
+        : 'REWRITTEN';
+
+      return { row, from, change };
+    });
+    const assets = v2.assets.map((row) => {
+      const from = fromOf(v1.assets, row.id);
+      const change: AssetChange =
+        replaces(row.id) || (from && from.mediaId !== row.mediaId)
+          ? 'REPLACED'
+          : !from
+          ? 'NEW'
+          : 'KEPT';
+
+      return { row, from, change };
+    });
+
+    const pointed = new Set(
+      [...copies, ...assets].flatMap(({ from }) => (from ? [from.id] : []))
+    );
+    const removed: AdProposalView['removed'] = [
+      ...v1.copies
+        .filter(({ id }) => !pointed.has(id))
+        .map(({ id, name }) => ({ kind: 'COPY' as const, id, name })),
+      ...v1.assets
+        .filter(({ id }) => !pointed.has(id))
+        .map(({ id, label }) => ({ kind: 'ASSET' as const, id, name: label })),
+    ];
+
+    return { copies, assets, removed };
+  }
+
+  // C5-11: the counts of the ready alert
   private _summary(
     parts: AdProposalPart[],
     v1: ReturnType<AdsProposalService['_v1']>,
     v2: Awaited<ReturnType<AdsProposalRepository['rows']>>
   ): ProposalReadyData['summary'] {
-    const summary = { kept: 0, rewritten: 0, replaced: 0, new: 0, removed: 0 };
-    const pointed = new Set<string>();
-    const count = (
-      part: AdProposalPart,
-      same: boolean | undefined,
-      changed: 'rewritten' | 'replaced'
-    ) => {
-      if (part.fromId) {
-        pointed.add(part.fromId);
-      }
-      if (part.replaces) {
-        summary.replaced++;
-      } else if (same === undefined) {
-        summary.new++;
-      } else {
-        summary[same ? 'kept' : changed]++;
-      }
+    const { copies, assets, removed } = this._changes(parts, v1, v2);
+    const count = (change: string) =>
+      [...copies, ...assets].filter((item) => item.change === change).length;
+
+    return {
+      kept: count('KEPT'),
+      rewritten: count('REWRITTEN'),
+      replaced: count('REPLACED'),
+      new: count('NEW'),
+      removed: removed.length,
     };
-
-    for (const part of parts) {
-      if (part.kind === 'COPY') {
-        const row = v2.copies.find(({ id }) => id === part.id);
-        const from = v1.copies.find(({ id }) => id === part.fromId);
-        if (row) {
-          count(part, from && from.text === row.text, 'rewritten');
-        }
-      } else {
-        const row = v2.assets.find(({ id }) => id === part.id);
-        const from = v1.assets.find(({ id }) => id === part.fromId);
-        // an asset whose file changed is replaced
-        if (row) {
-          count(part, from && from.mediaId === row.mediaId, 'replaced');
-        }
-      }
-    }
-    summary.removed = [...v1.copies, ...v1.assets].filter(
-      ({ id }) => !pointed.has(id)
-    ).length;
-
-    return summary;
   }
 
   private _isTimeout(err: unknown) {
@@ -1994,9 +2322,7 @@ ${v1.assets
       version: proposal.version,
       ...rest,
       // C5-11: where V1 may still run, so the message never says it is off
-      notOff: stepsOf(proposal).flatMap(({ key, platform, state }) =>
-        key === 'OFF' && platform && state !== 'DONE' ? [platform] : []
-      ),
+      notOff: notOffOf(stepsOf(proposal)),
     };
     await this._adsRepository.saveAlert({
       organizationId: proposal.organizationId,

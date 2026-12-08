@@ -8,6 +8,7 @@ import {
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
+import { AdProposalEditDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 const pipeFor = (
   method: keyof AdsController,
@@ -120,6 +121,8 @@ describe('AdsController', () => {
       ['cancel', RequestMethod.POST, '/:id/proposal/cancel'],
       ['discard', RequestMethod.POST, '/:id/proposal/discard'],
       ['retry', RequestMethod.POST, '/:id/proposal/retry'],
+      ['edit', RequestMethod.PUT, '/:id/proposal'],
+      ['approve', RequestMethod.POST, '/:id/proposal/approve'],
     ];
     for (const [method, verb, path] of routes) {
       const handler = AdsProposalController.prototype[method];
@@ -129,6 +132,40 @@ describe('AdsController', () => {
     expect(Reflect.getMetadata(PATH_METADATA, AdsProposalController)).toBe(
       '/ads'
     );
+  });
+
+  it('a proposal edit keeps one to ten copies and assets', async () => {
+    const pipe = new ValidationPipe({ transform: true });
+    const edit = (body: Record<string, unknown>) =>
+      pipe.transform(
+        {
+          expectedUpdatedAt: '2026-12-08T10:00:00.000Z',
+          dailyBudgetCents: 4000,
+          copies: [{ name: 'One', text: 'Run faster' }],
+          assets: [{ mediaId: 'media-1' }],
+          ...body,
+        },
+        { type: 'body', metatype: AdProposalEditDto }
+      );
+
+    await expect(edit({})).resolves.toBeInstanceOf(AdProposalEditDto);
+    expect((await messagesOf(edit({ copies: [] }))).length).toBeGreaterThan(0);
+    expect((await messagesOf(edit({ assets: [] }))).length).toBeGreaterThan(0);
+    expect(
+      (
+        await messagesOf(
+          edit({
+            copies: Array.from({ length: 11 }, () => ({
+              name: 'One',
+              text: 'Run faster',
+            })),
+          })
+        )
+      ).length
+    ).toBeGreaterThan(0);
+    expect(
+      (await messagesOf(edit({ expectedUpdatedAt: 'yesterday' }))).length
+    ).toBeGreaterThan(0);
   });
 
   it('saveLimits rejects warnPercent 75', async () => {

@@ -1,9 +1,12 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
-import { AdProposalRewriteDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
+import {
+  AdProposalEditDto,
+  AdProposalRewriteDto,
+} from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 // C5-10: the V2 proposal of a campaign, for its admins
 @ApiTags('Ads')
@@ -14,6 +17,22 @@ export class AdsProposalController {
   @Get('/:id/proposal')
   async view(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsProposalService.view(user.id, id);
+  }
+
+  // The editor saves the READY proposal (409 when it changed meanwhile)
+  @Put('/:id/proposal')
+  async edit(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdProposalEditDto
+  ) {
+    return this._adsProposalService.edit(user.id, id, body);
+  }
+
+  // "Approve and launch V2": the campaign runs the proposed version
+  @Post('/:id/proposal/approve')
+  async approve(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsProposalService.approve(user.id, id);
   }
 
   @Post('/:id/proposal/cancel')

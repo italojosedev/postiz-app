@@ -1,8 +1,10 @@
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsDateString,
   IsDefined,
   IsEnum,
   IsIn,
@@ -313,6 +315,52 @@ export class AdProposalRewriteDto {
   @IsNotEmpty()
   @MaxLength(AD_PROPOSAL_NOTE_MAX)
   note: string;
+}
+
+// C5-10: a copy of the V2 proposal; without an id it is new. Who wrote it is
+// decided against what is stored, never sent
+export class AdProposalCopyDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(MAX_AD_COPY_NAME)
+  name: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  text: string;
+}
+
+// C5-10 PUT /ads/:id/proposal: the V2 proposal as the editor saves it. A row
+// left out is removed; expectedUpdatedAt is the proposal as it was opened
+export class AdProposalEditDto {
+  @IsDateString()
+  expectedUpdatedAt: string;
+
+  @IsInt()
+  @Min(0)
+  @Max(MAX_DAILY_BUDGET_CENTS)
+  dailyBudgetCents: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_AD_COPIES)
+  @ValidateNested({ each: true })
+  @Type(() => AdProposalCopyDto)
+  copies: AdProposalCopyDto[];
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_AD_ASSETS)
+  @ValidateNested({ each: true })
+  @Type(() => AdAssetDto)
+  assets: AdAssetDto[];
 }
 
 // C5-8: why the local render worker could not cut a video

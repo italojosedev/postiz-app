@@ -26,6 +26,7 @@ import { WorkflowNotFoundError } from '@temporalio/common';
 import {
   AdAccountStatus,
   AdAlertKind,
+  AdAssetKind,
   AdAuthor,
   AdCampaignStatus,
   AdCurrency,
@@ -40,12 +41,18 @@ import {
   createAdsOrgs,
   OrderSeed,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
-import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import {
+  AdCampaignView,
+  AdsService,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
 import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
-import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
+import {
+  AdProposalView,
+  AdsProposalService,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
@@ -346,6 +353,59 @@ describe('AdsProposalService', () => {
       : 'Run longer, rest less.',
     rationale: 'A new angle.',
   });
+
+  // C5-10: a campaign whose V2 proposal the agent wrote from the plan: READY
+  const ready = async (
+    rows: Parameters<typeof losing>[1] = {},
+    plan: Record<string, unknown> = {}
+  ) => {
+    const id = await losing(undefined, rows);
+    const { id: proposalId, runId } = await off(id);
+    agent(plan, copyText);
+    await agentRun(proposalId, runId);
+    expect((await proposalOf(id)).status).toBe(AdProposalStatus.READY);
+
+    return { id, proposalId };
+  };
+  const viewOf = async (campaignId: string) =>
+    (await proposals.view(ctx.a.admin, campaignId))!;
+  // What the editor sends back: the proposal as it was opened
+  const editOf = (view: AdProposalView) => ({
+    expectedUpdatedAt: view.updatedAt,
+    dailyBudgetCents: view.dailyBudgetCents,
+    copies: view.copies.map(({ id, name, text }) => ({ id, name, text })),
+    assets: view.assets.map(({ id, mediaId }) => ({ id, mediaId })),
+  });
+  const deploymentsOf = (campaignId: string) =>
+    ctx.prisma.adDeployment.findMany({
+      where: { adCampaignId: campaignId },
+      orderBy: { platform: 'asc' },
+      select: { platform: true, syncStatus: true },
+    });
+  // Review Focus 4: nothing switched, and the proposal is still READY
+  const unchanged = async (
+    campaignId: string,
+    deployments: { platform: AdPlatform; syncStatus: AdSyncStatus }[]
+  ) => {
+    expect(await campaignRow(campaignId)).toMatchObject({
+      version: 1,
+      status: AdCampaignStatus.PAUSED,
+      dailyBudgetCents: 4000,
+    });
+    expect(await proposalOf(campaignId)).toMatchObject({
+      status: AdProposalStatus.READY,
+      decidedById: null,
+      decidedAt: null,
+    });
+    const [copies, assets] = await rowsOf(campaignId, 1);
+    expect([...copies, ...assets].every(({ enabled }) => enabled)).toBe(true);
+    expect(
+      await ctx.prisma.adVariant.count({
+        where: { adCampaignId: campaignId, version: 2 },
+      })
+    ).toBe(0);
+    expect(await deploymentsOf(campaignId)).toEqual(deployments);
+  };
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
@@ -683,6 +743,11 @@ describe('AdsProposalService', () => {
     expect(
       await ctx.prisma.adCopy.count({ where: { adCampaignId: id, version: 2 } })
     ).toBe(0);
+    // #26: V1 may still run there
+    expect(await viewOf(id)).toMatchObject({
+      status: AdProposalStatus.ON_HOLD,
+      notOff: [AdPlatform.GOOGLE_ADS],
+    });
 
     // the hourly try finds the account expired: still refused, one alert
     expect(
@@ -1266,6 +1331,17 @@ describe('AdsProposalService', () => {
         proposals.rewrite(userId, id, 'Shorter.')
       ).rejects.toBeInstanceOf(NotFoundException);
       await expect(proposals.finish(userId, id)).rejects.toBeInstanceOf(
+        NotFoundException
+      );
+      await expect(
+        proposals.edit(userId, id, {
+          expectedUpdatedAt: new Date().toISOString(),
+          dailyBudgetCents: 4000,
+          copies: [{ name: 'One', text: 'Run faster' }],
+          assets: [{ mediaId: image }],
+        })
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(proposals.approve(userId, id)).rejects.toBeInstanceOf(
         NotFoundException
       );
     }
@@ -2246,6 +2322,23 @@ describe('AdsProposalService', () => {
         },
       },
     ]);
+    // what #34 says: the cut, why it stopped, and where V1 may still run
+    expect(await viewOf(id)).toMatchObject({
+      status: AdProposalStatus.STOPPED,
+      failure: {
+        step: 5,
+        key: 'CUT',
+        platform: null,
+        reason: 'WORKER_OFFLINE',
+      },
+      cut: {
+        fromLabel: 'Video B',
+        label: 'Video C',
+        seconds: 15,
+        state: 'FAILED',
+      },
+      notOff: [],
+    });
 
     // Try again resumes at the cut
     await proposals.retry(ctx.a.admin, id);
@@ -2290,5 +2383,597 @@ describe('AdsProposalService', () => {
       'Image A',
       'Video B',
     ]);
+  });
+
+  it('the view lists what V2 keeps, rewrites, replaces and removes', async () => {
+    const { id } = await ready(
+      { copies: threeCopies, mediaIds: [image, video] },
+      {
+        ...threeActions,
+        assets: [{ label: 'Video B', action: 'DROP' }],
+        dailyBudget: 30,
+      }
+    );
+    const [v1Copies, v1Assets] = await rowsOf(id, 1);
+    const [v2Copies, v2Assets] = await rowsOf(id, 2);
+
+    const view = await viewOf(id);
+
+    expect(view.status).toBe(AdProposalStatus.READY);
+    expect(view.copies).toEqual([
+      {
+        id: v2Copies[0].id,
+        name: 'One',
+        text: 'Run faster',
+        author: AdAuthor.HUMAN,
+        authorName: 'Admin',
+        originalAiText: null,
+        change: 'KEPT',
+        from: { id: v1Copies[0].id, name: 'One', text: 'Run faster' },
+      },
+      {
+        id: v2Copies[1].id,
+        name: 'Two',
+        text: 'Run longer, rest less.',
+        author: AdAuthor.AI,
+        authorName: null,
+        originalAiText: 'Run longer, rest less.',
+        change: 'REWRITTEN',
+        from: { id: v1Copies[1].id, name: 'Two', text: 'Run longer' },
+      },
+      {
+        id: v2Copies[2].id,
+        name: 'Proof',
+        text: '9 of 10 runners finish faster.',
+        author: AdAuthor.AI,
+        authorName: null,
+        originalAiText: '9 of 10 runners finish faster.',
+        change: 'REPLACED',
+        from: { id: v1Copies[2].id, name: 'Three', text: 'Run cheaper' },
+      },
+    ]);
+    expect(view.assets).toMatchObject([
+      {
+        id: v2Assets[0].id,
+        label: 'Image A',
+        mediaId: image,
+        kind: AdAssetKind.IMAGE,
+        change: 'KEPT',
+        from: { id: v1Assets[0].id, label: 'Image A' },
+        cutSeconds: null,
+      },
+    ]);
+    expect(view.assets[0].path).toEqual(expect.any(String));
+    // Video B was dropped: no part points to it
+    expect(view.removed).toEqual([
+      { kind: 'ASSET', id: v1Assets[1].id, name: 'Video B' },
+    ]);
+    expect(view).toMatchObject({
+      dailyBudgetCents: 3000,
+      agentDailyBudgetCents: 3000,
+      fromDailyBudgetCents: 4000,
+      budgetChange: 'LOWERED',
+      cut: null,
+      notOff: [],
+    });
+    // the codes _variants will write, copy by asset
+    expect(view.variants).toEqual([
+      {
+        code: 'v2-01',
+        copyId: v2Copies[0].id,
+        assetId: v2Assets[0].id,
+        carried: true,
+      },
+      {
+        code: 'v2-02',
+        copyId: v2Copies[1].id,
+        assetId: v2Assets[0].id,
+        carried: false,
+      },
+      {
+        code: 'v2-03',
+        copyId: v2Copies[2].id,
+        assetId: v2Assets[0].id,
+        carried: false,
+      },
+    ]);
+    expect(view.steps.at(-1)).toMatchObject({
+      key: 'LIMITS',
+      state: 'DONE',
+      params: { over: 0 },
+    });
+  });
+
+  it('carried over pairs keep both parts', async () => {
+    const { id } = await ready(
+      { copies: threeCopies.slice(0, 2), mediaIds: [image, video] },
+      {
+        copies: [
+          { name: 'One', action: 'KEEP', newName: null, reason: 'It sells.' },
+          {
+            name: 'Two',
+            action: 'REWRITE',
+            newName: null,
+            reason: 'Too vague.',
+          },
+        ],
+      }
+    );
+    const view = await viewOf(id);
+    const [one, two] = view.copies;
+    const [imageA, videoB] = view.assets;
+    expect(view.variants).toEqual([
+      { code: 'v2-01', copyId: one.id, assetId: imageA.id, carried: true },
+      { code: 'v2-02', copyId: one.id, assetId: videoB.id, carried: true },
+      { code: 'v2-03', copyId: two.id, assetId: imageA.id, carried: false },
+      { code: 'v2-04', copyId: two.id, assetId: videoB.id, carried: false },
+    ]);
+
+    // a file replaced by hand: the pairs with it are new
+    const other = await ctx.seedMedia(ctx.a.id, 'image');
+    const edited = (await proposals.edit(ctx.a.admin, id, {
+      ...editOf(view),
+      assets: [
+        { id: imageA.id, mediaId: image },
+        { id: videoB.id, mediaId: other },
+      ],
+    }))!;
+    expect(edited.assets[1]).toMatchObject({
+      mediaId: other,
+      label: 'Image C',
+      change: 'REPLACED',
+      from: { id: videoB.from!.id, label: 'Video B' },
+    });
+    expect(edited.removed).toEqual([]);
+    expect(
+      edited.variants.map(({ code, carried }) => ({ code, carried }))
+    ).toEqual([
+      { code: 'v2-01', carried: true },
+      { code: 'v2-02', carried: false },
+      { code: 'v2-03', carried: false },
+      { code: 'v2-04', carried: false },
+    ]);
+
+    // approving writes the codes the view showed; V1 keeps its own
+    expect((await proposals.approve(ctx.a.admin, id)).ok).toBe(true);
+    const variants = await ctx.prisma.adVariant.findMany({
+      where: { adCampaignId: id, version: 2 },
+      orderBy: { code: 'asc' },
+      select: { code: true, copyId: true, assetId: true },
+    });
+    expect(variants).toEqual(
+      edited.variants.map(({ code, copyId, assetId }) => ({
+        code,
+        copyId,
+        assetId,
+      }))
+    );
+    expect(
+      (
+        await ctx.prisma.adVariant.findMany({
+          where: { adCampaignId: id, version: 1 },
+          orderBy: { code: 'asc' },
+        })
+      ).map(({ code }) => code)
+    ).toEqual(['v-01', 'v-02', 'v-03', 'v-04']);
+  });
+
+  it("editing marks a person's lines and back to the agent's text is AI again", async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const [v1Copies] = await rowsOf(id, 1);
+    const view = await viewOf(id);
+    const [one, two, proof] = view.copies;
+
+    const edited = (await proposals.edit(ctx.a.admin, id, {
+      ...editOf(view),
+      copies: [
+        { id: one.id, name: one.name, text: one.text },
+        { id: two.id, name: two.name, text: 'Run longer, by hand.' },
+        { name: 'Four', text: 'Run with us.' },
+      ],
+    }))!;
+
+    expect(edited.copies).toMatchObject([
+      { id: one.id, change: 'KEPT', author: AdAuthor.HUMAN },
+      {
+        id: two.id,
+        text: 'Run longer, by hand.',
+        author: AdAuthor.HUMAN,
+        authorName: 'Admin',
+        originalAiText: 'Run longer, rest less.',
+        change: 'REWRITTEN',
+      },
+      {
+        name: 'Four',
+        text: 'Run with us.',
+        author: AdAuthor.HUMAN,
+        authorName: 'Admin',
+        originalAiText: null,
+        change: 'NEW',
+        from: null,
+      },
+    ]);
+    // the copy removed by hand: Three is removed in V2
+    expect(edited.removed).toEqual([
+      { kind: 'COPY', id: v1Copies[2].id, name: 'Three' },
+    ]);
+    expect(edited.editedBy).toEqual([{ id: ctx.a.admin, name: 'Admin' }]);
+    expect(edited.updatedAt).not.toBe(view.updatedAt);
+    const [v2] = await rowsOf(id, 2);
+    expect(v2.map(({ id: copyId }) => copyId)).not.toContain(proof.id);
+    expect(v2[1]).toMatchObject({
+      author: AdAuthor.HUMAN,
+      authorId: ctx.a.admin,
+    });
+    // its part goes with it; the new copy has one
+    const parts = (await proposalOf(id)).parts as { id: string }[];
+    expect(parts.map((part) => part.id)).not.toContain(proof.id);
+    expect(parts).toContainEqual({
+      kind: 'COPY',
+      id: edited.copies[2].id,
+      fromId: null,
+      replaces: false,
+    });
+
+    // back to the agent's text: AI again
+    const back = (await proposals.edit(ctx.a.admin, id, {
+      ...editOf(edited),
+      copies: edited.copies.map(({ id: copyId, name, text }) => ({
+        id: copyId,
+        name,
+        text: copyId === two.id ? 'Run longer, rest less.' : text,
+      })),
+    }))!;
+    expect(back.copies[1]).toMatchObject({
+      author: AdAuthor.AI,
+      authorName: null,
+      originalAiText: 'Run longer, rest less.',
+      change: 'REWRITTEN',
+    });
+    expect((await rowsOf(id, 2))[0][1]).toMatchObject({
+      author: AdAuthor.AI,
+      authorId: null,
+    });
+    // the editor is listed once
+    expect(back.editedBy).toEqual([{ id: ctx.a.admin, name: 'Admin' }]);
+  });
+
+  it('a stale save is refused', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const view = await viewOf(id);
+    const saved = (await proposals.edit(ctx.a.admin, id, {
+      ...editOf(view),
+      dailyBudgetCents: 3500,
+    }))!;
+    expect(saved).toMatchObject({
+      dailyBudgetCents: 3500,
+      budgetChange: 'LOWERED',
+    });
+
+    // opened before that save
+    await expect(
+      proposals.edit(ctx.a.admin, id, {
+        ...editOf(view),
+        copies: editOf(view).copies.slice(0, 1),
+      })
+    ).rejects.toMatchObject({
+      constructor: ConflictException,
+      message: 'The proposal changed, open it again.',
+    });
+    expect((await rowsOf(id, 2))[0]).toHaveLength(3);
+    expect((await proposalOf(id)).dailyBudgetCents).toBe(3500);
+
+    // only a READY proposal is edited
+    await proposals.rewrite(ctx.a.admin, id, 'Shorter.');
+    const working = await proposalOf(id);
+    await expect(
+      proposals.edit(ctx.a.admin, id, {
+        ...editOf(saved),
+        expectedUpdatedAt: working.updatedAt.toISOString(),
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('an edit outside the limits changes nothing', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const view = await viewOf(id);
+    const otherMedia = await ctx.seedMedia(ctx.b.id, 'image');
+
+    // two platforms: at least twice the minimum a day
+    await expect(
+      proposals.edit(ctx.a.admin, id, { ...editOf(view), dailyBudgetCents: 1 })
+    ).rejects.toBeInstanceOf(BadRequestException);
+    // a file of another organization
+    await expect(
+      proposals.edit(ctx.a.admin, id, {
+        ...editOf(view),
+        assets: [{ mediaId: otherMedia }],
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect((await viewOf(id)).updatedAt).toBe(view.updatedAt);
+  });
+
+  it('a copy removed by hand stays removed after a rewrite', async () => {
+    const { id, proposalId } = await ready(
+      { copies: threeCopies },
+      threeActions
+    );
+    const view = await viewOf(id);
+    await proposals.edit(ctx.a.admin, id, {
+      ...editOf(view),
+      copies: editOf(view).copies.slice(0, 2),
+    });
+
+    await proposals.rewrite(ctx.a.admin, id, 'Talk about the price.');
+    const working = await proposalOf(id);
+    openai.draftAdLine.mockClear();
+
+    // One and Two are written again, Three is not brought back
+    expect(await writeAll(proposalId, working.runId)).toEqual([
+      'written',
+      'written',
+      'kept',
+    ]);
+    expect(calls('copy')).toHaveLength(2);
+    expect(await proposals.limits(proposalId, working.runId)).toBe('done');
+    expect(await proposals.finishRun(proposalId, working.runId)).toBe('done');
+    expect((await rowsOf(id, 2))[0].map(({ name }) => name)).toEqual([
+      'One',
+      'Two',
+    ]);
+  });
+
+  it('an edit made while a rewrite reads the copies is kept', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const view = await viewOf(id);
+    const rows = ctx.proposals.rows.bind(ctx.proposals);
+    vi.spyOn(ctx.proposals, 'rows').mockImplementationOnce(
+      async (campaignId: string, version: number) => {
+        const read = await rows(campaignId, version);
+        // a person saves after the rewrite read the copies
+        await proposals.edit(ctx.a.admin, id, {
+          ...editOf(view),
+          copies: editOf(view).copies.map((copy, index) =>
+            index === 1 ? { ...copy, text: 'Edited meanwhile.' } : copy
+          ),
+        });
+
+        return read;
+      }
+    );
+    rawClient.workflow.start.mockClear();
+
+    await expect(
+      proposals.rewrite(ctx.a.admin, id, 'Shorter.')
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(await proposalOf(id)).toMatchObject({
+      status: AdProposalStatus.READY,
+      note: null,
+    });
+    const [v2] = await rowsOf(id, 2);
+    expect(v2.map(({ text }) => text)).toEqual([
+      'Run faster',
+      'Edited meanwhile.',
+      '9 of 10 runners finish faster.',
+    ]);
+    expect(started()).toHaveLength(0);
+  });
+
+  it('a V2 finished by hand shows its limits counted', async () => {
+    const id = await losing(undefined, {
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer '.repeat(11).trim() },
+      ],
+    });
+    const { id: proposalId, runId } = await off(id);
+    agent();
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    await writeAll(proposalId, runId);
+    // stopped before LIMITS ran, then "Write V2 yourself"
+    expect(await proposals.stop(proposalId, runId, 6, 'ERROR')).toBe('done');
+    await proposals.finish(ctx.a.admin, id);
+
+    // LIMITS never ran: the view counts the copies of now
+    expect((await viewOf(id)).steps.at(-1)).toMatchObject({
+      key: 'LIMITS',
+      state: 'DONE',
+      params: { over: 1 },
+    });
+  });
+
+  it('approve over the limit changes nothing', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const deployments = await deploymentsOf(id);
+    // the month has room for less than V2's daily budget
+    await ctx.prisma.organization.update({
+      where: { id: ctx.a.id },
+      data: { adsMonthlyLimitCents: 100 },
+    });
+    const request = vi.spyOn(sync, 'request');
+
+    expect(await proposals.approve(ctx.a.admin, id)).toEqual({
+      ok: false,
+      reason: 'OVER_LIMIT',
+      maxDailyCents: expect.any(Number),
+    });
+
+    await unchanged(id, deployments);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('approve without a connected account changes nothing', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const deployments = await deploymentsOf(id);
+    await ctx.prisma.adAccount.updateMany({
+      where: { organizationId: ctx.a.id },
+      data: { status: AdAccountStatus.EXPIRED },
+    });
+    const request = vi.spyOn(sync, 'request');
+
+    expect(await proposals.approve(ctx.a.admin, id)).toEqual({
+      ok: false,
+      reason: 'NO_ACCOUNT',
+    });
+
+    await unchanged(id, deployments);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('approve switches the campaign to V2, turns V1 rows off and deploys', async () => {
+    const { id } = await ready(
+      { copies: threeCopies, mediaIds: [image, video] },
+      {
+        ...threeActions,
+        assets: [{ label: 'Video B', action: 'DROP' }],
+        dailyBudget: 30,
+      }
+    );
+    const view = await viewOf(id);
+    const request = vi.spyOn(sync, 'request');
+    const before = Date.now();
+
+    const decision = await proposals.approve(ctx.a.admin, id);
+
+    expect(decision.ok).toBe(true);
+    // the campaign runs V2: its view is the rows of V2
+    const { campaign } = decision as { campaign: AdCampaignView };
+    expect(campaign).toMatchObject({
+      version: 2,
+      status: AdCampaignStatus.APPROVED,
+      dailyBudgetCents: 3000,
+      proposal: null,
+    });
+    expect(campaign.copies.map((copy) => copy.id)).toEqual(
+      view.copies.map((copy) => copy.id)
+    );
+    expect(
+      campaign.variants.map(({ code, copyId, assetId }) => ({
+        code,
+        copyId,
+        assetId,
+      }))
+    ).toEqual(
+      view.variants.map(({ code, copyId, assetId }) => ({
+        code,
+        copyId,
+        assetId,
+      }))
+    );
+    const row = await campaignRow(id);
+    expect(row).toMatchObject({
+      version: 2,
+      approvedById: ctx.a.admin,
+      pendingDailyBudgetCents: null,
+    });
+    expect(row.approvedAt!.getTime()).toBeGreaterThanOrEqual(before);
+    expect(row.startedAt!.getTime()).toBeGreaterThanOrEqual(before);
+    // the proposal is decided
+    const approved = await proposalOf(id);
+    expect(approved).toMatchObject({
+      status: AdProposalStatus.APPROVED,
+      decidedById: ctx.a.admin,
+    });
+    expect(approved.decidedAt!.getTime()).toBeGreaterThanOrEqual(before);
+    // V1's rows are off
+    const [v1Copies, v1Assets] = await rowsOf(id, 1);
+    expect([...v1Copies, ...v1Assets].every(({ enabled }) => !enabled)).toBe(
+      true
+    );
+    // deployed: each platform waits for the sync with its share of V2's budget
+    const deployments = await ctx.prisma.adDeployment.findMany({
+      where: { adCampaignId: id },
+      orderBy: { platform: 'asc' },
+    });
+    expect(
+      deployments.map(({ platform, syncStatus }) => ({ platform, syncStatus }))
+    ).toEqual([
+      { platform: AdPlatform.META, syncStatus: AdSyncStatus.PENDING },
+      { platform: AdPlatform.GOOGLE_ADS, syncStatus: AdSyncStatus.PENDING },
+    ]);
+    expect(
+      deployments.reduce((total, item) => total + item.dailyBudgetCents, 0)
+    ).toBe(3000);
+    expect(request).toHaveBeenCalledWith(id);
+    // the sync sends V2
+    await sync.syncPlatform(id, AdPlatform.META);
+    expect(
+      (
+        providers[AdPlatform.META].sync.mock.calls.at(-1)![0] as AdsSyncInput
+      ).variants.map(({ code }) => code)
+    ).toEqual(['v2-01', 'v2-02', 'v2-03']);
+
+    // no proposal is open now: a second press changes nothing
+    expect(await proposals.view(ctx.a.admin, id)).toBeNull();
+    await expect(proposals.approve(ctx.a.admin, id)).rejects.toBeInstanceOf(
+      ConflictException
+    );
+  });
+
+  it('approve on a campaign that changed meanwhile leaves the proposal ready', async () => {
+    const { id } = await ready({ copies: threeCopies }, threeActions);
+    const deployments = await deploymentsOf(id);
+    // V1 was turned back on after the proposal was read
+    const approve = ctx.repository.approveProposal.bind(ctx.repository);
+    vi.spyOn(ctx.repository, 'approveProposal').mockImplementationOnce(
+      async (...args) => {
+        await ctx.prisma.adCampaign.update({
+          where: { id },
+          data: { status: AdCampaignStatus.APPROVED },
+        });
+        const done = await approve(...args);
+        await ctx.prisma.adCampaign.update({
+          where: { id },
+          data: { status: AdCampaignStatus.PAUSED },
+        });
+
+        return done;
+      }
+    );
+
+    await expect(proposals.approve(ctx.a.admin, id)).rejects.toMatchObject({
+      constructor: ConflictException,
+      message: 'The proposal changed, open it again.',
+    });
+
+    // the proposal claim was rolled back with the rest
+    await unchanged(id, deployments);
+  });
+
+  it('V2 gets its own 48 hours before the loss check', async () => {
+    const { id } = await ready();
+    // V1 ran for 10 days
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { startedAt: new Date(Date.now() - 10 * DAY) },
+    });
+    expect((await proposals.approve(ctx.a.admin, id)).ok).toBe(true);
+    for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
+      await sync.syncPlatform(id, platform);
+    }
+    await sync.finish(id);
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.ACTIVE);
+    // V2 spends without selling; the V2 choice was made 3 days ago
+    await ctx.prisma.adAlert.updateMany({
+      where: { adCampaignId: id, kind: AdAlertKind.LOSING_MONEY },
+      data: { choiceAt: new Date(Date.now() - 3 * DAY) },
+    });
+    await ctx.seedMetricHour(id, {
+      platform: AdPlatform.META,
+      variantCode: 'v2-01',
+      hour: new Date(Math.floor(Date.now() / HOUR) * HOUR - 2 * HOUR),
+      spendCents: 5000,
+    });
+
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+
+    // 48 hours after V2 started, the same numbers raise the alert
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { startedAt: new Date(Date.now() - 49 * HOUR) },
+    });
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [id] });
   });
 });

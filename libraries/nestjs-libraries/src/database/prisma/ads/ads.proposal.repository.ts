@@ -134,6 +134,28 @@ export interface AdProposalAssetInput {
   replaces: boolean;
 }
 
+// C5-10: what an edit of a READY proposal writes. copies are the rows of the
+// proposed version it keeps (setAuthor: the save decided who wrote it again,
+// like AdDraftInput); new copies are the editor's; a new asset comes after
+// every asset of the campaign. parts and editedByIds replace the stored ones
+export interface AdProposalEdit {
+  dailyBudgetCents: number;
+  editedByIds: string[];
+  parts: AdProposalPart[];
+  copies: {
+    id: string;
+    name: string;
+    text: string;
+    author: AdAuthor;
+    authorId: string | null;
+    setAuthor: boolean;
+  }[];
+  newCopies: { id: string; name: string; text: string; authorId: string }[];
+  newAssets: { id: string; mediaId: string }[];
+  removedCopyIds: string[];
+  removedAssetIds: string[];
+}
+
 // The JSON columns are read as stored: cast them to the types above
 const proposalSelect = {
   id: true,
@@ -503,6 +525,123 @@ export class AdsProposalRepository {
         },
         data: { deletedAt: new Date() },
       });
+
+      return true;
+    });
+  }
+
+  // C5-10: the edit of a READY proposal, as it was read, in one transaction:
+  // the proposal (budget, parts, editors) and the rows of the proposed
+  // version kept, removed and added; never the rows of the version the
+  // campaign runs. false when nothing was written
+  edit(id: string, updatedAt: Date, data: AdProposalEdit) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const where = { id, status: AdProposalStatus.READY, updatedAt };
+      const proposal = await tx.adProposal.findFirst({
+        where,
+        select: { organizationId: true, adCampaignId: true, version: true },
+      });
+      if (!proposal) {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({
+        where,
+        data: {
+          dailyBudgetCents: data.dailyBudgetCents,
+          editedByIds: data.editedByIds,
+          parts: data.parts as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (!count) {
+        return false;
+      }
+
+      const rows = {
+        adCampaignId: proposal.adCampaignId,
+        version: proposal.version,
+        deletedAt: null as null,
+        adCampaign: { version: { lt: proposal.version } },
+      };
+      await tx.adCopy.updateMany({
+        where: { ...rows, id: { in: data.removedCopyIds } },
+        data: { deletedAt: new Date() },
+      });
+      await tx.adAsset.updateMany({
+        where: { ...rows, id: { in: data.removedAssetIds } },
+        data: { deletedAt: new Date() },
+      });
+      for (const copy of data.copies) {
+        const fields = { name: copy.name, text: copy.text };
+        // a copy keeps its author unless the save decided it again
+        await tx.adCopy.updateMany({
+          where: { ...rows, id: copy.id },
+          data: copy.setAuthor
+            ? { ...fields, author: copy.author, authorId: copy.authorId }
+            : fields,
+        });
+      }
+
+      const lastCopy = await tx.adCopy.aggregate({
+        where: {
+          adCampaignId: proposal.adCampaignId,
+          version: proposal.version,
+          deletedAt: null,
+        },
+        _max: { position: true },
+      });
+      for (const [index, copy] of data.newCopies.entries()) {
+        await tx.adCopy.create({
+          data: {
+            id: copy.id,
+            adCampaignId: proposal.adCampaignId,
+            version: proposal.version,
+            position: (lastCopy._max.position ?? -1) + 1 + index,
+            name: copy.name,
+            text: copy.text,
+            author: AdAuthor.HUMAN,
+            authorId: copy.authorId,
+          },
+          select: { id: true },
+        });
+      }
+
+      if (!data.newAssets.length) {
+        return true;
+      }
+      const media = await tx.media.findMany({
+        where: {
+          id: { in: data.newAssets.map(({ mediaId }) => mediaId) },
+          organizationId: proposal.organizationId,
+          deletedAt: null,
+        },
+        select: { id: true, path: true },
+      });
+      // like writeAsset: after every asset of the campaign
+      const lastAsset = await tx.adAsset.aggregate({
+        where: { adCampaignId: proposal.adCampaignId, deletedAt: null },
+        _max: { position: true },
+      });
+      for (const [index, asset] of data.newAssets.entries()) {
+        const file = media.find(({ id: mediaId }) => mediaId === asset.mediaId);
+        if (!file) {
+          throw new Error('Media not found');
+        }
+        const kind = assetKindOf(file.path);
+        const position = (lastAsset._max.position ?? -1) + 1 + index;
+        await tx.adAsset.create({
+          data: {
+            id: asset.id,
+            adCampaignId: proposal.adCampaignId,
+            version: proposal.version,
+            position,
+            label: assetLabel(kind, position),
+            mediaId: asset.mediaId,
+            kind,
+          },
+          select: { id: true },
+        });
+      }
 
       return true;
     });

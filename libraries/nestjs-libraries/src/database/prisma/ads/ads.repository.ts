@@ -316,6 +316,9 @@ export interface AdAlertInput {
 
 const newTrackingKey = () => `uc_${randomBytes(3).toString('hex')}`;
 
+// Thrown inside a transaction to roll back what it already wrote
+class CampaignChanged extends Error {}
+
 // A tracking key that is already taken aborts the write, so it is tried again
 // with a new key
 const withTrackingKey = async <T>(
@@ -1072,6 +1075,83 @@ export class AdsRepository {
 
       return true;
     });
+  }
+
+  // C5-10: the campaign runs the version of its READY proposal (as it was
+  // read), in one transaction: the proposal is APPROVED, the PAUSED campaign
+  // takes its version and budget and is APPROVED again, started now (so the
+  // loss check gives the version its own 48 hours), the rows of the older
+  // versions are off and the variants of the version are written. false
+  // means somebody changed the proposal or the campaign first, and nothing
+  // was written
+  async approveProposal(
+    campaignId: string,
+    proposal: {
+      id: string;
+      version: number;
+      dailyBudgetCents: number;
+      updatedAt: Date;
+    },
+    userId: string
+  ) {
+    try {
+      return await this._transaction.model.$transaction(async (tx) => {
+        const now = new Date();
+        const { count } = await tx.adProposal.updateMany({
+          where: {
+            id: proposal.id,
+            adCampaignId: campaignId,
+            status: AdProposalStatus.READY,
+            updatedAt: proposal.updatedAt,
+          },
+          data: {
+            status: AdProposalStatus.APPROVED,
+            decidedById: userId,
+            decidedAt: now,
+          },
+        });
+        if (count === 0) {
+          return false;
+        }
+
+        const { count: moved } = await tx.adCampaign.updateMany({
+          where: {
+            id: campaignId,
+            status: AdCampaignStatus.PAUSED,
+            version: proposal.version - 1,
+            deletedAt: null,
+          },
+          data: {
+            version: proposal.version,
+            dailyBudgetCents: proposal.dailyBudgetCents,
+            pendingDailyBudgetCents: null,
+            status: AdCampaignStatus.APPROVED,
+            approvedAt: now,
+            approvedById: userId,
+            startedAt: now,
+          },
+        });
+        // the proposal stays READY
+        if (moved === 0) {
+          throw new CampaignChanged();
+        }
+
+        const older = {
+          adCampaignId: campaignId,
+          version: { lt: proposal.version },
+        };
+        await tx.adCopy.updateMany({ where: older, data: { enabled: false } });
+        await tx.adAsset.updateMany({ where: older, data: { enabled: false } });
+        await this._variants(tx, campaignId, proposal.version);
+
+        return true;
+      });
+    } catch (err) {
+      if (err instanceof CampaignChanged) {
+        return false;
+      }
+      throw err;
+    }
   }
 
   // What the APPROVED and ACTIVE campaigns of each organization commit per day
