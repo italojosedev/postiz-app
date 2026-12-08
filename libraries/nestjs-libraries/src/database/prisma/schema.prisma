@@ -161,6 +161,7 @@ model User {
   adAccounts            AdAccount[]
   adSalesSources        AdSalesSource[]
   adLeadSources         AdLeadSource[]
+  adTelegramLink        AdTelegramLink?
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -2213,6 +2214,7 @@ enum AdAlertKind {
   LIMIT_REACHED
   TURN_OFF_FAILED
   LOSING_MONEY
+  CONNECTION_EXPIRED
 }
 
 model AdMetricHour {
@@ -2245,9 +2247,24 @@ model AdAlert {
   choice         String?
   choiceById     String?
   choiceAt       DateTime?
+  deliveredAt    DateTime?
   createdAt      DateTime    @default(now())
 
   @@index([organizationId, kind, createdAt])
+  @@index([deliveredAt, createdAt])
+}
+
+model AdTelegramLink {
+  id            String    @id @default(uuid())
+  userId        String    @unique
+  chatId        String?   @unique
+  chatName      String?
+  code          String?   @unique
+  codeExpiresAt DateTime?
+  linkedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 enum AdSalesGateway {

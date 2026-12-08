@@ -22,7 +22,7 @@ Last update: 2026-12-07
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | Data model, Telegram client, link repository | Not started | |
+| 1 | Data model, Telegram client, link repository | Done, review pending | |
 | 2 | Linking from Settings and the webhook | Not started | |
 | 3 | Loss alert stays current; expired connection alert | Not started | |
 | 4 | Delivering alerts in the app and on Telegram | Not started | |
