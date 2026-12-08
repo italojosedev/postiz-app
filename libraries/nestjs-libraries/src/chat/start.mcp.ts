@@ -75,12 +75,12 @@ export const startMcp = async (app: INestApplication) => {
       if (!authorization) return null;
       return {
         organization: authorization.organization,
-        userId: authorization.userId as string | undefined,
+        userId: authorization.userId,
       };
     }
     const organization = await organizationService.getOrgByApiKey(token);
     return organization
-      ? { organization, userId: undefined as string | undefined }
+      ? { organization, userId: undefined }
       : null;
   };
 

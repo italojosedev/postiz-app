@@ -27,14 +27,23 @@ describe('checkAuth', () => {
     expect(requestContext.get('user')).toBeUndefined();
   });
 
-  it('keeps a user the in-app chat already set', () => {
+  it('keeps a user the in-app chat already set when the store has none', () => {
+    const requestContext = new RequestContext();
+    requestContext.set('user', 'u9');
+    runWithContext({ requestId: 'r', auth: { id: 'org1' } }, () =>
+      checkAuth({}, { requestContext })
+    );
+    expect(requestContext.get('user')).toBe('u9');
+  });
+
+  it('the user of the async store overrides any user already set', () => {
     const requestContext = new RequestContext();
     requestContext.set('user', 'u9');
     runWithContext(
       { requestId: 'r', auth: { id: 'org1' }, userId: 'u1' },
       () => checkAuth({}, { requestContext })
     );
-    expect(requestContext.get('user')).toBe('u9');
+    expect(requestContext.get('user')).toBe('u1');
   });
 });
 
@@ -51,6 +60,14 @@ describe('toolSession', () => {
 
   it('throws without an organization', () => {
     expect(() => toolSession({ requestContext: new RequestContext() })).toThrow(
+      'No organization is connected to this MCP session'
+    );
+  });
+
+  it('throws the same error for an organization that is not JSON', () => {
+    const requestContext = new RequestContext();
+    requestContext.set('organization', '{not json');
+    expect(() => toolSession({ requestContext })).toThrow(
       'No organization is connected to this MCP session'
     );
   });

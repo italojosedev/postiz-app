@@ -18,7 +18,7 @@ export const brandWriter = (
   const { organizationId, userId } = toolSession(context);
   if (!userId) {
     return {
-      error: `Writing the brand needs a Postiz user: connect Claude with the OAuth connector (Settings > Connectors > add custom connector) or edit it in the Brand Hub at ${process.env.FRONTEND_URL}/brand.`,
+      error: `Writing the brand needs a Postiz user: connect with an OAuth connection (not an API key), or edit it in the Brand Hub at ${process.env.FRONTEND_URL}/brand. A self-hosted Postiz connected through Postiz Cloud edits the brand in the app.`,
     };
   }
 

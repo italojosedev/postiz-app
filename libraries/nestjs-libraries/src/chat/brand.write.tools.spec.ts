@@ -26,7 +26,7 @@ import {
 const FRONTEND = 'https://app.example.com';
 const BACKEND = 'https://api.example.com';
 
-const NO_USER = `Writing the brand needs a Postiz user: connect Claude with the OAuth connector (Settings > Connectors > add custom connector) or edit it in the Brand Hub at ${FRONTEND}/brand.`;
+const NO_USER = `Writing the brand needs a Postiz user: connect with an OAuth connection (not an API key), or edit it in the Brand Hub at ${FRONTEND}/brand. A self-hosted Postiz connected through Postiz Cloud edits the brand in the app.`;
 
 const NOT_EDITOR = `This Postiz user does not have the Brand Editor right in this organization. An admin can grant it in the Brand Hub (Brand Editors) at ${FRONTEND}/brand, or an admin can make the change.`;
 
@@ -173,7 +173,7 @@ describe('brand writing tools', () => {
   });
 
   describe('API key session (no user)', () => {
-    it('every tool asks for the OAuth connector and saves nothing', async () => {
+    it('every tool asks for an OAuth connection and saves nothing', async () => {
       for (const key of Object.keys(inputs) as (keyof typeof inputs)[]) {
         expect(await call(tools[key], inputs[key], ctx.a.id), key).toEqual({
           error: NO_USER,

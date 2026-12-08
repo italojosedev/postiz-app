@@ -110,7 +110,7 @@ O acesso para editar a marca é independente do acesso à tela de [Aprovações]
 
 ## Pelo Claude
 
-O Claude lê a voz, o posicionamento, a identidade visual e os produtos pelo MCP, e o [Agente de IA](/help/agente) do app também usa esse contexto ao escrever. Com o login por OAuth, o Claude também escreve a voz, o posicionamento, o público, as cores, as fontes e os produtos, e mostra o que foi salvo. Isso exige o direito de editor da marca (administradores sempre; os demais quando liberado na aba **Editores da Marca**). Numa conexão por chave de API, o Claude pede para reconectar com OAuth ou para editar no app.
+O Claude lê a voz, o posicionamento, a identidade visual e os produtos pelo MCP, e o [Agente de IA](/help/agente) do app também usa esse contexto ao escrever. Com o login por OAuth, o Claude também escreve a voz, o posicionamento, o público, as cores, as fontes e os produtos, e mostra o que foi salvo. Isso exige o direito de editor da marca (administradores sempre; os demais quando liberado na aba **Editores da Marca**). Numa conexão por chave de API, o Claude pede para reconectar com OAuth ou para editar no app. Numa instalação própria conectada pelo Postiz Cloud, a marca é editada nesta tela do app, não pelo Claude.
 
 Os logos e os elementos gráficos não passam pelo Claude: eles são enviados nesta tela, em SVG. Salvar as cores e as fontes pelo Claude mantém os logos e os elementos que já estão lá. Veja [O que o MCP pode fazer](/help/mcp-acoes).
 `,

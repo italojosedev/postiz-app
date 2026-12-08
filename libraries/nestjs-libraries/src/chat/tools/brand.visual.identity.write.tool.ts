@@ -50,9 +50,7 @@ A color or font role left out keeps its current value, null clears it.
 Fonts come only from this list (family: weights): ${FONT_CATALOG.map(
         (entry) => `${entry.family}: ${entry.weights.join('/')}`
       ).join(', ')}.
-Logos and graphic elements cannot be changed here and are kept as they are: the client uploads them in the Brand Hub at ${
-        process.env.FRONTEND_URL
-      }/brand.
+Logos and graphic elements cannot be changed here and are kept as they are: the client uploads them in the Brand Hub of the app.
 Show the client the colors and fonts and get their agreement before saving them.
 Only a member with the Brand Editor right can save them. The result is { saved } with the colors and fonts as stored, or { error } explaining why nothing was saved.
 `,
