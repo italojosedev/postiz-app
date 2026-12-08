@@ -13,7 +13,7 @@ Last update: 2026-12-07
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
-| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done on `feat/ads-c3-sales`, final review clean, waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
