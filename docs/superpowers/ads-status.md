@@ -13,7 +13,7 @@ Last update: 2026-12-07
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
-| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Tasks 1-9 done; final review fix wave in progress, on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done on `feat/ads-c3-sales`, final review clean, waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
@@ -31,7 +31,7 @@ Last update: 2026-12-07
 | 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Done, 1 fix round | `fa56d5b7`, `a15fa74e` |
 | 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Done, 1 fix round | `ccc0b581`, `06fd3774`, `cd404b56` |
 | 9 | Purchases, ROAS and the loss alert on screen (frontend) | Done, review clean | `f685fa4e` |
-| — | Final review of the whole branch, full test suite | Not started | |
+| — | Final review of the whole branch, full test suite | Done: 2 important and 7 deferred items fixed, re-review clean, suite 96 / 1636 | `d7645179`, `942fd587`, `ed937ba0`, `38f10eb0`, `a8f27446`, `b9d9aca2`, `e7d2cdcd` |
 
 ## C2 tasks (branch `feat/ads-c2-metrics`, merged)
 
@@ -169,3 +169,6 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C3: an open LOSING_MONEY alert keeps the numbers it was raised with (after a pause and resume the old numbers show again) — candidate fix in C4.
 - C3: the hook endpoints have no rate limit of their own.
 - C3: Stripe subscription refunds, Pagar.me partial refunds and zero-decimal currencies on #24 are handled only in the simple cases.
+- C3: a Stripe merchant who does not use Stripe Checkout is not tracked.
+- C3: a variant with a confirmed order but no metric row in the range is missing from the By variant breakdown (its order still counts in the campaign totals).
+- C3: a Mercado Pago chargeback the merchant later wins stays counted as a full refund (lowers ROAS, never inflates it).
