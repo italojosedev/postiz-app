@@ -10,6 +10,7 @@ import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
 import {
   AdApprovalsQueryDto,
+  AdApproveDto,
   AdChangesApproveDto,
   AdProposalApproveDto,
   AdProposalEditDto,
@@ -146,6 +147,26 @@ describe('AdsController', () => {
     ).toBe(AdChangesApproveDto);
 
     expect(await pipe(undefined)).toBeInstanceOf(AdChangesApproveDto);
+    expect(
+      (await pipe({ expectedUpdatedAt: '2026-12-08T10:00:00.000Z' }))
+        .expectedUpdatedAt
+    ).toBe('2026-12-08T10:00:00.000Z');
+    expect(
+      (await messagesOf(pipe({ expectedUpdatedAt: 'yesterday' }))).length
+    ).toBe(1);
+  });
+
+  it('approve takes an optional expectedUpdatedAt', async () => {
+    const pipe = pipeFor('approve', 2, 'body');
+    expect(
+      Reflect.getMetadata(
+        'design:paramtypes',
+        AdsController.prototype,
+        'approve'
+      )[2]
+    ).toBe(AdApproveDto);
+
+    expect(await pipe(undefined)).toBeInstanceOf(AdApproveDto);
     expect(
       (await pipe({ expectedUpdatedAt: '2026-12-08T10:00:00.000Z' }))
         .expectedUpdatedAt

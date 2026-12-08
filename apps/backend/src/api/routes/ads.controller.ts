@@ -9,6 +9,7 @@ import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/a
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import {
   AdApprovalsQueryDto,
+  AdApproveDto,
   AdChangesApproveDto,
   AdCopyWriteDto,
   AdDraftDto,
@@ -171,8 +172,12 @@ export class AdsController {
   }
 
   @Post('/:id/approve')
-  async approve(@GetUserFromRequest() user: User, @Param('id') id: string) {
-    return this._adsService.approve(user.id, id);
+  async approve(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdApproveDto
+  ) {
+    return this._adsService.approve(user.id, id, body.expectedUpdatedAt);
   }
 
   // Approved campaigns go out to their connected platforms

@@ -12,6 +12,7 @@ import {
   CampaignDecisionResult,
   CampaignPassReason,
   CampaignView,
+  isAdApprovalsKey,
   useAdApprovalDecision,
   useAdApprovals,
   useApprovalOrganizations,
@@ -56,8 +57,15 @@ import { DetailsSheet } from '@gitroom/frontend/components/approvals/mobile/deta
 import { MobileSummary } from '@gitroom/frontend/components/approvals/mobile/mobile.summary';
 import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
 import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
+import { PanelAction } from '@gitroom/frontend/components/approvals/desktop/campaign.panel';
 
-type Sheet = 'pass' | 'rework' | 'details';
+type SheetKind = 'pass' | 'rework' | 'details';
+
+// A sheet belongs to the card it was opened for, by its id or ad key
+interface Sheet {
+  kind: SheetKind;
+  key: string;
+}
 
 interface ToastState {
   tone: ApprovalToastTone;
@@ -67,7 +75,7 @@ interface ToastState {
 }
 
 // C6-3: the action of each direction; an ad card offers only its kind's
-const actions: Record<SwipeDirection, string> = {
+const actions: Record<SwipeDirection, PanelAction> = {
   left: 'pass',
   down: 'rework',
   up: 'boost',
@@ -77,6 +85,9 @@ const directions = Object.keys(actions) as SwipeDirection[];
 
 const isAd = (card: CampaignView | AdApprovalItem): card is AdApprovalItem =>
   'kind' in card;
+
+const cardKey = (card: CampaignView | AdApprovalItem) =>
+  isAd(card) ? card.key : card.id;
 
 const OrganizationFilter: FC<{
   orgIds: string[] | null;
@@ -124,6 +135,10 @@ const OrganizationFilter: FC<{
 const isCampaignKey = (key: unknown) =>
   typeof key === 'string' && key.startsWith('campaigns-');
 
+// The campaign lists but the ads one, which an ad decision fetches itself
+const isPostCampaignKey = (key: unknown) =>
+  isCampaignKey(key) && !isAdApprovalsKey(key);
+
 export const MobileApprovals: FC = () => {
   const t = useT();
   const { mutate } = useSWRConfig();
@@ -133,12 +148,16 @@ export const MobileApprovals: FC = () => {
   const { mutate: recheckWorker } = useRenderWaitingCampaigns(orgIds);
   const decisions = useCampaignDecision();
   // C6-5: the Ads decisions come after the post campaigns
-  const { data: adData } = useAdApprovals(orgIds);
+  const {
+    data: adData,
+    error: adError,
+    mutate: recheckAds,
+  } = useAdApprovals(orgIds);
   const adDecisions = useAdApprovalDecision();
   const adOutcome = useAdOutcome();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [openSheet, setOpenSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   // The approved campaign whose video waits for the render worker
   const [workerToast, setWorkerToast] = useState<CampaignView | null>(null);
@@ -184,6 +203,14 @@ export const MobileApprovals: FC = () => {
   }, [data, hidden, failed, skipped, adData, hiddenAds]);
 
   const card = deck[0] as CampaignView | AdApprovalItem | undefined;
+  const topKey = card && cardKey(card);
+  // shown only while its card is on top; a new top closes it
+  const sheet = openSheet && openSheet.key === topKey ? openSheet.kind : null;
+  const setSheet = (kind: SheetKind | null) =>
+    setOpenSheet(kind && topKey ? { kind, key: topKey } : null);
+  useEffect(() => {
+    setOpenSheet((open) => (open?.key === topKey ? open : null));
+  }, [topKey]);
   const top = card && !isAd(card) ? card : undefined;
   const topAd = card && isAd(card) ? card : undefined;
   const allowed = topAd
@@ -248,7 +275,9 @@ export const MobileApprovals: FC = () => {
   };
 
   // C6-6 and R2: a refused approve keeps the card on top; whatever the
-  // answer, the list revalidates and the server says whether it still waits
+  // answer, the list is fetched again and says whether it still waits: a 409
+  // on a card still listed changed since it loaded, and a refused V2 that
+  // left the list was approved but did not start
   const settleAd = async (
     item: AdApprovalItem,
     gesture: AdGesture,
@@ -258,30 +287,36 @@ export const MobileApprovals: FC = () => {
     setToast(null);
     setWorkerToast(null);
     try {
-      const result = await request;
-      if (result.ok) {
+      const result = await request.catch(() => undefined);
+      if (result?.ok) {
         setHiddenAds((keys) => [...keys, item.key]);
+      }
+      const [fresh] = await Promise.all([
+        recheckAds(),
+        mutate(isPostCampaignKey),
+      ]);
+      const listed = !!fresh?.some(({ key }) => key === item.key);
+      if (result?.ok) {
         const { title, body = '' } = adOutcome.decided(item, gesture);
         show(gesture === 'rework' ? 'warning' : 'success', title, body);
-      } else if ('refusal' in result) {
+      } else if (result && 'refusal' in result) {
+        const notStarted = item.kind === 'PROPOSAL' && !listed;
         show(
           'warning',
-          adOutcome.refused(item, result.refusal),
+          notStarted
+            ? adOutcome.notStarted(item)
+            : adOutcome.refused(item, result.refusal),
           '',
-          'checks' in result.refusal
+          notStarted || 'checks' in result.refusal
             ? {
                 label: t('approvals_ad_open_in_ads', 'Open in Ads'),
-                onClick: () => router.push(adHref(item)),
+                onClick: () =>
+                  router.push(notStarted ? `/ads/${item.id}` : adHref(item)),
               }
             : undefined
         );
-      } else if ((result as { status: number }).status === 409) {
-        setHiddenAds((keys) => [...keys, item.key]);
-        show(
-          'warning',
-          t('campaign_already_decided', 'This campaign was already decided.'),
-          ''
-        );
+      } else if ((result as { status: number } | undefined)?.status === 409) {
+        show('warning', adOutcome.conflict(listed), '');
       } else {
         show(
           'danger',
@@ -289,14 +324,7 @@ export const MobileApprovals: FC = () => {
           t('campaign_decision_failed_body', 'Nothing changed. Try again.')
         );
       }
-    } catch (e) {
-      show(
-        'danger',
-        t('campaign_decision_failed', 'Could not save your decision'),
-        t('campaign_decision_failed_body', 'Nothing changed. Try again.')
-      );
     } finally {
-      await mutate(isCampaignKey);
       setBusy(false);
     }
   };
@@ -459,7 +487,7 @@ export const MobileApprovals: FC = () => {
           {t('campaign_left', '{{count}} left', { count: deck.length })}
         </span>
       </div>
-      {data && !card ? (
+      {data && (adData || adError) && !card ? (
         <MobileSummary orgIds={orgIds} />
       ) : (
         <>

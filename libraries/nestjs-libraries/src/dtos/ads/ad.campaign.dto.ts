@@ -378,6 +378,15 @@ export class AdProposalApproveDto {
   expectedUpdatedAt: string;
 }
 
+// POST /ads/:id/approve: Approvals sends the campaign as its card showed it,
+// since an awaiting campaign can be edited and sent again; the Ads detail
+// screen sends nothing
+export class AdApproveDto {
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+}
+
 // C6-2 POST /ads/:id/changes/approve: Approvals sends the campaign as its
 // card showed it; the Ads detail screen sends nothing
 export class AdChangesApproveDto {

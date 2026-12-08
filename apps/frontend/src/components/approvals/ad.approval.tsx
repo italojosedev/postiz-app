@@ -24,6 +24,7 @@ import {
   useObjectiveLabels,
 } from '@gitroom/frontend/components/ads/list/ads.table';
 import { usePlatformList } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
+import type { PanelAction } from '@gitroom/frontend/components/approvals/desktop/campaign.panel';
 
 // The Ads items of the Approvals queue (C6): the kind label, the row of the
 // desktop table, the body of the desktop panel, the card of the mobile deck,
@@ -39,7 +40,7 @@ export const adGestures: Record<AdApprovalKind, AdGesture[]> = {
 };
 
 // The gesture of an action on this item; undefined when its kind hides it
-export const adGesture = (item: AdApprovalItem, action: string) =>
+export const adGesture = (item: AdApprovalItem, action: PanelAction) =>
   adGestures[item.kind].find((gesture) => gesture === action);
 
 // Where "Open in Ads" goes
@@ -428,6 +429,24 @@ export const useAdOutcome = () => {
     return { title: titles[gesture][item.kind] };
   };
 
+  // A 409 is a decision made elsewhere once the item left the list; still
+  // listed, it changed since it was opened
+  const conflict = (listed: boolean) =>
+    listed
+      ? t(
+          'approvals_ad_changed',
+          'This changed since you opened it. Check it again.'
+        )
+      : t('campaign_already_decided', 'This campaign was already decided.');
+
+  // A refused V2 that left the list was approved, and only its start refused
+  const notStarted = (item: AdApprovalItem) =>
+    t(
+      'approvals_ad_v2_not_started',
+      'V{{next}} is approved but did not start. Open it in Ads to start it.',
+      vars(item)
+    );
+
   const refused = (item: AdApprovalItem, refusal: AdApprovalRefusal) => {
     if ('checks' in refusal) {
       const count = refusal.checks.filter(
@@ -462,5 +481,5 @@ export const useAdOutcome = () => {
     );
   };
 
-  return { decided, refused };
+  return { decided, refused, conflict, notStarted };
 };

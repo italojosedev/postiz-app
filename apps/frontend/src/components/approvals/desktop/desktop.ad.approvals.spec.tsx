@@ -21,6 +21,8 @@ const push = vi.hoisted(() => vi.fn());
 const show = vi.hoisted(() => vi.fn());
 const openModal = vi.hoisted(() => vi.fn());
 const fetch = vi.hoisted(() => vi.fn());
+// the ad list's own mutate: answers the list as fetched again
+const adsMutate = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({
   rows: [] as any[],
   ads: [] as any[],
@@ -69,7 +71,9 @@ vi.mock(
         },
       }),
       useAdApprovals: (orgIds: string[] | null) =>
-        state.realAds ? actual.useAdApprovals(orgIds) : { data: state.ads },
+        state.realAds
+          ? actual.useAdApprovals(orgIds)
+          : { data: state.ads, mutate: adsMutate },
     };
   }
 );
@@ -158,6 +162,12 @@ const answer = (body: any, status = 200) => ({
 
 const select = (name: string) => fireEvent.click(screen.getByText(name));
 
+// decided elsewhere: the list fetched again no longer has it
+const leavesTheList = (key: string) =>
+  adsMutate.mockImplementationOnce(
+    async () => (state.ads = state.ads.filter((item) => item.key !== key))
+  );
+
 // The modal opened last, rendered with a close that does nothing
 const renderModal = () => {
   const { children } = openModal.mock.calls.at(-1)[0];
@@ -170,6 +180,7 @@ beforeEach(() => {
   state.realAds = false;
   fetch.mockResolvedValue(answer({ ok: true, campaign: {} }));
   mutate.mockResolvedValue(undefined);
+  adsMutate.mockImplementation(async () => state.ads);
 });
 
 afterEach(() => {
@@ -209,7 +220,10 @@ describe('DesktopApprovals with ad items', () => {
     select('Spring sale');
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith('/ads/a1/approve', { method: 'POST' })
+      expect(fetch).toHaveBeenCalledWith('/ads/a1/approve', {
+        method: 'POST',
+        body: JSON.stringify({ expectedUpdatedAt: '2026-12-08T09:00:00.000Z' }),
+      })
     );
     await waitFor(() =>
       expect(show).toHaveBeenCalledWith(
@@ -272,6 +286,7 @@ describe('DesktopApprovals with ad items', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(fetch).toHaveBeenLastCalledWith('/ads/a1/approve', {
       method: 'POST',
+      body: JSON.stringify({ expectedUpdatedAt: '2026-12-08T09:00:00.000Z' }),
     });
   });
 
@@ -306,11 +321,13 @@ describe('DesktopApprovals with ad items', () => {
     );
     expect(fetch).toHaveBeenLastCalledWith('/ads/a1/approve', {
       method: 'POST',
+      body: JSON.stringify({ expectedUpdatedAt: '2026-12-08T09:00:00.000Z' }),
     });
   });
 
-  it('a 409 on an ad item drops it with the already-decided toast', async () => {
+  it('a 409 on an ad item that left the list drops it as already decided', async () => {
     fetch.mockResolvedValueOnce(answer({ message: 'changed' }, 409));
+    leavesTheList('PROPOSAL:a2');
     render(<DesktopApprovals />);
     select('Winter drop');
     fireEvent.keyDown(window, { key: 'ArrowRight' });
@@ -320,13 +337,96 @@ describe('DesktopApprovals with ad items', () => {
         'warning'
       )
     );
-    expect(mutate).toHaveBeenCalled();
+    expect(adsMutate).toHaveBeenCalled();
+    expect(screen.queryByText('Winter drop')).toBeNull();
     // the next item is selected
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() =>
       expect(fetch).toHaveBeenLastCalledWith(
         '/ads/a3/changes/approve',
         expect.anything()
+      )
+    );
+  });
+
+  it('a 409 on an ad item still listed says it changed and keeps it selected', async () => {
+    fetch.mockResolvedValueOnce(answer({ message: 'changed' }, 409));
+    render(<DesktopApprovals />);
+    select('Winter drop');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        'This changed since you opened it. Check it again.',
+        'warning'
+      )
+    );
+    expect(show).not.toHaveBeenCalledWith(
+      'This campaign was already decided.',
+      'warning'
+    );
+    expect(screen.getByText('Awaiting approval (4)')).toBeTruthy();
+    // still selected: the next arrow decides the same item
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/ads/a2/proposal/approve',
+      expect.anything()
+    );
+  });
+
+  it('a 500 or a failed request on an ad keeps it with the failure toast', async () => {
+    fetch.mockResolvedValueOnce(answer({ message: 'boom' }, 500));
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    render(<DesktopApprovals />);
+    select('Winter drop');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        'Could not save your decision',
+        'warning'
+      )
+    );
+    await waitFor(() => expect(adsMutate).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+    expect(show).toHaveBeenLastCalledWith(
+      'Could not save your decision',
+      'warning'
+    );
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/ads/a2/proposal/approve',
+      '/ads/a2/proposal/approve',
+    ]);
+    expect(screen.getByText('Awaiting approval (4)')).toBeTruthy();
+  });
+
+  it('a V2 approved but refused to start says so once it left the list', async () => {
+    fetch.mockResolvedValueOnce(answer({ ok: false, reason: 'NO_ACCOUNT' }));
+    leavesTheList('PROPOSAL:a2');
+    render(<DesktopApprovals />);
+    select('Winter drop');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        'V2 is approved but did not start. Open it in Ads to start it.',
+        'warning'
+      )
+    );
+    expect(show).not.toHaveBeenCalledWith(
+      'Connect an ad account first',
+      'warning'
+    );
+  });
+
+  it('a refused V2 still listed keeps the refusal toast', async () => {
+    fetch.mockResolvedValueOnce(answer({ ok: false, reason: 'NO_ACCOUNT' }));
+    render(<DesktopApprovals />);
+    select('Winter drop');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        'Connect an ad account first',
+        'warning'
       )
     );
   });

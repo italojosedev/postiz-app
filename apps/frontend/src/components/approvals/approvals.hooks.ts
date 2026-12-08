@@ -227,6 +227,12 @@ export const useCampaignSummary = (orgIds: string[] | null) => {
   );
 };
 
+// The key of useAdApprovals. An ad decision revalidates it through the hook's
+// own mutate, which answers the list it fetched, and leaves it out of the
+// "campaigns-" mutate so it is fetched once
+export const isAdApprovalsKey = (key: unknown) =>
+  typeof key === 'string' && key.startsWith('campaigns-ads-');
+
 // C6-1: the Ads decisions waiting, oldest first. C6-9: the key starts with
 // "campaigns-", so the mutate after every decision refreshes them too. A
 // failed answer is an SWR error, never data: the post campaigns still show
@@ -278,6 +284,12 @@ export const useCampaignDecision = () => {
   };
 };
 
+const adApprovePaths: Record<AdApprovalKind, string> = {
+  CAMPAIGN: 'approve',
+  PROPOSAL: 'proposal/approve',
+  CHANGES: 'changes/approve',
+};
+
 const adPassPaths: Record<AdApprovalKind, string> = {
   CAMPAIGN: 'back-to-draft',
   PROPOSAL: 'proposal/discard',
@@ -318,14 +330,9 @@ export const useAdApprovalDecision = () => {
   );
 
   return {
-    // the proposal and the changes as the item showed them: 409 when they
-    // changed since
+    // the item as it showed it: 409 when it changed since
     approve: ({ kind, id, expectedUpdatedAt }: AdApprovalItem) =>
-      kind === 'PROPOSAL'
-        ? decide(`${id}/proposal/approve`, { expectedUpdatedAt })
-        : kind === 'CHANGES'
-        ? decide(`${id}/changes/approve`, { expectedUpdatedAt })
-        : decide(`${id}/approve`),
+      decide(`${id}/${adApprovePaths[kind]}`, { expectedUpdatedAt }),
     pass: ({ kind, id }: AdApprovalItem) =>
       decide(`${id}/${adPassPaths[kind]}`),
     rework: ({ id }: AdApprovalItem, note: string) =>

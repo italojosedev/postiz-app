@@ -13,6 +13,7 @@ import {
   CampaignDecisionResult,
   CampaignStatus,
   CampaignView,
+  isAdApprovalsKey,
   useAdApprovalDecision,
   useAdApprovals,
   useApprovalOrganizations,
@@ -53,6 +54,10 @@ const keyActions: Record<string, PanelAction> = {
 
 const isCampaignKey = (key: unknown) =>
   typeof key === 'string' && key.startsWith('campaigns-');
+
+// The campaign lists but the ads one, which an ad decision fetches itself
+const isPostCampaignKey = (key: unknown) =>
+  isCampaignKey(key) && !isAdApprovalsKey(key);
 
 const isTyping = (target: EventTarget | null) => {
   const element = target as HTMLElement | null;
@@ -149,7 +154,7 @@ export const DesktopApprovals: FC = () => {
     useRenderWaitingCampaigns(orgIds);
   const waiting = tab === 'FAILED' && !nothing ? renderWaiting || [] : [];
   // C6-5: the Ads decisions count in Awaiting approval and show only there
-  const { data: adData } = useAdApprovals(orgIds);
+  const { data: adData, mutate: recheckAds } = useAdApprovals(orgIds);
   const ads = nothing ? [] : adData || [];
   const adRows = tab === 'AWAITING' ? ads : [];
 
@@ -248,7 +253,9 @@ export const DesktopApprovals: FC = () => {
   };
 
   // C6-6 and R2: a refused approve keeps the item selected; whatever the
-  // answer, the server list then says whether it still waits
+  // answer, the server list is fetched again and says whether it still
+  // waits: a 409 on an item still listed changed since it loaded, and a
+  // refused V2 that left the list was approved but did not start
   const settleAd = async (
     item: AdApprovalItem,
     gesture: AdGesture,
@@ -257,31 +264,34 @@ export const DesktopApprovals: FC = () => {
     setBusy(true);
     const next = nextAfter(item.key);
     try {
-      const result = await request;
-      if (result.ok) {
+      const result = await request.catch(() => undefined);
+      const [fresh] = await Promise.all([
+        recheckAds(),
+        mutate(isPostCampaignKey),
+      ]);
+      const listed = !!fresh?.some(({ key }) => key === item.key);
+      if (result?.ok) {
         setSelectedId(next);
         toaster.show(adOutcome.decided(item, gesture).title, 'success');
-      } else if ('refusal' in result) {
-        toaster.show(adOutcome.refused(item, result.refusal), 'warning');
-      } else if ((result as { status: number }).status === 409) {
-        setSelectedId(next);
+      } else if (result && 'refusal' in result) {
         toaster.show(
-          t('campaign_already_decided', 'This campaign was already decided.'),
+          item.kind === 'PROPOSAL' && !listed
+            ? adOutcome.notStarted(item)
+            : adOutcome.refused(item, result.refusal),
           'warning'
         );
+      } else if ((result as { status: number } | undefined)?.status === 409) {
+        if (!listed) {
+          setSelectedId(next);
+        }
+        toaster.show(adOutcome.conflict(listed), 'warning');
       } else {
         toaster.show(
           t('campaign_decision_failed', 'Could not save your decision'),
           'warning'
         );
       }
-    } catch (e) {
-      toaster.show(
-        t('campaign_decision_failed', 'Could not save your decision'),
-        'warning'
-      );
     } finally {
-      await mutate(isCampaignKey);
       setBusy(false);
     }
   };

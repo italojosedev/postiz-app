@@ -551,13 +551,16 @@ export class AdsService {
     return { ok: true as const, campaign: await this._view(orgIds, id) };
   }
 
-  // Approve and resume are decided against the checks and the limit of now
-  async approve(userId: string, id: string) {
+  // Approve and resume are decided against the checks and the limit of now.
+  // Approvals sends the updatedAt its card showed, since an awaiting campaign
+  // can be edited and sent again after it loaded
+  async approve(userId: string, id: string, expectedUpdatedAt?: string) {
     return this._decide(
       userId,
       id,
       [AdCampaignStatus.AWAITING_APPROVAL],
-      'approve'
+      'approve',
+      expectedUpdatedAt
     );
   }
 
@@ -1270,7 +1273,8 @@ export class AdsService {
     userId: string,
     id: string,
     from: AdCampaignStatus[],
-    action: 'approve' | 'resume'
+    action: 'approve' | 'resume',
+    expectedUpdatedAt?: string
   ): Promise<AdDecision> {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
@@ -1284,6 +1288,12 @@ export class AdsService {
       throw new ConflictException(
         `The campaign is ${campaign.status}, it cannot be ${action}d.`
       );
+    }
+    if (
+      expectedUpdatedAt &&
+      campaign.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()
+    ) {
+      throw new ConflictException('The campaign changed, open it again.');
     }
 
     const [view] = await this._toViews([campaign]);

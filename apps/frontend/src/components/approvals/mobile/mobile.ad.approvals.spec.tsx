@@ -26,7 +26,12 @@ const decisions = vi.hoisted(() => ({
 const mutate = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
 const fetch = vi.hoisted(() => vi.fn());
-const state = vi.hoisted(() => ({ rows: [] as any[], ads: [] as any[] }));
+// the ad list's own mutate: answers the list as fetched again
+const adsMutate = vi.hoisted(() => vi.fn());
+const state = vi.hoisted(() => ({
+  rows: [] as any[],
+  ads: [] as any[] | undefined,
+}));
 
 vi.mock('swr', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -51,7 +56,7 @@ vi.mock(
     useCampaigns: () => ({ data: state.rows }),
     useRenderWaitingCampaigns: () => ({ mutate: vi.fn() }),
     useCampaignDecision: () => decisions,
-    useAdApprovals: () => ({ data: state.ads }),
+    useAdApprovals: () => ({ data: state.ads, mutate: adsMutate }),
   })
 );
 vi.mock('@gitroom/frontend/components/approvals/mobile/mobile.summary', () => ({
@@ -169,11 +174,19 @@ const drag = (dx: number, dy: number) => {
 
 const button = (name: string) => screen.queryByRole('button', { name });
 
+// decided elsewhere: the list fetched again no longer has it
+const leavesTheList = (key: string) =>
+  adsMutate.mockImplementationOnce(
+    async () =>
+      (state.ads = (state.ads || []).filter((item) => item.key !== key))
+  );
+
 beforeEach(() => {
   state.rows = [];
   state.ads = [adItem(), proposalItem(), changesItem()];
   fetch.mockResolvedValue(answer({ ok: true, campaign: {} }));
   mutate.mockResolvedValue(undefined);
+  adsMutate.mockImplementation(async () => state.ads);
   decisions.approve.mockResolvedValue({
     ok: true,
     campaign: campaign({ status: 'APPROVED' }),
@@ -221,11 +234,18 @@ describe('MobileApprovals with ad cards', () => {
     expect(screen.getByText('3 left')).toBeTruthy();
     drag(120, 0);
     await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith('/ads/a1/approve', { method: 'POST' })
+      expect(fetch).toHaveBeenCalledWith('/ads/a1/approve', {
+        method: 'POST',
+        body: JSON.stringify({ expectedUpdatedAt: '2026-12-08T09:00:00.000Z' }),
+      })
     );
     expect(await screen.findByText('Approved · ALYA Spring sale')).toBeTruthy();
-    expect(mutate).toHaveBeenCalled();
-    expect(mutate.mock.calls[0][0]('campaigns-ads-/ads/approvals')).toBe(true);
+    // the ad list through its own mutate, the other campaign lists once
+    expect(adsMutate).toHaveBeenCalled();
+    expect(
+      mutate.mock.calls[0][0]('campaigns-/campaigns?status=AWAITING')
+    ).toBe(true);
+    expect(mutate.mock.calls[0][0]('campaigns-ads-/ads/approvals')).toBe(false);
     // decided: hidden until the list stops returning it
     expect(screen.getByText('2 left')).toBeTruthy();
     expect(card().textContent).toContain('Winter drop');
@@ -275,21 +295,119 @@ describe('MobileApprovals with ad cards', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenLastCalledWith('/ads/a1/approve', {
       method: 'POST',
+      body: JSON.stringify({ expectedUpdatedAt: '2026-12-08T09:00:00.000Z' }),
     });
     expect(card().textContent).toContain('Spring sale');
     fireEvent.click(screen.getByText('Open in Ads'));
     expect(push).toHaveBeenCalledWith('/ads/a1');
   });
 
-  it('a 409 drops the ad card with the already-decided toast', async () => {
+  it('a 409 on an ad that left the list drops it as already decided', async () => {
     fetch.mockResolvedValueOnce(answer({ message: 'changed' }, 409));
+    leavesTheList('CAMPAIGN:a1');
     render(<MobileApprovals />);
     drag(120, 0);
     expect(
       await screen.findByText('This campaign was already decided.')
     ).toBeTruthy();
-    expect(mutate).toHaveBeenCalled();
+    expect(adsMutate).toHaveBeenCalled();
     expect(screen.getByText('2 left')).toBeTruthy();
+    expect(card().textContent).toContain('Winter drop');
+  });
+
+  it('a 409 on an ad still listed says it changed and keeps the card', async () => {
+    fetch.mockResolvedValueOnce(answer({ message: 'changed' }, 409));
+    render(<MobileApprovals />);
+    drag(120, 0);
+    expect(
+      await screen.findByText(
+        'This changed since you opened it. Check it again.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('This campaign was already decided.')).toBeNull();
+    expect(screen.getByText('3 left')).toBeTruthy();
+    expect(card().textContent).toContain('Spring sale');
+  });
+
+  it('a 500 or a failed request keeps the ad card with the failure toast', async () => {
+    fetch.mockResolvedValueOnce(answer({ message: 'boom' }, 500));
+    render(<MobileApprovals />);
+    drag(120, 0);
+    expect(
+      await screen.findByText('Could not save your decision')
+    ).toBeTruthy();
+    expect(screen.getByText('3 left')).toBeTruthy();
+    expect(card().textContent).toContain('Spring sale');
+    await waitFor(() => expect(adsMutate).toHaveBeenCalledTimes(1));
+
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByText('Could not save your decision'));
+    drag(120, 0);
+    await waitFor(() => expect(adsMutate).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Could not save your decision')).toBeTruthy();
+    expect(screen.getByText('Nothing changed. Try again.')).toBeTruthy();
+    expect(screen.getByText('3 left')).toBeTruthy();
+    expect(card().textContent).toContain('Spring sale');
+  });
+
+  it('a V2 approved but refused to start says so and opens Ads', async () => {
+    state.ads = [proposalItem(), adItem()];
+    fetch.mockResolvedValueOnce(answer({ ok: false, reason: 'NO_ACCOUNT' }));
+    leavesTheList('PROPOSAL:a2');
+    render(<MobileApprovals />);
+    drag(120, 0);
+    expect(
+      await screen.findByText(
+        'V2 is approved but did not start. Open it in Ads to start it.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('Connect an ad account first')).toBeNull();
+    fireEvent.click(screen.getByText('Open in Ads'));
+    expect(push).toHaveBeenCalledWith('/ads/a2');
+  });
+
+  it('a refused V2 still listed keeps the refusal toast', async () => {
+    state.ads = [proposalItem()];
+    fetch.mockResolvedValueOnce(answer({ ok: false, reason: 'NO_ACCOUNT' }));
+    render(<MobileApprovals />);
+    drag(120, 0);
+    expect(await screen.findByText('Connect an ad account first')).toBeTruthy();
+    expect(card().textContent).toContain('Winter drop');
+  });
+
+  it('an open ad confirm closes when a post campaign comes on top', async () => {
+    state.ads = [adItem()];
+    const { rerender } = render(<MobileApprovals />);
+    drag(-120, 0);
+    const confirm =
+      'Send Spring sale back to draft? It leaves Approvals until it is sent again.';
+    expect(await screen.findByText(confirm)).toBeTruthy();
+
+    // a revalidation brings a post campaign in front of it
+    state.rows = [campaign()];
+    rerender(<MobileApprovals />);
+    expect(card().textContent).toContain('Holiday Drop');
+    expect(screen.queryByText(confirm)).toBeNull();
+    expect(screen.queryByText('Why are you passing?')).toBeNull();
+
+    // the ad on top again: the confirm stays closed, nothing was sent
+    state.rows = [];
+    rerender(<MobileApprovals />);
+    expect(card().textContent).toContain('Spring sale');
+    expect(screen.queryByText(confirm)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(decisions.pass).not.toHaveBeenCalled();
+  });
+
+  it('the summary waits for the ads list', () => {
+    state.ads = undefined;
+    const { rerender } = render(<MobileApprovals />);
+    expect(screen.queryByText('summary')).toBeNull();
+
+    state.ads = [adItem()];
+    rerender(<MobileApprovals />);
+    expect(screen.queryByText('summary')).toBeNull();
+    expect(card().textContent).toContain('Spring sale');
   });
 
   it('a left swipe on an ad asks before discarding', async () => {

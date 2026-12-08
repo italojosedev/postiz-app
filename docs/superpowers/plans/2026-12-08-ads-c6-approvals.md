@@ -98,7 +98,7 @@
   - **CAMPAIGN:** `changes` is `[]`.
   - **PROPOSAL:** `changes` holds the rows that differ between V(n−1) and the proposal. The rows are the budget in cents and the counts of enabled copies and assets.
   - **CHANGES:** the budget row appears when `pendingDailyBudgetCents` is set (from the current budget, to the pending one). The copies and assets rows go from the enabled non-pending count to that count plus the pending new ones. `dailyBudgetCents` is `pendingDailyBudgetCents ?? dailyBudgetCents`.
-  - **Changes approve** gets an optional `AdChangesApproveDto { expectedUpdatedAt?: string }`. When it is sent and differs from `campaign.updatedAt`, the answer is 409 "The campaign changed, open it again." The Ads detail screen keeps sending nothing, so its behaviour is unchanged. Campaign approve needs no such guard, because an AWAITING_APPROVAL campaign cannot be edited.
+  - **Changes approve** gets an optional `AdChangesApproveDto { expectedUpdatedAt?: string }`. When it is sent and differs from `campaign.updatedAt`, the answer is 409 "The campaign changed, open it again." The Ads detail screen keeps sending nothing, so its behaviour is unchanged. Campaign approve now also takes the optional guard (`AdApproveDto { expectedUpdatedAt?: string }` on `POST /ads/:id/approve`), because an AWAITING_APPROVAL campaign can be edited and sent again (final review fix).
 - **C6-3 The gestures per kind** (user decision, "Same queue, mapped"):
 
   | Kind | → Approve | ← Pass | ↓ Rework | ↑ Boost |

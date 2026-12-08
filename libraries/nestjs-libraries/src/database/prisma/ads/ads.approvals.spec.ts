@@ -441,6 +441,72 @@ describe('AdsService approvals', () => {
     expect(await service.approvals(ctx.a.admin)).toEqual([]);
   });
 
+  it('campaign approve with a stale expectedUpdatedAt changes nothing', async () => {
+    const id = await awaiting();
+    const [item] = await service.approvals(ctx.a.admin);
+
+    // a teammate edits it and sends it again with a new budget
+    await service.update(ctx.a.admin, id, {
+      organizationId: ctx.a.id,
+      name: 'Black Friday',
+      objective: AdObjective.SALES,
+      landingUrl: 'https://shop.example.com/offer',
+      platforms: [AdPlatform.META],
+      audience: { ageMin: 18, ageMax: 45, interests: [] },
+      dailyBudgetCents: 4000,
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer' },
+      ],
+      assets: [{ mediaId: imageA1 }, { mediaId: imageA2 }],
+    });
+    expect((await service.send(ctx.a.admin, id)).ok).toBe(true);
+    const select = {
+      status: true,
+      dailyBudgetCents: true,
+      approvedAt: true,
+      updatedAt: true,
+    };
+    const before = await ctx.prisma.adCampaign.findUniqueOrThrow({
+      where: { id },
+      select,
+    });
+    expect(before.status).toBe(AdCampaignStatus.AWAITING_APPROVAL);
+    expect(before.updatedAt.toISOString()).not.toBe(item.expectedUpdatedAt);
+
+    await expect(
+      service.approve(ctx.a.admin, id, item.expectedUpdatedAt)
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'The campaign changed, open it again.',
+    });
+    expect(
+      await ctx.prisma.adCampaign.findUniqueOrThrow({ where: { id }, select })
+    ).toEqual(before);
+
+    // the version the card shows now is approved
+    const [fresh] = await service.approvals(ctx.a.admin);
+    expect(fresh.dailyBudgetCents).toBe(4000);
+    const decision = await service.approve(
+      ctx.a.admin,
+      id,
+      fresh.expectedUpdatedAt
+    );
+    expect(decision.ok).toBe(true);
+    expect(await service.approvals(ctx.a.admin)).toEqual([]);
+  });
+
+  it('campaign approve without expectedUpdatedAt works as before', async () => {
+    const id = await awaiting();
+
+    const decision = await service.approve(ctx.a.admin, id);
+
+    expect(decision.ok).toBe(true);
+    expect((await service.get(ctx.a.admin, id)).status).toBe(
+      AdCampaignStatus.APPROVED
+    );
+  });
+
   it('changes approve without expectedUpdatedAt works as before', async () => {
     const id = await withChanges(4000);
 

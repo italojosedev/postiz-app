@@ -16,7 +16,7 @@ Last update: 2026-12-08
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
 | C5 | V2 proposals | Done, merged into `dev` (`5d746600`). Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
-| C6 | Approvals reads ad campaigns | In progress on `feat/ads-c6-approvals`. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
+| C6 | Approvals reads ad campaigns | Done on `feat/ads-c6-approvals`, final review fixes pending re-review. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
 
 ## C6 tasks (branch `feat/ads-c6-approvals`)
 
@@ -27,7 +27,8 @@ User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, 
 | 1 | What waits for a decision (backend) | Done, review clean | `d1124b05`, `1c51c4c9` |
 | 2 | One limit line for Approvals (backend) | Done, review clean | `18fca713` |
 | 3 | Ad items in Approvals on desktop | Done, review clean | `f80799f9`, `68414073` |
-| 4 | Ad cards in the mobile deck | Done | |
+| 4 | Ad cards in the mobile deck | Done, review clean | `df807f72` |
+| — | Final review fixes | Done, pending re-review | (fix-wave commit) |
 
 ## C5 tasks (branch `feat/ads-c5-v2`, merged)
 
@@ -206,7 +207,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C5: check #15, #26, #34 and the mobile column in a browser with the Doop design (loss banner "Turn off and propose V2", the campaign page's proposal banner, Cancel, Try again, Reconnect, Propose without, Open the editor)
 - [ ] C5: check #6 and #9 and the mobile column in a browser with the Doop design (#6: off box and "Open V1 telemetry" landing on the Telemetry tab, findings in 3 columns, the "What changes" table with its pills, the variants grid, Discard, Approve over the limit; #9: tags and "The agent wrote … Restore" on a copy, Replace and Add from Media, the budget Restore, "Your edits" with Undo, Save changes, Rewrite proposal, Approve with unsaved edits)
 - [ ] C6: Approvals cards show the Ads "left this month" amount in the organization currency (compare with the Ads Limits page)
-- [ ] C6: desktop Approvals — approve, pass and rework ad items of each kind in a browser (an awaiting campaign, a ready V2 proposal, running changes), with an over-limit case (the item stays with the max-fits toast) and a stale proposal case (edit the V2 in Ads after Approvals loaded it, then approve there: "This campaign was already decided." and nothing launches)
+- [ ] C6: desktop Approvals — approve, pass and rework ad items of each kind in a browser (an awaiting campaign, a ready V2 proposal, running changes), with an over-limit case (the item stays with the max-fits toast), a stale proposal case (edit the V2 in Ads after Approvals loaded it, then approve there: "This changed since you opened it. Check it again.", the item stays and nothing launches) and an already decided case (approve it in Ads, then in Approvals: "This campaign was already decided." and the item leaves)
 - [ ] C6: mobile Approvals deck — swipe ad cards of each kind on a phone-sized browser
 
 ## Known open items (accepted, can wait)
