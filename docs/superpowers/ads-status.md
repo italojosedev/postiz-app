@@ -24,8 +24,8 @@ User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, 
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | What waits for a decision (backend) | Done, review pending | |
-| 2 | One limit line for Approvals (backend) | Not started | |
+| 1 | What waits for a decision (backend) | Done, review clean | `d1124b05`, `1c51c4c9` |
+| 2 | One limit line for Approvals (backend) | Done | |
 | 3 | Ad items in Approvals on desktop | Not started | |
 | 4 | Ad cards in the mobile deck | Not started | |
 
@@ -205,9 +205,11 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C5: run a fake worker against the public API and see Video C arrive: heartbeat `POST /public/v1/campaigns/render-worker/heartbeat`, list `GET /public/v1/ads/render-cuts`, upload an .mp4 to `POST /public/v1/ads/render-cuts/:id` (it shows in the Media library and the proposal goes on to LIMITS and READY with Video C), then a second proposal answered with `POST /public/v1/ads/render-cuts/:id/failed` (tried once more, then stopped with "the render machine could not cut Video C"), and one with the worker off (stopped after the hour with "the render machine is offline") and "Propose without Video C"
 - [ ] C5: check #15, #26, #34 and the mobile column in a browser with the Doop design (loss banner "Turn off and propose V2", the campaign page's proposal banner, Cancel, Try again, Reconnect, Propose without, Open the editor)
 - [ ] C5: check #6 and #9 and the mobile column in a browser with the Doop design (#6: off box and "Open V1 telemetry" landing on the Telemetry tab, findings in 3 columns, the "What changes" table with its pills, the variants grid, Discard, Approve over the limit; #9: tags and "The agent wrote … Restore" on a copy, Replace and Add from Media, the budget Restore, "Your edits" with Undo, Save changes, Rewrite proposal, Approve with unsaved edits)
+- [ ] C6: Approvals cards show the Ads "left this month" amount in the organization currency (compare with the Ads Limits page)
 
 ## Known open items (accepted, can wait)
 
+- C6: the backend tsc gate is `apps/backend/tsconfig.json` (baseline 4 errors).
 - B: a finish call from an ended agent run is not checked against the run id (one DB write window).
 - B: a failure stored by an ended run is not checked against the run id either.
 - B: the draft progress compares the backend clock with the orchestrator clock (display only).

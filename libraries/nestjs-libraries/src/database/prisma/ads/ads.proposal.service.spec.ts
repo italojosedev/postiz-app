@@ -438,7 +438,8 @@ describe('AdsProposalService', () => {
     );
     campaigns = new CampaignsService(
       buildCampaigns(ctx.prisma),
-      {} as PostsService
+      {} as PostsService,
+      ads
     );
     proposals = new AdsProposalService(
       ads,

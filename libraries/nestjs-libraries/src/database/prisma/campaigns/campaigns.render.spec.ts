@@ -27,7 +27,7 @@ describe('Campaign render worker', () => {
 
   beforeAll(async () => {
     ctx = await createCampaignOrgs();
-    service = new CampaignsService(ctx.repository, {} as any);
+    service = new CampaignsService(ctx.repository, {} as any, ctx.ads);
   });
 
   afterAll(async () => {
@@ -202,7 +202,7 @@ describe('Campaign render worker', () => {
 
   describe('credentials', () => {
     const contextOf = (request: object) =>
-      ({ switchToHttp: () => ({ getRequest: () => request }) }) as any;
+      ({ switchToHttp: () => ({ getRequest: () => request }) } as any);
 
     it('an OAuth app request is refused with 403', () => {
       const guard = new ApiKeyOnlyGuard();
@@ -252,8 +252,9 @@ describe('Campaign render worker', () => {
       new PublicApiModule().configure(consumer);
 
       expect(
-        bindings.find(({ routes }) => routes.includes(PublicCampaignsController))!
-          .middlewares
+        bindings.find(({ routes }) =>
+          routes.includes(PublicCampaignsController)
+        )!.middlewares
       ).toEqual([RefuseTenantOverrideMiddleware, PublicAuthMiddleware]);
     });
   });

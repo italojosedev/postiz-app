@@ -72,10 +72,12 @@ Doop components that map to this feature: `CampaignCard` (c3lebzl7zi), `SpendLim
 "What gets made" is derived: `{channels.length} posts · {1 image} · {1 video, Ns}`.
 
 ### Spending limit
-"of $X left this month" = `Organization.adsMonthlyLimitCents` (new nullable column) minus the sum of
-`budgetCents` (×2 when BOOSTED) of the organization's APPROVED/BOOSTED campaigns decided in the
-current calendar month (UTC). When the column is null, the line is hidden. Nothing in this feature
-sets the column, and approving is never blocked by it (enforcement belongs to the Ads page).
+"of $X left this month" is the Ads amount (C6-4): `Organization.adsMonthlyLimitCents` minus the
+measured spend of the current month minus what the running ad campaigns still commit until the month
+ends (`AdsService.available`). Post-campaign budgets no longer count. It may be negative and is not
+clamped. It is shown in the organization's `adsCurrency`, which `CampaignView.currency` carries. When
+the limit is null, the line is hidden. Approving is never blocked by it (enforcement belongs to the
+Ads page).
 
 ## 4. Rules
 
