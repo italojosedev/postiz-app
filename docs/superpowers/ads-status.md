@@ -14,9 +14,21 @@ Last update: 2026-12-07
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
-| C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
+| C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Plan written, waiting for approval, on `feat/ads-c4-alerts`. Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
+
+## C4 tasks (branch `feat/ads-c4-alerts`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model, Telegram client, link repository | Not started | |
+| 2 | Linking from Settings and the webhook | Not started | |
+| 3 | Loss alert stays current; expired connection alert | Not started | |
+| 4 | Delivering alerts in the app and on Telegram | Not started | |
+| 5 | Answering alerts from the chat | Not started | |
+| 6 | Telegram alerts in Settings (frontend) | Not started | |
+| — | Final review of the whole branch, full test suite | Not started | |
 
 ## C3 tasks (branch `feat/ads-c3-sales`)
 
@@ -111,6 +123,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - Built against the official APIs and tested with simulated responses. No credentials exist yet;
   every part that needs one is marked "real QA pending".
 - Order: C1 → C2 → C3 → C4 → C5 → C6 (user decision, 2026-12-06).
+- C4 Telegram (user decision, 2026-12-07): a separate "Postiz Ads" bot (`TELEGRAM_ADS_TOKEN`, `TELEGRAM_ADS_BOT_NAME`) on a webhook, because the existing bot connects channels by polling and Telegram allows only one of the two per bot.
 - C3 connections (user decision, 2026-12-07): Stripe with a restricted key (Postiz creates the webhook); Pagar.me with a secret webhook URL only; Mercado Pago with the merchant's access token, its webhook secret signature and the Postiz URL pasted in "Suas integrações".
 
 ## Waiting on the user (credentials, needed only for real QA and production)
