@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
+import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
 
 const pipeFor = (
   method: keyof AdsController,
@@ -104,12 +105,30 @@ describe('AdsController', () => {
     );
   });
 
-  it('the losing money choice is KEEP or TURN_OFF', async () => {
+  it('the losing money choice is KEEP, TURN_OFF or V2', async () => {
     const pipe = pipeFor('losingMoney', 2, 'body');
     expect((await messagesOf(pipe({ choice: 'TURN_OFF_V2' }))).length).toBe(1);
     expect((await messagesOf(pipe({}))).length).toBe(1);
     expect((await pipe({ choice: 'KEEP' })).choice).toBe('KEEP');
     expect((await pipe({ choice: 'TURN_OFF' })).choice).toBe('TURN_OFF');
+    expect((await pipe({ choice: 'V2' })).choice).toBe('V2');
+  });
+
+  it('the proposal routes are under /ads/:id/proposal', () => {
+    const routes: [keyof AdsProposalController, RequestMethod, string][] = [
+      ['view', RequestMethod.GET, '/:id/proposal'],
+      ['cancel', RequestMethod.POST, '/:id/proposal/cancel'],
+      ['discard', RequestMethod.POST, '/:id/proposal/discard'],
+      ['retry', RequestMethod.POST, '/:id/proposal/retry'],
+    ];
+    for (const [method, verb, path] of routes) {
+      const handler = AdsProposalController.prototype[method];
+      expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(verb);
+      expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(path);
+    }
+    expect(Reflect.getMetadata(PATH_METADATA, AdsProposalController)).toBe(
+      '/ads'
+    );
   });
 
   it('saveLimits rejects warnPercent 75', async () => {

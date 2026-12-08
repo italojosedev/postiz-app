@@ -11,12 +11,15 @@ import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads
 import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import { AdsAlertsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.alerts.service';
+import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
+import { AdProposalFailReason } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.repository';
 
 // The agent that drafts an ad campaign, one line per call, the sync of a
 // started campaign with its platforms, one platform per call, the hourly
 // pull of what they spent, one deployment per call, and the spending limit
 // and the loss alert checked after it, one organization per call, and the
-// alerts they wrote delivered last
+// alerts they wrote delivered last. A V2 proposal turns V1 off, one platform
+// per call
 @Injectable()
 @Activity()
 export class AdsActivity {
@@ -28,7 +31,8 @@ export class AdsActivity {
     private _adsMetricsService: AdsMetricsService,
     private _adsLimitService: AdsLimitService,
     private _adsRoasService: AdsRoasService,
-    private _adsAlertsService: AdsAlertsService
+    private _adsAlertsService: AdsAlertsService,
+    private _adsProposalService: AdsProposalService
   ) {}
 
   @ActivityMethod()
@@ -121,5 +125,57 @@ export class AdsActivity {
     } catch (err) {
       this._logger.error(`Ad alert delivery failed: ${err}`);
     }
+  }
+
+  @ActivityMethod()
+  async adProposalRun(proposalId: string) {
+    return this._adsProposalService.run(proposalId);
+  }
+
+  // C5-4: throws a rate limit or an unknown error, so Temporal tries again
+  @ActivityMethod()
+  async adProposalTurnOff(proposalId: string, runId: string, platform: string) {
+    return this._adsProposalService.turnOff(
+      proposalId,
+      runId,
+      platform as AdPlatform
+    );
+  }
+
+  @ActivityMethod()
+  async adProposalHold(
+    proposalId: string,
+    runId: string,
+    platform: string,
+    reason: string,
+    tries: number
+  ) {
+    return this._adsProposalService.hold(
+      proposalId,
+      runId,
+      platform as AdPlatform,
+      reason as AdProposalFailReason,
+      tries
+    );
+  }
+
+  @ActivityMethod()
+  async adProposalOffDone(proposalId: string, runId: string) {
+    return this._adsProposalService.offDone(proposalId, runId);
+  }
+
+  @ActivityMethod()
+  async adProposalStop(
+    proposalId: string,
+    runId: string,
+    step: number,
+    reason: string
+  ) {
+    return this._adsProposalService.stop(
+      proposalId,
+      runId,
+      step,
+      reason as AdProposalFailReason
+    );
   }
 }

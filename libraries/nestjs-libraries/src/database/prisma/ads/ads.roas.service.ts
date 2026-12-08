@@ -5,6 +5,7 @@ import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads
 import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { AdsSalesRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sales.repository';
 import { adRoas } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
+import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
 import { AdLosingMoneyChoice } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 // C3-11: what the loss alert watches, and how long a choice silences it
@@ -24,7 +25,8 @@ export class AdsRoasService {
     private _adsService: AdsService,
     private _adsRepository: AdsRepository,
     private _adsMetricsRepository: AdsMetricsRepository,
-    private _adsSalesRepository: AdsSalesRepository
+    private _adsSalesRepository: AdsSalesRepository,
+    private _adsProposalService: AdsProposalService
   ) {}
 
   // The organizations checked this hour
@@ -113,7 +115,8 @@ export class AdsRoasService {
   }
 
   // C3-12: the choice is recorded with the person and the time; "Turn off
-  // only" is the Pause button
+  // only" is the Pause button. C5-3: "Turn off and propose V2" starts the
+  // proposal after the choice, so two presses make one
   async choose(
     userId: string,
     campaignId: string,
@@ -135,6 +138,9 @@ export class AdsRoasService {
 
     if (choice === 'TURN_OFF') {
       await this._adsService.pause(userId, campaignId);
+    }
+    if (choice === 'V2') {
+      await this._adsProposalService.start(userId, campaignId);
     }
 
     return { ok: true };

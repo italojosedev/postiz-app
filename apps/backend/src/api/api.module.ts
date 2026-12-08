@@ -42,6 +42,7 @@ import { AdsSourcesController } from '@gitroom/backend/api/routes/ads.sources.co
 import { AdsTelegramController } from '@gitroom/backend/api/routes/ads.telegram.controller';
 import { AdsTelegramRegister } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.register';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
+import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
 import { SalesController } from '@gitroom/backend/api/routes/sales.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
@@ -89,6 +90,7 @@ const authenticatedController = [
   AdsSourcesController,
   AdsTelegramController,
   AdsController,
+  AdsProposalController,
   SalesController,
   AutopostController,
   SetsController,

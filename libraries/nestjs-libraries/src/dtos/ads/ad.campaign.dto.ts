@@ -295,8 +295,8 @@ export class AdLimitsDto {
   rows: AdLimitRowDto[];
 }
 
-// C3-12: "Keep running" or "Turn off only"
-export const AD_LOSING_MONEY_CHOICES = ['KEEP', 'TURN_OFF'] as const;
+// C3-12: "Keep running" or "Turn off only"; C5-3: "Turn off and propose V2"
+export const AD_LOSING_MONEY_CHOICES = ['KEEP', 'TURN_OFF', 'V2'] as const;
 export type AdLosingMoneyChoice = (typeof AD_LOSING_MONEY_CHOICES)[number];
 
 export class AdLosingMoneyChoiceDto {

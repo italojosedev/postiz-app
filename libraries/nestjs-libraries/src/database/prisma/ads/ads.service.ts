@@ -13,6 +13,7 @@ import {
   AdCurrency,
   AdObjective,
   AdPlatform,
+  AdProposalStatus,
   AdSyncStatus,
   Prisma,
 } from '@prisma/client';
@@ -149,6 +150,8 @@ export interface AdCampaignView {
   // C3-12: the newest LOSING_MONEY alert while it waits for a choice and the
   // campaign is ACTIVE
   losingMoney: AdLosingMoneyView | null;
+  // C5-10: the proposal of the next version while it is open
+  proposal: { id: string; status: AdProposalStatus; version: number } | null;
 }
 
 export interface AdLosingMoneyView {
@@ -504,6 +507,7 @@ export class AdsService {
   // once its sync reports a platform runs it (C1-11). When the sync cannot be
   // asked for, its platforms are FAILED again, so Start shows
   async resume(userId: string, id: string) {
+    await this._discardProposal(userId, id);
     const decision = await this._decide(
       userId,
       id,
@@ -605,6 +609,7 @@ export class AdsService {
 
   // Ended is paused on the platforms: nothing is deleted, the results stay
   async end(userId: string, id: string) {
+    await this._discardProposal(userId, id);
     const view = await this._move(
       userId,
       id,
@@ -628,6 +633,13 @@ export class AdsService {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
     this._assertRunning(campaign.status, 'edited');
+    // C5-10: V1 is not edited under its proposal
+    const proposal = await this._adsRepository.openProposal(id);
+    if (proposal) {
+      throw new ConflictException(
+        `A V${proposal.version} proposal is open. Discard it first.`
+      );
+    }
 
     const [view] = await this._toViews([campaign]);
     const minimum =
@@ -1218,6 +1230,14 @@ export class AdsService {
     return { ok: true, campaign: await this._view(orgIds, id) };
   }
 
+  // C5-10: turning V1 back on or ending it drops its open proposal first,
+  // like Cancel without ending the workflow: its next step sees DISCARDED and
+  // stops
+  private async _discardProposal(userId: string, id: string) {
+    await this._find(await this._allowedOrgIds(userId), id);
+    await this._adsRepository.discardOpenProposal(id);
+  }
+
   private _assertRunning(status: AdCampaignStatus, what: string) {
     if (!RUNNING.includes(status)) {
       throw new ConflictException(
@@ -1511,6 +1531,9 @@ export class AdsService {
     const losing = rows.length
       ? await this._adsRepository.losingMoneyAlerts(rows.map(({ id }) => id))
       : {};
+    const proposals = rows.length
+      ? await this._adsRepository.openProposals(rows.map(({ id }) => id))
+      : {};
 
     return rows.map((row) => {
       // C5-2: the campaign's own rows are the ones of its version; the rows
@@ -1607,6 +1630,7 @@ export class AdsService {
           .filter(({ currency }) => currency === row.organization.adsCurrency)
           .map(({ platform }) => platform),
         losingMoney: this._losingMoneyView(row.status, losing[row.id]),
+        proposal: proposals[row.id] ?? null,
       };
     });
   }

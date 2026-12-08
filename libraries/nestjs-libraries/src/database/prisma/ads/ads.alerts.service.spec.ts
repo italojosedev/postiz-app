@@ -380,6 +380,154 @@ describe('AdsAlertsService', () => {
     });
   });
 
+  describe('each proposal alert reads like C5-11', () => {
+    const open = {
+      label: 'Open in Postiz',
+      url: `${FRONTEND}/ads/campaign-1/proposal`,
+    };
+
+    it('PROPOSAL_V1_OFF', () => {
+      expect(
+        service.message(
+          alertOf(
+            AdAlertKind.PROPOSAL_V1_OFF,
+            {
+              proposalId: 'proposal-1',
+              version: 2,
+              platforms: [AdPlatform.META, AdPlatform.GOOGLE_ADS],
+            },
+            summerSale
+          )
+        )
+      ).toEqual({
+        title: 'V1 is off',
+        body: '<b>Summer sale</b> of Acme is paused on Meta and Google. Nothing is being spent. The agent is writing V2 now.',
+        buttons: [[open]],
+        inApp: { title: 'V1 is off', name: 'Summer sale' },
+      });
+    });
+
+    it('PROPOSAL_READY', () => {
+      const ready = (summary: Record<string, number>) =>
+        service.message(
+          alertOf(
+            AdAlertKind.PROPOSAL_READY,
+            {
+              proposalId: 'proposal-1',
+              version: 3,
+              summary,
+              fromDailyCents: 5000,
+              dailyCents: 4000,
+              currency: AdCurrency.USD,
+            },
+            summerSale
+          )
+        );
+
+      expect(
+        ready({ kept: 2, rewritten: 1, replaced: 2, new: 0, removed: 0 })
+      ).toEqual({
+        title: 'V3 proposal is ready',
+        body: '<b>Summer sale</b> of Acme: 2 parts kept, 1 rewritten, 2 replaced. Daily budget $50.00 → $40.00. Nothing runs until an admin approves it.',
+        buttons: [
+          [
+            {
+              label: 'Review V3 in Postiz',
+              url: `${FRONTEND}/ads/campaign-1/proposal`,
+            },
+          ],
+        ],
+        inApp: { title: 'V3 proposal is ready', name: 'Summer sale' },
+      });
+      // zero counts are left out, and one part is a part
+      expect(
+        ready({ kept: 0, rewritten: 1, replaced: 0, new: 2, removed: 1 }).body
+      ).toContain('Acme: 1 part rewritten, 2 new, 1 removed. Daily budget');
+    });
+
+    it('PROPOSAL_FAILED while on hold', () => {
+      expect(
+        service.message(
+          alertOf(
+            AdAlertKind.PROPOSAL_FAILED,
+            {
+              proposalId: 'proposal-1',
+              version: 2,
+              state: 'ON_HOLD',
+              step: 2,
+              key: 'OFF',
+              platform: AdPlatform.GOOGLE_ADS,
+              reason: 'ACCOUNT_EXPIRED',
+              label: null,
+            },
+            summerSale
+          )
+        )
+      ).toEqual({
+        title: 'V1 is still spending on Google',
+        body: '<b>Summer sale</b> of Acme: Google refused to turn V1 off (access expired). The V2 proposal waits, and Postiz tries again every hour.',
+        buttons: [[{ label: 'Try again', data: 'ad:alert-1:R' }], [open]],
+        inApp: { title: 'V1 is still spending on Google', name: 'Summer sale' },
+      });
+    });
+
+    it('PROPOSAL_FAILED once stopped, with each reason', () => {
+      const stopped = (reason: string, label: string | null = null) =>
+        service.message(
+          alertOf(
+            AdAlertKind.PROPOSAL_FAILED,
+            {
+              proposalId: 'proposal-1',
+              version: 2,
+              state: 'STOPPED',
+              step: 5,
+              key: 'CUT',
+              platform: null,
+              reason,
+              label,
+            },
+            summerSale
+          )
+        );
+
+      expect(stopped('TIMEOUT')).toEqual({
+        title: 'V2 proposal could not be finished',
+        body: '<b>Summer sale</b> of Acme: the agent could not finish. V1 is off and nothing is being spent.',
+        buttons: [[{ label: 'Try again', data: 'ad:alert-1:R' }], [open]],
+        inApp: {
+          title: 'V2 proposal could not be finished',
+          name: 'Summer sale',
+        },
+      });
+      const reasons: [string, string | null, string][] = [
+        ['ACCOUNT_EXPIRED', null, 'access expired'],
+        ['RATE_LIMITED', null, 'too many requests'],
+        [
+          'WORKER_OFFLINE',
+          'Video C',
+          'the render machine is offline, so Video C could not be cut',
+        ],
+        [
+          'WORKER_FAILED',
+          'Video C',
+          'the render machine could not cut Video C',
+        ],
+        ['ERROR', null, 'the agent could not finish'],
+        ['UNAVAILABLE', null, 'the agent could not start'],
+        ['REJECTED', null, 'it refused the request'],
+      ];
+      for (const [reason, label, text] of reasons) {
+        expect(stopped(reason, label).body).toBe(
+          `<b>Summer sale</b> of Acme: ${text}. V1 is off and nothing is being spent.`
+        );
+      }
+      // the label is a name of the campaign's files: escaped
+      expect(stopped('WORKER_FAILED', '<Video>').body).toContain(
+        'could not cut &lt;Video&gt;.'
+      );
+    });
+  });
+
   it('reads the campaign, its creator and its platforms', async () => {
     const campaignId = await ctx.seedCampaign(ctx.a.id, {
       name: 'Winter sale',

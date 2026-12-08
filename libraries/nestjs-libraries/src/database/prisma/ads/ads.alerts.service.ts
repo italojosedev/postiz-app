@@ -9,6 +9,10 @@ import {
 } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
+import {
+  AdProposalFailReason,
+  AdProposalStepKey,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.repository';
 
 // C4-5: an alert not sent within a day is marked without sending
 const DAY = 24 * 60 * 60 * 1000;
@@ -47,6 +51,40 @@ interface PlatformData {
   accountName?: string;
 }
 
+// C5-11 (PF-1): version is the proposed one, the one it replaces is
+// version - 1
+export interface ProposalOffData {
+  proposalId: string;
+  version: number;
+  platforms: AdPlatform[];
+}
+
+export interface ProposalReadyData {
+  proposalId: string;
+  version: number;
+  summary: {
+    kept: number;
+    rewritten: number;
+    replaced: number;
+    new: number;
+    removed: number;
+  };
+  fromDailyCents: number;
+  dailyCents: number;
+  currency: AdCurrency;
+}
+
+export interface ProposalFailedData {
+  proposalId: string;
+  version: number;
+  state: 'ON_HOLD' | 'STOPPED';
+  step: number;
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  reason: AdProposalFailReason;
+  label: string | null;
+}
+
 const money = (cents: number, currency: AdCurrency) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
     cents / 100
@@ -66,6 +104,48 @@ const joined = (names: string[]) =>
     : names[0] ?? '';
 
 const url = (path: string) => `${process.env.FRONTEND_URL}${path}`;
+
+// C5-11: "2 parts kept, 1 rewritten, 2 replaced", without the zero counts
+const changes = (summary: ProposalReadyData['summary']) =>
+  (
+    [
+      [summary.kept, 'kept'],
+      [summary.rewritten, 'rewritten'],
+      [summary.replaced, 'replaced'],
+      [summary.new, 'new'],
+      [summary.removed, 'removed'],
+    ] as const
+  )
+    .filter(([count]) => count > 0)
+    .map(([count, what], index) =>
+      index === 0
+        ? `${count} ${count === 1 ? 'part' : 'parts'} ${what}`
+        : `${count} ${what}`
+    )
+    .join(', ');
+
+// C5-11: why a proposal is waiting or stopped. HTML: the label is escaped
+const failReason = (reason: AdProposalFailReason, label: string | null) => {
+  switch (reason) {
+    case 'ACCOUNT_EXPIRED':
+      return 'access expired';
+    case 'RATE_LIMITED':
+      return 'too many requests';
+    case 'WORKER_OFFLINE':
+      return `the render machine is offline, so ${escape(
+        label ?? ''
+      )} could not be cut`;
+    case 'WORKER_FAILED':
+      return `the render machine could not cut ${escape(label ?? '')}`;
+    case 'TIMEOUT':
+    case 'ERROR':
+      return 'the agent could not finish';
+    case 'UNAVAILABLE':
+      return 'the agent could not start';
+    default:
+      return 'it refused the request';
+  }
+};
 
 // C4-5 and C4-6: the alerts written by the hourly checks reach the
 // organization in the app, and every admin who linked a Telegram chat
@@ -92,6 +172,11 @@ export class AdsAlertsService {
     const open: AdsTelegramButton = {
       label: 'Open in Postiz',
       url: url(`/ads/${alert.adCampaignId}`),
+    };
+    // C5-11: the alerts of a proposal open it
+    const openProposal = {
+      label: 'Open in Postiz',
+      url: url(`/ads/${alert.adCampaignId}/proposal`),
     };
     const action = (code: 'K' | 'T' | 'R') => `ad:${alert.id}:${code}`;
     const month = alert.createdAt.toLocaleString('en-US', { month: 'long' });
@@ -202,6 +287,81 @@ export class AdsAlertsService {
             [{ label: 'Reconnect in Postiz', url: url('/ads/connections') }],
           ],
           inApp: { title, name: data.accountName ?? '' },
+        };
+      }
+      case AdAlertKind.PROPOSAL_V1_OFF: {
+        const data = alert.data as unknown as ProposalOffData;
+        const title = `V${data.version - 1} is off`;
+        const platforms = joined(data.platforms.map((p) => this._platform(p)));
+        return {
+          title,
+          body: `<b>${campaign}</b> of ${org} is paused on ${escape(
+            platforms
+          )}. Nothing is being spent. The agent is writing V${
+            data.version
+          } now.`,
+          buttons: [[openProposal]],
+          inApp: { title, name: campaignName },
+        };
+      }
+      case AdAlertKind.PROPOSAL_READY: {
+        const data = alert.data as unknown as ProposalReadyData;
+        const title = `V${data.version} proposal is ready`;
+        return {
+          title,
+          body: `<b>${campaign}</b> of ${org}: ${changes(
+            data.summary
+          )}. Daily budget ${money(
+            data.fromDailyCents,
+            data.currency
+          )} → ${money(
+            data.dailyCents,
+            data.currency
+          )}. Nothing runs until an admin approves it.`,
+          buttons: [
+            [
+              {
+                label: `Review V${data.version} in Postiz`,
+                url: openProposal.url,
+              },
+            ],
+          ],
+          inApp: { title, name: campaignName },
+        };
+      }
+      case AdAlertKind.PROPOSAL_FAILED: {
+        const data = alert.data as unknown as ProposalFailedData;
+        const reason = failReason(data.reason, data.label);
+        const buttons = [
+          [{ label: 'Try again', data: action('R') }],
+          [openProposal],
+        ];
+        if (data.state === 'ON_HOLD') {
+          const platformName = data.platform
+            ? this._platform(data.platform)
+            : '';
+          const title = `V${
+            data.version - 1
+          } is still spending on ${platformName}`;
+          return {
+            title,
+            body: `<b>${campaign}</b> of ${org}: ${escape(
+              platformName
+            )} refused to turn V${data.version - 1} off (${reason}). The V${
+              data.version
+            } proposal waits, and Postiz tries again every hour.`,
+            buttons,
+            inApp: { title, name: campaignName },
+          };
+        }
+        const title = `V${data.version} proposal could not be finished`;
+        return {
+          title,
+          body: `<b>${campaign}</b> of ${org}: ${reason}. V${
+            data.version - 1
+          } is off and nothing is being spent.`,
+          buttons,
+          inApp: { title, name: campaignName },
         };
       }
     }

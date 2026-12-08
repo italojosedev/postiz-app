@@ -271,6 +271,23 @@ export class AdsProposalRepository {
     return count > 0;
   }
 
+  // Only while the proposal is in one of these statuses in this run, and as
+  // it was read (updatedAt): false means nothing was written
+  async change(
+    id: string,
+    runId: string,
+    from: AdProposalStatus[],
+    updatedAt: Date,
+    data: Prisma.AdProposalUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._proposal.model.adProposal.updateMany({
+      where: { id, runId, status: { in: from }, updatedAt },
+      data,
+    });
+
+    return count > 0;
+  }
+
   // A copy of the proposed version (after its other copies) and its part, in
   // one transaction, only while the proposal is WORKING in this run. The id
   // of the new row, null when nothing was written

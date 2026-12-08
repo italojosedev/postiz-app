@@ -29,3 +29,4 @@ export * from './sales.privacy.erase.workflow';
 export * from './ads.draft.workflow';
 export * from './ads.sync.workflow';
 export * from './ads.metrics.workflow';
+export * from './ads.proposal.workflow';

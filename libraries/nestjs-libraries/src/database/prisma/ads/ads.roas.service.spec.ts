@@ -23,6 +23,7 @@ import {
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 
 const HOUR = 60 * 60 * 1000;
@@ -56,7 +57,13 @@ describe('AdsRoasService', () => {
       ctx.metrics,
       ctx.sales
     );
-    roas = new AdsRoasService(ads, ctx.repository, ctx.metrics, ctx.sales);
+    roas = new AdsRoasService(
+      ads,
+      ctx.repository,
+      ctx.metrics,
+      ctx.sales,
+      {} as AdsProposalService
+    );
   });
 
   beforeEach(async () => {

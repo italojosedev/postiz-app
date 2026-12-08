@@ -1004,15 +1004,40 @@ export class AdsRepository {
     });
   }
 
+  // C5-10: the open proposal of each campaign, for the campaign view
+  async openProposals(campaignIds: string[]) {
+    const rows = await this._proposal.model.adProposal.findMany({
+      where: {
+        adCampaignId: { in: campaignIds },
+        status: { in: AD_PROPOSAL_OPEN_STATUSES },
+      },
+      select: { id: true, adCampaignId: true, status: true, version: true },
+    });
+
+    const open: Record<
+      string,
+      { id: string; status: AdProposalStatus; version: number }
+    > = {};
+    for (const { adCampaignId, ...proposal } of rows) {
+      open[adCampaignId] = proposal;
+    }
+
+    return open;
+  }
+
   // C5-10: the open proposal is DISCARDED and the rows it wrote are
-  // soft-deleted, in one transaction. false when none was open (or somebody
-  // closed it first). Ending its workflow is the caller's
-  discardOpenProposal(campaignId: string) {
+  // soft-deleted, in one transaction. false when none was open in one of
+  // these statuses (or somebody closed it first). Ending its workflow is the
+  // caller's
+  discardOpenProposal(
+    campaignId: string,
+    from: AdProposalStatus[] = AD_PROPOSAL_OPEN_STATUSES
+  ) {
     return this._transaction.model.$transaction(async (tx) => {
       const proposal = await tx.adProposal.findFirst({
         where: {
           adCampaignId: campaignId,
-          status: { in: AD_PROPOSAL_OPEN_STATUSES },
+          status: { in: from },
         },
         select: { id: true, version: true },
       });
@@ -1021,7 +1046,7 @@ export class AdsRepository {
       }
 
       const { count } = await tx.adProposal.updateMany({
-        where: { id: proposal.id, status: { in: AD_PROPOSAL_OPEN_STATUSES } },
+        where: { id: proposal.id, status: { in: from } },
         data: { status: AdProposalStatus.DISCARDED },
       });
       if (count === 0) {

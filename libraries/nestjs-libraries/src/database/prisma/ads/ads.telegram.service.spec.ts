@@ -27,6 +27,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 
 const TOKEN = '123456:SECRET-token';
@@ -78,7 +79,13 @@ describe('AdsTelegramService', () => {
       new AdsTelegramClient(),
       ctx.repository,
       ads,
-      new AdsRoasService(ads, ctx.repository, ctx.metrics, ctx.sales),
+      new AdsRoasService(
+        ads,
+        ctx.repository,
+        ctx.metrics,
+        ctx.sales,
+        {} as AdsProposalService
+      ),
       sync
     );
     // the names the answers show
