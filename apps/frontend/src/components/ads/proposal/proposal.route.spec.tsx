@@ -37,6 +37,12 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
 vi.mock('@gitroom/frontend/components/ads/proposal/proposal.steps', () => ({
   ProposalSteps: ({ proposal }: any) => <div>steps {proposal.status}</div>,
 }));
+vi.mock('@gitroom/frontend/components/ads/proposal/proposal.ready', () => ({
+  ProposalReady: () => <div>ready</div>,
+}));
+vi.mock('@gitroom/frontend/components/ads/proposal/proposal.edit', () => ({
+  ProposalEdit: () => <div>editing</div>,
+}));
 
 import {
   ProposalEditRoute,
@@ -71,6 +77,10 @@ describe('ProposalRoute', () => {
       expect(screen.getByText(`steps ${status}`)).toBeTruthy();
     }
 
+    state.proposal = { data: { id: 'p1', status: 'READY' }, error: undefined };
+    rerender(<ProposalRoute />);
+    expect(screen.getByText('ready')).toBeTruthy();
+
     state.proposal = { data: null, error: undefined };
     rerender(<ProposalRoute />);
     expect(
@@ -85,6 +95,13 @@ describe('ProposalRoute', () => {
     state.campaign = { data: undefined, error: new Error('404') };
     render(<ProposalRoute />);
     expect(screen.getByText('This campaign was not found.')).toBeTruthy();
+  });
+
+  it('the editor opens a ready proposal', () => {
+    state.proposal = { data: { id: 'p1', status: 'READY' }, error: undefined };
+    render(<ProposalEditRoute />);
+    expect(screen.getByText('editing')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('the editor sends a proposal that is not ready back to it', async () => {

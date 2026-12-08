@@ -29,7 +29,7 @@ Last update: 2026-12-08
 | 5 | Cutting a video on the local render worker | Done, review pending | |
 | 6 | The proposal view, editing and approving | Done, review pending | |
 | 7 | Starting V2 and following the agent (frontend) | Done, review pending | |
-| 8 | Reviewing and editing V2 (frontend) | Not started | |
+| 8 | Reviewing and editing V2 (frontend) | Done, review pending | |
 
 ## C4 tasks (branch `feat/ads-c4-alerts`)
 
@@ -182,6 +182,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C5: approve a real V2 proposal on Meta and Google Ads: V2's ads are created with the `v2-` codes, V1's ads stay off, the budget is V2's, and the loss alert is not raised in V2's first 48 hours
 - [ ] C5: run a fake worker against the public API and see Video C arrive: heartbeat `POST /public/v1/campaigns/render-worker/heartbeat`, list `GET /public/v1/ads/render-cuts`, upload an .mp4 to `POST /public/v1/ads/render-cuts/:id` (it shows in the Media library and the proposal goes on to LIMITS and READY with Video C), then a second proposal answered with `POST /public/v1/ads/render-cuts/:id/failed` (tried once more, then stopped with "the render machine could not cut Video C"), and one with the worker off (stopped after the hour with "the render machine is offline") and "Propose without Video C"
 - [ ] C5: check #15, #26, #34 and the mobile column in a browser with the Doop design (loss banner "Turn off and propose V2", the campaign page's proposal banner, Cancel, Try again, Reconnect, Propose without, Open the editor)
+- [ ] C5: check #6 and #9 and the mobile column in a browser with the Doop design (#6: off box and "Open V1 telemetry" landing on the Telemetry tab, findings in 3 columns, the "What changes" table with its pills, the variants grid, Discard, Approve over the limit; #9: tags and "The agent wrote … Restore" on a copy, Replace and Add from Media, the budget Restore, "Your edits" with Undo, Save changes, Rewrite proposal, Approve with unsaved edits)
 
 ## Known open items (accepted, can wait)
 
@@ -226,4 +227,8 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: a ready proposal's LIMITS line is counted by the view from the copies of now (a V2 finished by hand never ran LIMITS, and an edit changes the count); the stored step is left as it was.
 - C5: a proposal stopped at CUT before its first try was stored (an error before `requestCut` wrote the cut) has no cut in the view, so #34 cannot name the video: it offers "Propose without the video".
 - C5: #15's cut line reads "Rendered locally." without C5-12's "about {{minutes}} minutes": nothing in the view says how long a cut takes.
-- C5: until #6 and #9 are built, a READY proposal and its editor route show one line ("V2 proposal: ready to review") with the way back to the campaign.
+- C5: #6 and #9 leave out the frames' Approvals sentences ("This proposal is also waiting as a card in Approvals…", "The card in Approvals is updated when you save…") until C6; #6's cut line reads "A 10 second cut of Video A, rendered locally." without the frame's "in 4 min", and the carried-over note is C5-12's ("v2-01 carried over from V1. Results start again from zero."), not the frame's reason why.
+- C5: approving V2 says NO_ACCOUNT in a toast ("Connect an ad account first"), not the campaign page's banner with the Connections link; an answer from Start after the switch (blocking checks, SYNC_UNAVAILABLE) is a toast and then the campaign page, where Start shows again.
+- C5: "Rewrite proposal" and "Approve and launch V2" in #9 save the unsaved edits first, so "keeps the lines you edited by hand" holds for what was just typed; Save changes goes back to #6.
+- C5: "Open V1 telemetry" opens `/ads/[id]?tab=telemetry`; the campaign page reads `tab=telemetry` once, as its first tab.
+- C5: #9's "Your edits" shows a changed copy as the whole old and new text ("“…” became “…”"), not only the words that changed as the frame does.

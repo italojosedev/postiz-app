@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   mobile: false,
   limits: undefined as any,
   id: 'c1',
+  search: '',
   campaign: {
     data: undefined as any,
     error: undefined as any,
@@ -48,6 +49,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
   useParams: () => ({ id: state.id }),
+  useSearchParams: () => new URLSearchParams(state.search),
 }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: any) => (
@@ -147,6 +149,7 @@ const approved = () => {
 beforeEach(() => {
   state.mobile = false;
   state.limits = undefined;
+  state.search = '';
   state.campaign = { data: undefined, error: undefined, isLoading: false };
 });
 
@@ -830,6 +833,35 @@ describe('AdsDetail', () => {
     fireEvent.click(screen.getByText('Variants'));
     expect(metricsHook).toHaveBeenLastCalledWith('c1', '7d');
     expect(screen.getAllByTestId('variant-cell')).toHaveLength(6);
+  });
+
+  it('?tab=telemetry opens the Telemetry tab', () => {
+    state.search = 'tab=telemetry';
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'PAUSED',
+          deployments: [
+            {
+              platform: 'META',
+              account: { id: 'a1', name: 'Gamelo', status: 'CONNECTED' },
+              dailyBudgetCents: 4000,
+              nativeType: 'OUTCOME_SALES',
+              texts: [],
+              interests: [],
+              syncStatus: 'SYNCED',
+              syncError: null,
+              syncedAt: null,
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Telemetry').getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+    expect(screen.queryAllByTestId('variant-cell')).toHaveLength(0);
   });
 
   it('the Platforms tab is on mobile too', () => {

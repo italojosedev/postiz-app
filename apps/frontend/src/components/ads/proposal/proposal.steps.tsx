@@ -34,7 +34,7 @@ import { usePlatformList } from '@gitroom/frontend/components/ads/detail/telemet
 import { useNativeTypeLabels } from '@gitroom/frontend/components/ads/detail/platforms.tab';
 import { MobileProposal } from '@gitroom/frontend/components/ads/proposal/mobile.proposal';
 
-const buttons = {
+export const buttons = {
   primary:
     'h-[44px] whitespace-nowrap rounded-[8px] bg-btnPrimary px-[20px] text-[14px] font-medium text-white disabled:opacity-50',
   ai: 'h-[44px] whitespace-nowrap rounded-[8px] bg-ai px-[20px] text-[14px] font-medium text-white disabled:opacity-50',
@@ -957,13 +957,10 @@ export const ProposalSteps: FC<{
 
   if (mobile) {
     return (
-      <MobileProposal
-        header={header}
-        banner={banner}
-        steps={stepsCard}
-        aside={aside}
-        actions={actionButtons}
-      />
+      <MobileProposal header={header} banner={banner} actions={actionButtons}>
+        {stepsCard}
+        {aside}
+      </MobileProposal>
     );
   }
 

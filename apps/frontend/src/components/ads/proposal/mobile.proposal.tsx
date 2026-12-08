@@ -3,21 +3,21 @@
 import { FC, ReactNode } from 'react';
 
 // #19 / #30 (C5-12): the cards of the proposal stacked in one column, in the
-// order of the desktop frames, and a footer that stays on screen
+// order of the desktop frames, and a footer that stays on screen. The cards
+// are the steps of a working proposal, or the review (#6) and the editor (#9)
+// of a ready one
 export const MobileProposal: FC<{
   header: ReactNode;
-  banner: ReactNode;
-  steps: ReactNode;
-  aside: ReactNode;
+  banner?: ReactNode;
   actions: ReactNode;
-}> = ({ header, banner, steps, aside, actions }) => {
+  children: ReactNode;
+}> = ({ header, banner, actions, children }) => {
   return (
     <div className="flex flex-1 flex-col text-newTextColor">
       <div className="flex flex-col gap-[16px] px-[16px] pb-[24px] pt-[12px]">
         {header}
         {banner}
-        {steps}
-        {aside}
+        {children}
       </div>
       <div
         data-testid="ads-proposal-footer"

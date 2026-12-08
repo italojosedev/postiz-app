@@ -3,7 +3,7 @@
 import { FC, ReactNode, useState } from 'react';
 import dayjs from 'dayjs';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useSWRConfig } from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -76,6 +76,7 @@ const SummaryCard: FC<{ label: string; value: string }> = ({
 export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const t = useT();
   const router = useRouter();
+  const search = useSearchParams();
   const toaster = useToaster();
   const mobile = useIsMobile();
   const { mutate } = useSWRConfig();
@@ -87,8 +88,9 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const [busy, setBusy] = useState(false);
   const [failedChecks, setFailedChecks] = useState<AdCheck[]>([]);
   const [noAccount, setNoAccount] = useState(false);
+  // ?tab=telemetry opens the results, as "Open V1 telemetry" of #6 does
   const [chosenTab, setTab] = useState<'VARIANTS' | 'PLATFORMS' | 'TELEMETRY'>(
-    'VARIANTS'
+    search?.get('tab') === 'telemetry' ? 'TELEMETRY' : 'VARIANTS'
   );
   const [range, setRange] = useState<AdRange>('7d');
 
