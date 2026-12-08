@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-04-ads-design.md`. Design: Doop canvas `qgnn0tOIMN`, page
 `1NcZxoESI9`. Updated as each step finishes.
 
-Last update: 2026-12-07
+Last update: 2026-12-08
 
 ## Overview
 
@@ -14,7 +14,7 @@ Last update: 2026-12-07
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
-| C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Plan written, waiting for approval, on `feat/ads-c4-alerts`. Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
+| C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done on `feat/ads-c4-alerts`, final review clean, waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
 
@@ -22,13 +22,13 @@ Last update: 2026-12-07
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | Data model, Telegram client, link repository | Done, review pending | |
-| 2 | Linking from Settings and the webhook | Done, review pending | |
-| 3 | Loss alert stays current; expired connection alert | Done, review pending | |
-| 4 | Delivering alerts in the app and on Telegram | Done, review pending | |
-| 5 | Answering alerts from the chat | Done, review pending | |
-| 6 | Telegram alerts in Settings (frontend) | Done, review pending | |
-| — | Final review of the whole branch, full test suite | Not started | |
+| 1 | Data model, Telegram client, link repository | Done, review clean; timeout and one `escape()` added in the final review | `1bdadcf3`, `1fa4a45c` |
+| 2 | Linking from Settings and the webhook | Done, 1 fix round; crypto `/start` code in the final review | `2ea41ebc`, `33558bc4`, `1fa4a45c` |
+| 3 | Loss alert stays current; expired connection alert | Done, review clean | `29a061ae` |
+| 4 | Delivering alerts in the app and on Telegram | Done, review clean; in-app text without money in the final review | `c7bbd356`, `1fa4a45c` |
+| 5 | Answering alerts from the chat | Done, review clean; honest "Try again" answer in the final review | `26ae6378`, `1fa4a45c` |
+| 6 | Telegram alerts in Settings (frontend) | Done, review clean | `5e68b483` |
+| — | Final review of the whole branch, full test suite | Done: 1 important (in-app text without money, user decision 2026-12-08) and 5 deferred items fixed, suite 121 / 1969 | `1fa4a45c` |
 
 ## C3 tasks (branch `feat/ads-c3-sales`)
 
@@ -160,6 +160,8 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C4: run the orchestrator with RUN_CRON and a real bot; watch one alert arrive in the app and in Telegram
 - [ ] C4: connect Telegram from Settings with a real bot and receive an alert
 - [ ] C4: press Keep running and Turn off only on a real alert message (needs the bot)
+- [ ] C4: create the "Postiz Ads" bot with @BotFather and set `TELEGRAM_ADS_TOKEN` and `TELEGRAM_ADS_BOT_NAME` on both the backend (linking, the webhook) and the orchestrator (it sends the alerts)
+- [ ] C4: a public `FRONTEND_URL` and `NEXT_PUBLIC_BACKEND_URL` are needed: the webhook is registered on the backend URL, and Telegram refuses URL buttons that are not public
 
 ## Known open items (accepted, can wait)
 
@@ -188,3 +190,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C3: a Stripe merchant who does not use Stripe Checkout is not tracked.
 - C3: a variant with a confirmed order but no metric row in the range is missing from the By variant breakdown (its order still counts in the campaign totals).
 - C3: a Mercado Pago chargeback the merchant later wins stays counted as a full refund (lowers ROAS, never inflates it).
+- C4: a loss alert closed as OFF because the sales source was disconnected silences the next one for up to 48 h after reconnecting.
+- C4: zero spend in the window closes an open loss alert as RECOVERED, which also silences the next one for up to 48 h.
+- C4: a retried hourly loss check that crosses an hour boundary can write a second open alert for the same campaign (a duplicate Telegram message and an open row nothing closes until the campaign stops). Basing the alert key on the previous alert (`losing-money:<campaign>:<last?.id ?? 'first'>`) would rule it out.
+- C4: the in-app ads notification carries no money (only the title, the campaign, account or organization name and the link), because notifications are org-wide and on the public API (user decision 2026-12-08). The amounts are in Telegram (linked admins only) and on the admin-only screens.
