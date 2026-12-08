@@ -31,7 +31,7 @@ export class PostToApprovalQueueTool implements AgentToolInterface {
       },
       description: `
 Send a post to the Approvals queue of the organization, where it waits as AWAITING until an admin approves it in the Postiz app (Approvals screen) or in another conversation. Nothing is published or scheduled now.
-Use it when this connection cannot approve (an API-key connection, or a member who is not an admin) or when the client does not confirm the post: integrationSchedulePostTool tells you when.
+Use it when this connection cannot approve (an API-key connection, or a member who is not an admin) or when the client wants the post to wait for an admin: integrationSchedulePostTool tells you when. If the client cancels, create nothing.
 An awaiting post holds one plain text and at most one image for all its channels, with no comments and no channel settings. A richer post (several images, comments, a channel that needs settings such as a Pinterest board) must be approved now with integrationSchedulePostTool by an admin connected with OAuth, or simplified.
 Show the client the text, image, channels and date before sending it.
 The result is { campaign, approvalsUrl } with the awaiting post and the link to the Approvals screen, or { errors } explaining why nothing was created.
