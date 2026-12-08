@@ -55,7 +55,8 @@ export class SetupStatusTool implements AgentToolInterface {
       description: `
 Get what the organization still has to configure: the brand, the channels and the ad accounts, and the next step.
 Call it at the start of each conversation, and onboard only what is missing, in this order: brand, channels, ad accounts.
-"nextStep" is the first thing missing ("done" when nothing is). Ad accounts can only be connected by an admin of the organization, "needs_admin" means this connection cannot see them.
+"nextStep" is the first thing missing ("done" when nothing is). Ad accounts can only be connected by an admin of the organization, "needs_admin" means this connection cannot see them: it never blocks "nextStep", mention once that an admin can connect them and do not insist.
+Ad accounts are optional: do not push them on an organization that does not want to run ads.
 `,
       inputSchema: z.object({}),
       outputSchema: z.object({
@@ -144,10 +145,11 @@ Call it at the start of each conversation, and onboard only what is missing, in 
           }
         }
 
+        // only an admin who can connect one is asked for it: needs_admin and
+        // not_available never block the setup
         const adAccountsPending =
-          adAccounts.state === 'needs_admin' ||
-          (adAccounts.state === 'ok' &&
-            !adAccounts.accounts.some((a) => a.status === 'CONNECTED'));
+          adAccounts.state === 'ok' &&
+          !adAccounts.accounts.some((a) => a.status === 'CONNECTED');
 
         return {
           brand: {

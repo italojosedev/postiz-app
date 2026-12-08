@@ -17,6 +17,12 @@ describe('MCP_INSTRUCTIONS', () => {
     expect(MCP_INSTRUCTIONS).toContain('OAuth');
   });
 
+  it('never insists on a step that needs an admin', async () => {
+    const { MCP_INSTRUCTIONS } = await import('./start.mcp');
+    expect(MCP_INSTRUCTIONS).toContain('needs an admin');
+    expect(MCP_INSTRUCTIONS).toContain('without insisting');
+  });
+
   it('is given to every MCPServer', () => {
     const source = readFileSync(join(__dirname, 'start.mcp.ts'), 'utf8');
     const servers = source.split('new MCPServer(').slice(1);

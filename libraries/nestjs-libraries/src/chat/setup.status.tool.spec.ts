@@ -121,20 +121,21 @@ describe('setupStatusTool', () => {
     expect(out.channels.items[0].name).toBe('Custom');
   });
 
-  it('without a user the ad accounts need an admin', async () => {
+  it('an API-key connection with the brand and channels complete is done, the ad accounts need an admin', async () => {
     const out = await call();
 
     expect(out.adAccounts).toEqual({ state: 'needs_admin' });
-    expect(out.nextStep).toBe('ad_accounts');
+    expect(out.nextStep).toBe('done');
     expect(accounts.forOrganization).not.toHaveBeenCalled();
   });
 
-  it('a user who is not an admin needs an admin', async () => {
+  it('a user who is not an admin needs an admin and is never blocked by it', async () => {
     accounts.forOrganization.mockResolvedValue(null);
 
     const out = await call('u1');
 
     expect(out.adAccounts).toEqual({ state: 'needs_admin' });
+    expect(out.nextStep).toBe('done');
   });
 
   it('without an available provider the ad accounts are not available and never block', async () => {
