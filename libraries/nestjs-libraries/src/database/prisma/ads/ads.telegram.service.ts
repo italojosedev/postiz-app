@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AdAlertKind } from '@prisma/client';
-import { timingSafeEqual } from 'crypto';
+import { randomBytes, timingSafeEqual } from 'crypto';
 import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.repository';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
-import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import {
+  AdsTelegramClient,
+  escape,
+} from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
@@ -22,6 +24,7 @@ const CANNOT = 'You cannot change this campaign.';
 const DONE = 'Done';
 const CLOSED = 'This alert is closed.';
 const TRYING = 'Trying again now.';
+const NOT_TRYING = 'Could not try now. Postiz tries again every hour.';
 
 // The buttons the alerts carry (ads.alerts.service.ts): ad:<alertId>:<K|T|R>
 const BUTTON = /^ad:([^:]+):([KTR])$/;
@@ -51,14 +54,6 @@ interface TelegramUpdate {
   message?: unknown;
   callback_query?: unknown;
 }
-
-// The "chose" line is sent as HTML: the name is escaped
-const escape = (text: string) =>
-  text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 
 // Only the kind of the error: its message may carry what was sent
 const errorName = (err: unknown) =>
@@ -103,7 +98,9 @@ export class AdsTelegramService {
       return { reason: 'DISABLED' };
     }
 
-    const code = makeId(32);
+    // the code links a chat to the user, so it is not guessable: 32
+    // characters of A-Za-z0-9_-, inside Telegram's 64 for a start parameter
+    const code = randomBytes(24).toString('base64url');
     await this._adsTelegramRepository.newCode(
       userId,
       code,
@@ -261,8 +258,10 @@ export class AdsTelegramService {
     if (action === 'R') {
       // not found unless the user administers its organization
       await this._adsService.get(link.userId, campaignId);
-      await this._adsSyncService.request(campaignId);
-      return TRYING;
+      // false when the sync could not be asked for (Temporal is down)
+      return (await this._adsSyncService.request(campaignId))
+        ? TRYING
+        : NOT_TRYING;
     }
 
     const { choice, label } = CHOICES[action as keyof typeof CHOICES];
@@ -282,6 +281,7 @@ export class AdsTelegramService {
         if (typeof messageId === 'number') {
           await this._adsTelegramClient.closeButtons(chatId, messageId);
         }
+        // the "chose" line is sent as HTML: the name is escaped
         await this._adsTelegramClient.send(
           chatId,
           `${escape(link.user.name || 'Someone')} chose “${label}”.`,

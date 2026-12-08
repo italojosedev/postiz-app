@@ -50,6 +50,8 @@ describe('AdsTelegramService', () => {
   let service: AdsTelegramService;
   let fetchMock: ReturnType<typeof vi.fn>;
   let requested: string[];
+  // what AdsSyncService.request answers: false when Temporal is down
+  let syncAsked: boolean;
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
@@ -61,7 +63,7 @@ describe('AdsTelegramService', () => {
       request: async (id: string) => {
         requested.push(id);
 
-        return true;
+        return syncAsked;
       },
     } as unknown as AdsSyncService;
     const ads = new AdsService(
@@ -98,6 +100,7 @@ describe('AdsTelegramService', () => {
     fetchMock = vi.fn(reply);
     vi.stubGlobal('fetch', fetchMock);
     requested = [];
+    syncAsked = true;
   });
 
   afterEach(async () => {
@@ -314,7 +317,7 @@ describe('AdsTelegramService', () => {
   it('link is refused when the bot is not configured', async () => {
     const url = (await service.link(ctx.a.admin)) as { url: string };
     expect(url.url).toMatch(
-      /^https:\/\/t\.me\/postiz_ads_bot\?start=[A-Za-z0-9]{32}$/
+      /^https:\/\/t\.me\/postiz_ads_bot\?start=[A-Za-z0-9_-]{32}$/
     );
 
     delete process.env.TELEGRAM_ADS_BOT_NAME;
@@ -652,6 +655,27 @@ describe('AdsTelegramService', () => {
         {
           method: 'answerCallbackQuery',
           body: { callback_query_id: 'cb-1', text: 'Trying again now.' },
+        },
+      ]);
+    });
+
+    it('try again says so when the sync could not be asked for', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn(
+        AdAlertKind.TURN_OFF_FAILED
+      );
+      syncAsked = false;
+
+      await service.update(press(`ad:${alertId}:R`), SECRET);
+
+      expect(requested).toEqual([campaignId]);
+      expect(sent()).toEqual([
+        {
+          method: 'answerCallbackQuery',
+          body: {
+            callback_query_id: 'cb-1',
+            text: 'Could not try now. Postiz tries again every hour.',
+          },
         },
       ]);
     });

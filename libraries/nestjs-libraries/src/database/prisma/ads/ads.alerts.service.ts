@@ -5,6 +5,7 @@ import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma
 import {
   AdsTelegramButton,
   AdsTelegramClient,
+  escape,
 } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
@@ -20,6 +21,11 @@ export interface AdAlertMessage {
   title: string;
   body: string;
   buttons: AdsTelegramButton[][];
+  // C4-5: the in-app notification reaches every member of the organization
+  // and the public API, so it says what the alert is about and never an
+  // amount (user decision 2026-12-08). The name is plain text, '' when the
+  // title already carries it
+  inApp: { title: string; name: string };
 }
 
 // The data each kind of alert is written with (C2-8, C3-11, C4-8, C4-10)
@@ -40,26 +46,6 @@ interface PlatformData {
   platform: AdPlatform;
   accountName?: string;
 }
-
-// Telegram reads the message as HTML: every name is escaped
-const escape = (text: string) =>
-  text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-
-// The notification is plain text: the bold goes, the names come back as
-// they are, on one line
-const plain = (html: string) =>
-  html
-    .replace(/<\/?b>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 const money = (cents: number, currency: AdCurrency) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
@@ -98,7 +84,8 @@ export class AdsAlertsService {
   // C4-6: the copy of each kind. The body is Telegram HTML; the title is
   // plain and made bold when it is sent
   message(alert: AdAlertToDeliver): AdAlertMessage {
-    const org = escape(alert.organization.name);
+    const orgName = alert.organization.name;
+    const org = escape(orgName);
     const currency = alert.organization.adsCurrency;
     const campaignName = alert.campaign?.name ?? '';
     const campaign = escape(campaignName);
@@ -134,6 +121,7 @@ export class AdsAlertsService {
             ],
             [open],
           ],
+          inApp: { title: 'Campaign losing money', name: campaignName },
         };
       }
       case AdAlertKind.LIMIT_WARNING: {
@@ -165,6 +153,8 @@ export class AdsAlertsService {
           buttons: [
             [{ label: 'Open spending limits', url: url('/ads/limits') }],
           ],
+          // the title of the chat carries the percent
+          inApp: { title: 'Spending limit warning', name: orgName },
         };
       }
       case AdAlertKind.LIMIT_REACHED: {
@@ -182,6 +172,7 @@ export class AdsAlertsService {
             [{ label: 'Raise the limit in Postiz', url: url('/ads/limits') }],
             [{ label: 'See what ran', url: url('/ads') }],
           ],
+          inApp: { title: 'Spending limit reached', name: orgName },
         };
       }
       case AdAlertKind.TURN_OFF_FAILED: {
@@ -189,24 +180,28 @@ export class AdsAlertsService {
           (alert.data as unknown as PlatformData).platform
         );
         const platform = escape(platformName);
+        const title = `${campaignName} is still on at ${platformName}`;
         return {
-          title: `${campaignName} is still on at ${platformName}`,
+          title,
           body: `<b>${campaign}</b> of ${org} is off in Postiz, but ${platform} refused to turn it off, so it may still be spending there. Postiz tries again every hour.`,
           buttons: [[{ label: 'Try again', data: action('R') }], [open]],
+          inApp: { title, name: '' },
         };
       }
       case AdAlertKind.CONNECTION_EXPIRED: {
         const data = alert.data as unknown as PlatformData;
         const platformName = this._platform(data.platform);
         const platform = escape(platformName);
+        const title = `${platformName} needs to be connected again`;
         return {
-          title: `${platformName} needs to be connected again`,
+          title,
           body: `The access of Postiz to the ${platform} account <b>${escape(
             data.accountName ?? ''
           )}</b> of ${org} expired. Postiz cannot read its spend or turn its campaigns off until it is connected again.`,
           buttons: [
             [{ label: 'Reconnect in Postiz', url: url('/ads/connections') }],
           ],
+          inApp: { title, name: data.accountName ?? '' },
         };
       }
     }
@@ -247,13 +242,14 @@ export class AdsAlertsService {
         .find(
           (button): button is { label: string; url: string } => 'url' in button
         );
+      // C4-5: the title, what it is about and the link; the amounts stay
+      // in the chat of the admins and behind the admin-only screens
+      const { title, name } = message.inApp;
       try {
         await this._notificationService.inAppNotification(
           alert.organizationId,
-          message.title,
-          `${message.title}: ${plain(message.body)}${
-            first ? ` ${first.url}` : ''
-          }`,
+          title,
+          `${title}${name ? `: ${name}` : ''}.${first ? ` ${first.url}` : ''}`,
           false,
           false,
           'info'

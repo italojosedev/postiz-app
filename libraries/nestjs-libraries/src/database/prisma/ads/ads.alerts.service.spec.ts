@@ -231,6 +231,7 @@ describe('AdsAlertsService', () => {
           ],
           [{ label: 'Open in Postiz', url: `${FRONTEND}/ads/campaign-1` }],
         ],
+        inApp: { title: 'Campaign losing money', name: 'Summer sale' },
       });
     });
 
@@ -279,6 +280,7 @@ describe('AdsAlertsService', () => {
         buttons: [
           [{ label: 'Open spending limits', url: `${FRONTEND}/ads/limits` }],
         ],
+        inApp: { title: 'Spending limit warning', name: 'Acme' },
       });
     });
 
@@ -317,6 +319,7 @@ describe('AdsAlertsService', () => {
           ],
           [{ label: 'See what ran', url: `${FRONTEND}/ads` }],
         ],
+        inApp: { title: 'Spending limit reached', name: 'Acme' },
       });
 
       expect(
@@ -346,6 +349,7 @@ describe('AdsAlertsService', () => {
           [{ label: 'Try again', data: 'ad:alert-1:R' }],
           [{ label: 'Open in Postiz', url: `${FRONTEND}/ads/campaign-1` }],
         ],
+        inApp: { title: 'Summer sale is still on at Meta', name: '' },
       });
     });
 
@@ -368,6 +372,10 @@ describe('AdsAlertsService', () => {
             },
           ],
         ],
+        inApp: {
+          title: 'Google needs to be connected again',
+          name: 'Main account',
+        },
       });
     });
   });
@@ -482,9 +490,98 @@ describe('AdsAlertsService', () => {
     const [[, title, text, sendEmail, digest, type]] = inAppOf(ctx.a.id);
     expect(title).toBe('Spending limit reached');
     expect(text).toMatch(
-      /^Spending limit reached: Ads fixture .+ reached its \$500\.00 for \w+\. Postiz turned off 2 campaigns\. They come back on the 1st, or when an admin raises the limit\. https:\/\/app\.postiz\.test\/ads\/limits$/
+      /^Spending limit reached: Ads fixture .+\. https:\/\/app\.postiz\.test\/ads\/limits$/
     );
     expect([sendEmail, digest, type]).toEqual([false, false, 'info']);
+  });
+
+  // C4-5 (user decision 2026-12-08): notifications are org-wide and on the
+  // public API, so the in-app text carries no money, ROAS, percent or limit
+  it('the notification carries no amount, whatever the kind', async () => {
+    await ctx.prisma.organization.update({
+      where: { id: ctx.a.id },
+      data: { adsCurrency: AdCurrency.USD },
+    });
+    const org = (
+      await ctx.prisma.organization.findUniqueOrThrow({
+        where: { id: ctx.a.id },
+        select: { name: true },
+      })
+    ).name;
+    const campaignId = await ctx.seedCampaign(ctx.a.id, {
+      name: 'Summer sale',
+    });
+    // amounts, a percent or a ROAS, in any currency
+    const amount = /[$%€£]|R\$|ROAS|\d[.,]\d/;
+
+    // the text of the one alert of this kind, delivered now
+    const inAppText = async (
+      kind: AdAlertKind,
+      data: Prisma.InputJsonValue,
+      extra: Partial<Prisma.AdAlertUncheckedCreateInput> = {}
+    ) => {
+      inAppNotification.mockClear();
+      await seedAlert(ctx.a.id, kind, data, extra);
+      await service.deliver();
+      const [[, title, text]] = inAppOf(ctx.a.id);
+      expect(title).not.toMatch(amount);
+      return text as string;
+    };
+
+    const losing = await inAppText(
+      AdAlertKind.LOSING_MONEY,
+      {
+        roas: 0.62,
+        spentCents: 12000,
+        revenueCents: 7450,
+        currency: AdCurrency.USD,
+      },
+      { adCampaignId: campaignId }
+    );
+    expect(losing).toBe(
+      `Campaign losing money: Summer sale. ${FRONTEND}/ads/${campaignId}`
+    );
+    expect(losing).not.toMatch(amount);
+
+    const warning = await inAppText(AdAlertKind.LIMIT_WARNING, {
+      limitCents: 100000,
+      spentCents: 82000,
+      warnPercent: 80,
+      dailyCents: 5000,
+    });
+    expect(warning).toBe(
+      `Spending limit warning: ${org}. ${FRONTEND}/ads/limits`
+    );
+    expect(warning).not.toMatch(amount);
+
+    const reached = await inAppText(AdAlertKind.LIMIT_REACHED, {
+      limitCents: 100000,
+      spentCents: 100000,
+      campaigns: 3,
+    });
+    expect(reached).toBe(
+      `Spending limit reached: ${org}. ${FRONTEND}/ads/limits`
+    );
+    expect(reached).not.toMatch(amount);
+
+    const failed = await inAppText(
+      AdAlertKind.TURN_OFF_FAILED,
+      { platform: AdPlatform.META },
+      { adCampaignId: campaignId }
+    );
+    expect(failed).toBe(
+      `Summer sale is still on at Meta. ${FRONTEND}/ads/${campaignId}`
+    );
+    expect(failed).not.toMatch(amount);
+
+    const expired = await inAppText(AdAlertKind.CONNECTION_EXPIRED, {
+      platform: AdPlatform.META,
+      accountName: 'Main account',
+    });
+    expect(expired).toBe(
+      `Meta needs to be connected again: Main account. ${FRONTEND}/ads/connections`
+    );
+    expect(expired).not.toMatch(amount);
   });
 
   it('a blocked chat is unlinked', async () => {
@@ -591,7 +688,7 @@ describe('AdsAlertsService', () => {
     // the notification is plain text, so it shows the names as they are
     const [[, , text]] = inAppOf(ctx.a.id);
     expect(text).toBe(
-      `<b>Big</b> "sale" is still on at Meta: <b>Big</b> "sale" of A&B <Shop> is off in Postiz, but Meta refused to turn it off, so it may still be spending there. Postiz tries again every hour. ${FRONTEND}/ads/${campaignId}`
+      `<b>Big</b> "sale" is still on at Meta. ${FRONTEND}/ads/${campaignId}`
     );
   });
 });

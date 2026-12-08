@@ -1,7 +1,10 @@
 import { createHash } from 'crypto';
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
+import {
+  AdsTelegramClient,
+  escape,
+} from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 
 const TOKEN = '123456:SECRET-token';
 
@@ -119,6 +122,35 @@ describe('AdsTelegramClient', () => {
       ok: false,
       blocked: false,
     });
+  });
+
+  it('a call Telegram does not answer in 10 s is a failed send, not a throw', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const hung = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(hung.signal);
+    // like fetch, it rejects only when its signal aborts
+    fetchMock.mockImplementation(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          init.signal.addEventListener('abort', () =>
+            reject(new DOMException('The operation timed out.', 'TimeoutError'))
+          )
+        )
+    );
+
+    const result = client.send('42', 'x', []);
+    hung.abort();
+
+    expect(await result).toEqual({ ok: false, blocked: false });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+  });
+
+  it('escape keeps names from reading as HTML', () => {
+    expect(escape('<b>A&B</b> "sale"')).toBe(
+      '&lt;b&gt;A&amp;B&lt;/b&gt; &quot;sale&quot;'
+    );
   });
 
   it('the token never appears in a log', async () => {

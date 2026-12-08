@@ -95,7 +95,7 @@
 - **C4-5 What is delivered:**
   - **Which alerts:** every `AdAlert` with `deliveredAt = null`, `choice = null` and `createdAt ≥ now − 24 h`. Older ones are marked delivered without sending, so a deploy never floods chats.
   - **Claim:** each alert is claimed with `updateMany where { id, deliveredAt: null }` before sending.
-  - **In-app:** written with `inAppNotification(orgId, title, text, false, false, 'info')`. The text is `"{{title}}: {{body}} {{firstUrl}}"`.
+  - **In-app:** written with `inAppNotification(orgId, title, text, false, false, 'info')`. The text is `"{{title}}: {{name}}. {{firstUrl}}"`: only the alert title, the campaign, account or organization name and the link, with no spend, revenue, ROAS, percent or limit amount, for example `Campaign losing money: Summer Sale. https://…/ads/<campaignId>` (user decision 2026-12-08: no money in-app; notifications are org-wide and on the public API). The name is left out when the title already carries it (TURN_OFF_FAILED), and LIMIT_WARNING uses the title "Spending limit warning" because its chat title carries the percent. Telegram, which reaches linked admins only, keeps the full text.
 - **C4-6 The messages.** The title is bold, followed by a blank line and the body; names are HTML-escaped. Money is shown with `Intl.NumberFormat('en-US', { style: 'currency', currency })`, and ROAS is floored to one decimal like the screens. The bodies leave out the times the frames show, because Telegram shows the message time.
 
   | Kind | Title | Body | Buttons |

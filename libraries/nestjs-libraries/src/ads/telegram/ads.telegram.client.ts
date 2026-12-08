@@ -9,6 +9,17 @@ export type AdsTelegramSent = { ok: true } | { ok: false; blocked: boolean };
 
 const failed: AdsTelegramSent = { ok: false, blocked: false };
 
+// A call Telegram does not answer in time fails like any other
+const TIMEOUT = 10_000;
+
+// Telegram reads the messages as HTML: every name put in one is escaped
+export const escape = (text: string) =>
+  text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 // The "Postiz Ads" bot. It is not the channel bot of telegram.provider.ts:
 // this one works on a webhook, so the two cannot share a token.
 @Injectable()
@@ -90,6 +101,7 @@ export class AdsTelegramClient {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(TIMEOUT),
         }
       );
 
