@@ -22,7 +22,7 @@ describe('PostsRepository createOrUpdatePost approvedById', () => {
       new PrismaRepository<'tags'>(ctx.prisma),
       new PrismaRepository<'tagsPosts'>(ctx.prisma),
       new PrismaRepository<'errors'>(ctx.prisma),
-      {} as any
+      { decryptFields: async (integration: any) => integration } as any
     );
   });
 
@@ -46,7 +46,8 @@ describe('PostsRepository createOrUpdatePost approvedById', () => {
   const save = (
     state: 'draft' | 'schedule' | 'update',
     ids: string[] = [],
-    approvedById?: string
+    approvedById?: string,
+    batchId?: string
   ) =>
     repository.createOrUpdatePost(
       state,
@@ -57,7 +58,7 @@ describe('PostsRepository createOrUpdatePost approvedById', () => {
       'MCP',
       undefined,
       false,
-      undefined,
+      batchId,
       approvedById
     );
 
@@ -104,5 +105,54 @@ describe('PostsRepository createOrUpdatePost approvedById', () => {
       null,
       null,
     ]);
+  });
+
+  it('never returns approvedById from the queries that reach a response', async () => {
+    const batchId = `batch-${makeId(10)}`;
+    const { posts } = await save('schedule', [], ctx.a.admin, batchId);
+    const other = await save('schedule', [], ctx.a.admin, batchId);
+    const [first] = posts;
+
+    const post = await repository.getPost(first.id, true, ctx.a.id);
+    expect(post).not.toHaveProperty('approvedById');
+    expect(post!.childrenPost).toHaveLength(1);
+    expect(post!.childrenPost[0]).not.toHaveProperty('approvedById');
+
+    const group = await repository.getPostsByGroup(ctx.a.id, first.group);
+    expect(group).toHaveLength(2);
+    group.forEach((row) => expect(row).not.toHaveProperty('approvedById'));
+
+    const batch = await repository.getPostsByBatch(
+      ctx.a.id,
+      batchId,
+      first.group
+    );
+    expect(batch.map((row) => row.group)).toEqual([
+      other.posts[0].group,
+      other.posts[0].group,
+    ]);
+    batch.forEach((row) => expect(row).not.toHaveProperty('approvedById'));
+
+    const moved = await repository.changeDate(
+      ctx.a.id,
+      first.id,
+      '2030-05-08T10:00:00',
+      false
+    );
+    expect(moved).not.toHaveProperty('approvedById');
+
+    await ctx.prisma.post.update({
+      where: { id: first.id },
+      data: { releaseId: 'missing' },
+    });
+    const released = await repository.updateReleaseId(
+      first.id,
+      ctx.a.id,
+      'release-1'
+    );
+    expect(released).not.toHaveProperty('approvedById');
+
+    // the column itself is still written
+    expect((await rows([first.id]))[0].approvedById).toBe(ctx.a.admin);
   });
 });

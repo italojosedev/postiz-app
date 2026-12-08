@@ -60,9 +60,10 @@ import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.conte
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 
-type PostWithConditionals = Post & {
+// the approver stays out of the responses (the repository omits it)
+type PostWithConditionals = Omit<Post, 'approvedById'> & {
   integration?: Integration;
-  childrenPost: Post[];
+  childrenPost: Omit<Post, 'approvedById'>[];
 };
 
 @Injectable()

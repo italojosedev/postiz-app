@@ -156,7 +156,6 @@ model User {
   productUpdates        Product[]            @relation("productUpdatedBy")
   brandEditorGrants     BrandEditorGrant[]
   campaignDecisions     Campaign[]           @relation("campaignDecidedBy")
-  postApprovals         Post[]               @relation("postApprovedBy")
   adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
   adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
   adAccounts            AdAccount[]
@@ -524,6 +523,7 @@ model Post {
   submittedForOrganizationId String?
   approvedSubmitForOrder     APPROVED_SUBMIT_FOR_ORDER @default(NO)
   creationMethod             CreationMethod            @default(UNKNOWN)
+  // user id of who approved it in the conversation (MCP), no relation on purpose: adding a foreign key scans Post
   approvedById               String?
   lastMessageId              String?
   intervalInDays             Int?
@@ -541,7 +541,6 @@ model Post {
   childrenPost               Post[]                    @relation("parentPostId")
   submittedForOrder          Orders?                   @relation(fields: [submittedForOrderId], references: [id])
   submittedForOrganization   Organization?             @relation("submittedForOrg", fields: [submittedForOrganizationId], references: [id])
-  approvedBy                 User?                     @relation("postApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   tags                       TagsPosts[]
 
   @@index([group])
@@ -562,7 +561,6 @@ model Post {
   @@index([lastMessageId])
   @@index([createdAt])
   @@index([integrationId])
-  @@index([approvedById])
 }
 
 model Notifications {
