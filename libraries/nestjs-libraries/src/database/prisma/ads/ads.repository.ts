@@ -269,6 +269,46 @@ const orgLimitSelect = {
   adsWarnPercent: true,
 } satisfies Prisma.OrganizationSelect;
 
+// C6-1: a campaign as an Approvals card reads it: its live copies and assets
+// of every version, in order, and its READY proposal
+const waitingSelect = {
+  id: true,
+  status: true,
+  name: true,
+  objective: true,
+  platforms: true,
+  createdByAi: true,
+  version: true,
+  dailyBudgetCents: true,
+  pendingDailyBudgetCents: true,
+  updatedAt: true,
+  organization: { select: { id: true, name: true, adsCurrency: true } },
+  copies: {
+    where: { deletedAt: null as null },
+    orderBy: { position: 'asc' as const },
+    select: { version: true, text: true, enabled: true, pending: true },
+  },
+  assets: {
+    where: { deletedAt: null as null },
+    orderBy: { position: 'asc' as const },
+    select: {
+      version: true,
+      enabled: true,
+      pending: true,
+      kind: true,
+      media: { select: { path: true, thumbnail: true } },
+    },
+  },
+  proposals: {
+    where: { status: AdProposalStatus.READY },
+    select: { version: true, dailyBudgetCents: true, updatedAt: true },
+  },
+} satisfies Prisma.AdCampaignSelect;
+
+export type AdWaitingCampaign = Prisma.AdCampaignGetPayload<{
+  select: typeof waitingSelect;
+}>;
+
 // The files the media library shows: not deleted, not still being normalized
 const readyMedia = (orgId: string) => ({
   organizationId: orgId,
@@ -620,6 +660,32 @@ export class AdsRepository {
       },
       include: rowInclude,
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  // C6-1: the campaigns with something waiting for an admin, in one read:
+  // AWAITING_APPROVAL, a READY proposal, or running with changes waiting. A
+  // pending row of another version matches too, the caller keeps the ones of
+  // the campaign's version
+  waitingDecision(orgIds: string[]) {
+    return this._campaign.model.adCampaign.findMany({
+      where: {
+        organizationId: { in: orgIds },
+        deletedAt: null,
+        OR: [
+          { status: AdCampaignStatus.AWAITING_APPROVAL },
+          { proposals: { some: { status: AdProposalStatus.READY } } },
+          {
+            status: { in: liveStatuses },
+            OR: [
+              { pendingDailyBudgetCents: { not: null } },
+              { copies: { some: { pending: true, deletedAt: null } } },
+              { assets: { some: { pending: true, deletedAt: null } } },
+            ],
+          },
+        ],
+      },
+      select: waitingSelect,
     });
   }
 

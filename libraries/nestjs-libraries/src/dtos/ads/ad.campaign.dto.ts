@@ -246,6 +246,14 @@ export class AdListQueryDto {
   range?: AdRange;
 }
 
+// C6-1 GET /ads/approvals: absent means every organization the user
+// administers
+export class AdApprovalsQueryDto {
+  @IsOptional()
+  @IsString()
+  orgs?: string;
+}
+
 export class AdMediaQueryDto {
   @IsString()
   @IsNotEmpty()
@@ -368,6 +376,14 @@ export class AdProposalEditDto {
 export class AdProposalApproveDto {
   @IsDateString()
   expectedUpdatedAt: string;
+}
+
+// C6-2 POST /ads/:id/changes/approve: Approvals sends the campaign as its
+// card showed it; the Ads detail screen sends nothing
+export class AdChangesApproveDto {
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }
 
 // C5-8: why the local render worker could not cut a video

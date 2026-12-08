@@ -16,7 +16,7 @@ Last update: 2026-12-08
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
 | C5 | V2 proposals | Done, merged into `dev` (`5d746600`). Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
-| C6 | Approvals reads ad campaigns | Plan written on `feat/ads-c6-approvals`, waiting for the user's review. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
+| C6 | Approvals reads ad campaigns | In progress on `feat/ads-c6-approvals`. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
 
 ## C6 tasks (branch `feat/ads-c6-approvals`)
 
@@ -24,7 +24,7 @@ User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, 
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | What waits for a decision (backend) | Not started | |
+| 1 | What waits for a decision (backend) | Done, review pending | |
 | 2 | One limit line for Approvals (backend) | Not started | |
 | 3 | Ad items in Approvals on desktop | Not started | |
 | 4 | Ad cards in the mobile deck | Not started | |

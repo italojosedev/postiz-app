@@ -9,6 +9,8 @@ import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
 import {
+  AdApprovalsQueryDto,
+  AdChangesApproveDto,
   AdProposalApproveDto,
   AdProposalEditDto,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
@@ -45,6 +47,7 @@ describe('AdsController', () => {
     ['writeCopy', RequestMethod.POST, '/copies/write'],
     ['list', RequestMethod.GET, '/'],
     ['create', RequestMethod.POST, '/'],
+    ['approvals', RequestMethod.GET, '/approvals'],
     ['get', RequestMethod.GET, '/:id'],
     ['checks', RequestMethod.GET, '/:id/checks'],
     ['update', RequestMethod.PUT, '/:id'],
@@ -91,6 +94,7 @@ describe('AdsController', () => {
       '/check-landing',
       '/draft',
       '/copies/write',
+      '/approvals',
     ]) {
       const indexes = paths
         .map((path, index) => (path === fixed ? index : -1))
@@ -98,6 +102,57 @@ describe('AdsController', () => {
       expect(indexes.length).toBeGreaterThan(0);
       expect(Math.max(...indexes)).toBeLessThan(firstParam);
     }
+  });
+
+  it('GET /ads/approvals is not taken by /:id', () => {
+    const names = Object.getOwnPropertyNames(AdsController.prototype);
+    const pathOf = (name: string) =>
+      Reflect.getMetadata(
+        PATH_METADATA,
+        AdsController.prototype[name as keyof AdsController]
+      );
+    const methodOf = (name: string) =>
+      Reflect.getMetadata(
+        METHOD_METADATA,
+        AdsController.prototype[name as keyof AdsController]
+      );
+    const approvals = names.findIndex(
+      (name) =>
+        pathOf(name) === '/approvals' && methodOf(name) === RequestMethod.GET
+    );
+    const get = names.findIndex(
+      (name) => pathOf(name) === '/:id' && methodOf(name) === RequestMethod.GET
+    );
+
+    expect(approvals).toBeGreaterThan(-1);
+    expect(approvals).toBeLessThan(get);
+    expect(
+      Reflect.getMetadata(
+        'design:paramtypes',
+        AdsController.prototype,
+        'approvals'
+      )[1]
+    ).toBe(AdApprovalsQueryDto);
+  });
+
+  it('changes approve takes an optional expectedUpdatedAt', async () => {
+    const pipe = pipeFor('approveChanges', 2, 'body');
+    expect(
+      Reflect.getMetadata(
+        'design:paramtypes',
+        AdsController.prototype,
+        'approveChanges'
+      )[2]
+    ).toBe(AdChangesApproveDto);
+
+    expect(await pipe(undefined)).toBeInstanceOf(AdChangesApproveDto);
+    expect(
+      (await pipe({ expectedUpdatedAt: '2026-12-08T10:00:00.000Z' }))
+        .expectedUpdatedAt
+    ).toBe('2026-12-08T10:00:00.000Z');
+    expect(
+      (await messagesOf(pipe({ expectedUpdatedAt: 'yesterday' }))).length
+    ).toBe(1);
   });
 
   it('list rejects an unknown status', async () => {

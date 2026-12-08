@@ -30,6 +30,7 @@ import {
   AdDraftState,
   AdsRepository,
   AdRunningInput,
+  AdWaitingCampaign,
   assetKindOf,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
@@ -207,6 +208,32 @@ export type AdDecision =
   | { ok: false; reason: 'NO_ACCOUNT' }
   | { ok: false; reason: 'SYNC_UNAVAILABLE' };
 
+// C6-2: one decision waiting in Approvals. id is the campaign, for every Ads
+// endpoint; version, the budget, the copy, the image and the counts are what
+// approving commits (the proposal's version for PROPOSAL)
+export interface AdApprovalItem {
+  kind: 'CAMPAIGN' | 'PROPOSAL' | 'CHANGES';
+  key: string;
+  id: string;
+  organization: { id: string; name: string };
+  name: string;
+  currency: AdCurrency;
+  objective: AdObjective | null;
+  platforms: AdPlatform[];
+  createdByAi: boolean;
+  version: number;
+  dailyBudgetCents: number;
+  copy: string | null;
+  image: { path: string; thumbnail: string | null; kind: AdAssetKind } | null;
+  copies: number;
+  assets: number;
+  changes: { key: 'budget' | 'copies' | 'assets'; from: number; to: number }[];
+  // C6-4, null without a limit
+  remainingCents: number | null;
+  waitingSince: string;
+  expectedUpdatedAt: string;
+}
+
 // What a running edit changed, as short keys the screen translates:
 //   copy_off:<id> copy_on:<id> asset_off:<id> asset_on:<id>
 //   copy_edit:<id> budget_down audience   (applied right away)
@@ -376,6 +403,37 @@ export class AdsService {
 
   async get(userId: string, id: string) {
     return this._view(await this._allowedOrgIds(userId), id);
+  }
+
+  // C6-1: what waits for a decision of an admin, oldest first: campaigns
+  // awaiting approval, READY proposals and running campaigns with changes
+  // waiting (the "Changes waiting for approval" chip of Ads)
+  async approvals(
+    userId: string,
+    orgIds?: string[]
+  ): Promise<AdApprovalItem[]> {
+    const allowed = await this._allowedOrgIds(userId, orgIds);
+    const rows = await this._adsRepository.waitingDecision(allowed);
+    if (!rows.length) {
+      return [];
+    }
+
+    const limits = await this.limits(userId, [
+      ...new Set(rows.map(({ organization }) => organization.id)),
+    ]);
+    const remaining = new Map(
+      limits.map((limit) => [limit.organization.id, this.available(limit)])
+    );
+
+    return rows
+      .flatMap((row) =>
+        this._approvalItems(row, remaining.get(row.organization.id) ?? null)
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.waitingSince).getTime() -
+          new Date(b.waitingSince).getTime()
+      );
   }
 
   // The files an administrator can pick for the campaigns of an organization
@@ -835,10 +893,22 @@ export class AdsService {
 
   // The limit is checked against the budget that will run; an APPROVED or
   // ACTIVE campaign is already in the committed amount, a PAUSED one is not
-  async approveChanges(userId: string, id: string): Promise<AdDecision> {
+  // C6-2: Approvals sends the updatedAt its card showed, so changes saved
+  // after it loaded are not approved unseen
+  async approveChanges(
+    userId: string,
+    id: string,
+    expectedUpdatedAt?: string
+  ): Promise<AdDecision> {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
     this._assertRunning(campaign.status, 'approved');
+    if (
+      expectedUpdatedAt &&
+      campaign.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()
+    ) {
+      throw new ConflictException('The campaign changed, open it again.');
+    }
 
     const dailyCents =
       campaign.pendingDailyBudgetCents ?? campaign.dailyBudgetCents;
@@ -964,17 +1034,29 @@ export class AdsService {
     );
   }
 
+  // C6-4: what is left of the month once what is committed runs to its end;
+  // it may be negative. null without a limit
+  available(limit: AdLimitView): number | null {
+    if (limit.limitCents === null) {
+      return null;
+    }
+
+    return (
+      limit.limitCents -
+      limit.spentCents -
+      limit.committedDailyCents * limit.daysLeft
+    );
+  }
+
   // excludeCurrent: the daily budget of the campaign when it is already part
   // of committedDailyCents
   fits(limit: AdLimitView, newDailyCents: number, excludeCurrent = 0) {
-    if (limit.limitCents === null) {
+    const left = this.available(limit);
+    if (left === null) {
       return { fits: true, maxDailyCents: null };
     }
 
-    const available =
-      limit.limitCents -
-      limit.spentCents -
-      (limit.committedDailyCents - excludeCurrent) * limit.daysLeft;
+    const available = left + excludeCurrent * limit.daysLeft;
 
     return {
       fits: newDailyCents * limit.daysLeft <= available,
@@ -1634,6 +1716,137 @@ export class AdsService {
         proposal: proposals[row.id] ?? null,
       };
     });
+  }
+
+  // C6-2: the items of one campaign: a campaign waiting for approval, its
+  // READY proposal, and its changes waiting while it runs
+  private _approvalItems(
+    row: AdWaitingCampaign,
+    remainingCents: number | null
+  ): AdApprovalItem[] {
+    const ofVersion = (version: number) => ({
+      copies: row.copies.filter((copy) => copy.version === version),
+      assets: row.assets.filter((asset) => asset.version === version),
+    });
+    const enabled = <T extends { enabled: boolean }>(rows: T[]) =>
+      rows.filter((item) => item.enabled);
+    const item = (
+      kind: AdApprovalItem['kind'],
+      version: number,
+      dailyBudgetCents: number,
+      changes: AdApprovalItem['changes'],
+      updatedAt: Date
+    ): AdApprovalItem => {
+      const { copies, assets } = ofVersion(version);
+      const asset = enabled(assets)[0];
+
+      return {
+        kind,
+        key: `${kind}:${row.id}`,
+        id: row.id,
+        organization: { id: row.organization.id, name: row.organization.name },
+        name: row.name,
+        currency: row.organization.adsCurrency,
+        objective: row.objective,
+        platforms: row.platforms,
+        createdByAi: row.createdByAi,
+        version,
+        dailyBudgetCents,
+        copy: enabled(copies)[0]?.text ?? null,
+        image: asset
+          ? {
+              path: asset.media.path,
+              thumbnail: asset.media.thumbnail,
+              kind: asset.kind,
+            }
+          : null,
+        copies: enabled(copies).length,
+        assets: enabled(assets).length,
+        changes,
+        remainingCents,
+        waitingSince: updatedAt.toISOString(),
+        expectedUpdatedAt: updatedAt.toISOString(),
+      };
+    };
+    const items: AdApprovalItem[] = [];
+
+    if (row.status === AdCampaignStatus.AWAITING_APPROVAL) {
+      items.push(
+        item('CAMPAIGN', row.version, row.dailyBudgetCents, [], row.updatedAt)
+      );
+    }
+
+    // the rows that differ between the version that ran and the proposal
+    const [proposal] = row.proposals;
+    if (proposal) {
+      const ran = ofVersion(proposal.version - 1);
+      const next = ofVersion(proposal.version);
+      const from = {
+        budget: row.dailyBudgetCents,
+        copies: enabled(ran.copies).filter(({ pending }) => !pending).length,
+        assets: enabled(ran.assets).filter(({ pending }) => !pending).length,
+      };
+      const to = {
+        budget: proposal.dailyBudgetCents,
+        copies: enabled(next.copies).length,
+        assets: enabled(next.assets).length,
+      };
+      items.push(
+        item(
+          'PROPOSAL',
+          proposal.version,
+          proposal.dailyBudgetCents,
+          (['budget', 'copies', 'assets'] as const)
+            .filter((key) => from[key] !== to[key])
+            .map((key) => ({ key, from: from[key], to: to[key] })),
+          proposal.updatedAt
+        )
+      );
+    }
+
+    // the rule of the Ads "Changes waiting for approval" chip
+    const { copies, assets } = ofVersion(row.version);
+    const waiting = {
+      copies: copies.filter(({ pending }) => pending).length,
+      assets: assets.filter(({ pending }) => pending).length,
+    };
+    if (
+      RUNNING.includes(row.status) &&
+      (row.pendingDailyBudgetCents !== null || waiting.copies || waiting.assets)
+    ) {
+      const running = {
+        copies: enabled(copies).filter(({ pending }) => !pending).length,
+        assets: enabled(assets).filter(({ pending }) => !pending).length,
+      };
+      items.push(
+        item(
+          'CHANGES',
+          row.version,
+          row.pendingDailyBudgetCents ?? row.dailyBudgetCents,
+          [
+            ...(row.pendingDailyBudgetCents !== null
+              ? [
+                  {
+                    key: 'budget' as const,
+                    from: row.dailyBudgetCents,
+                    to: row.pendingDailyBudgetCents,
+                  },
+                ]
+              : []),
+            ...(['copies', 'assets'] as const)
+              .filter((key) => waiting[key])
+              .map((key) => ({
+                key,
+                from: running[key],
+                to: running[key] + waiting[key],
+              })),
+          ],
+          row.updatedAt
+        )
+      );
+    }
+
+    return items;
   }
 
   private _losingMoneyView(
