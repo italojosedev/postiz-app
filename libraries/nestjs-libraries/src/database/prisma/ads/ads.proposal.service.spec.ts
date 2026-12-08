@@ -446,7 +446,7 @@ describe('AdsProposalService', () => {
       workflowId: `ad_proposal_${proposal.id}`,
       taskQueue: 'main',
       workflowIdConflictPolicy: 'TERMINATE_EXISTING',
-      args: [{ proposalId: proposal.id, from: 1 }],
+      args: [{ proposalId: proposal.id, from: 1, runId: proposal.runId }],
     });
     expect(options.typedSearchAttributes).toBeDefined();
 
@@ -1852,16 +1852,91 @@ describe('AdsProposalService', () => {
         },
       },
     ]);
-    // a step of the run that ended changes nothing
-    expect(await proposals.finishRun(proposalId, runId)).toBe('stopped');
+    // the same step tried again writes nothing more
+    expect(await proposals.finishRun(proposalId, runId)).toBe('done');
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toHaveLength(1);
 
     // rewritten and ready again: no second alert
     await proposals.rewrite(ctx.a.admin, id, 'Shorter.');
+    // a step of the run that ended changes nothing
+    expect(await proposals.finishRun(proposalId, runId)).toBe('stopped');
     const again = await proposalOf(id);
     await writeAll(proposalId, again.runId);
     expect(await proposals.limits(proposalId, again.runId)).toBe('done');
     expect(await proposals.finishRun(proposalId, again.runId)).toBe('done');
     expect((await proposalOf(id)).status).toBe(AdProposalStatus.READY);
     expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toHaveLength(1);
+  });
+
+  it('a ready alert that could not be written is written when the step is tried again', async () => {
+    const id = await losing();
+    const { id: proposalId, runId } = await off(id);
+    agent();
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    expect(await writeAll(proposalId, runId)).toEqual(['kept']);
+    expect(await proposals.limits(proposalId, runId)).toBe('done');
+
+    // READY is written, then the alert fails: Temporal tries the call again
+    vi.spyOn(ctx.repository, 'saveAlert').mockRejectedValueOnce(
+      new Error('connection lost')
+    );
+    await expect(proposals.finishRun(proposalId, runId)).rejects.toThrow(
+      'connection lost'
+    );
+    expect((await proposalOf(id)).status).toBe(AdProposalStatus.READY);
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toHaveLength(0);
+
+    expect(await proposals.finishRun(proposalId, runId)).toBe('done');
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toMatchObject([
+      {
+        key: `proposal-ready:${proposalId}`,
+        data: { proposalId, version: 2, dailyCents: 4000 },
+      },
+    ]);
+  });
+
+  it('a copy that times out stops the proposal at COPIES', async () => {
+    const id = await losing(undefined, { copies: threeCopies });
+    const { id: proposalId, runId } = await off(id);
+    agent(threeActions, copyText);
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    expect(await proposals.writeCopy(proposalId, runId, 0)).toBe('kept');
+
+    // what the workflow does when adProposalCopy times out: it stops the
+    // proposal at the step it was doing
+    expect(await proposals.stop(proposalId, runId, 4, 'TIMEOUT')).toBe('done');
+
+    const stopped = await proposalOf(id);
+    expect(stopped.status).toBe(AdProposalStatus.STOPPED);
+    expect(stopped.failure).toMatchObject({
+      step: 4,
+      key: 'COPIES',
+      platform: null,
+      reason: 'TIMEOUT',
+    });
+    // V1 is off: its steps stay DONE, and the alert says nothing is spent
+    expect(stopped.steps).toMatchObject([
+      { key: 'OFF', state: 'DONE' },
+      { key: 'OFF', state: 'DONE' },
+      { key: 'READ', state: 'DONE' },
+      { key: 'COPIES', state: 'FAILED' },
+      { key: 'CUT', state: 'SKIPPED' },
+      { key: 'LIMITS', state: 'NEXT' },
+    ]);
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_FAILED)).toMatchObject([
+      { data: { state: 'STOPPED', step: 4, key: 'COPIES', notOff: [] } },
+    ]);
+
+    // Try again goes on from the copies, never turns V1 off again
+    await proposals.retry(ctx.a.admin, id);
+    const retried = await proposalOf(id);
+    expect(started().at(-1)![1]).toMatchObject({
+      args: [{ proposalId, from: 4, runId: retried.runId }],
+    });
+    expect(
+      (retried.steps as { key: string; state: string }[])
+        .filter(({ key }) => key === 'OFF')
+        .map(({ state }) => state)
+    ).toEqual(['DONE', 'DONE']);
   });
 });

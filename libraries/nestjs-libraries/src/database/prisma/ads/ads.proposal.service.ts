@@ -852,7 +852,9 @@ export class AdsProposalService {
   }
 
   // The agent's run is done: READY. PROPOSAL_READY is written the first time
-  // only (its key is the proposal's), so a rewrite is not told again
+  // only (its key is the proposal's), so a rewrite is not told again. A call
+  // tried again after its READY was written (the alert failed) writes the
+  // alert, like offDone
   async finishRun(
     proposalId: string,
     runId: string
@@ -860,8 +862,11 @@ export class AdsProposalService {
     const proposal = await this._change(
       proposalId,
       runId,
-      [AdProposalStatus.WORKING],
-      () => ({ status: AdProposalStatus.READY })
+      [AdProposalStatus.WORKING, AdProposalStatus.READY],
+      (row) =>
+        row.status === AdProposalStatus.WORKING
+          ? { status: AdProposalStatus.READY }
+          : null
     );
     const campaign = proposal ? await this._campaign(proposal) : null;
     if (!proposal || !campaign) {
@@ -1709,7 +1714,7 @@ ${v1.assets
         workflowId: workflowIdOf(proposal.id),
         taskQueue: 'main',
         workflowIdConflictPolicy: 'TERMINATE_EXISTING',
-        args: [{ proposalId: proposal.id, from }],
+        args: [{ proposalId: proposal.id, from, runId: proposal.runId }],
         typedSearchAttributes: new TypedSearchAttributes([
           { key: organizationId, value: proposal.organizationId },
         ]),
