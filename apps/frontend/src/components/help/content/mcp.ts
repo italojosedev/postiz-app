@@ -20,7 +20,8 @@ Cada conexão pertence a **uma organização**: o login por OAuth ou a chave de 
 - Listar canais e clientes, e gerar o link para conectar um novo canal.
 - Listar a biblioteca de mídia e enviar imagens e vídeos a partir de uma URL ou do seu computador.
 - Gerar imagens e vídeos com IA (essas ferramentas só aparecem nas URLs diretas, não no conector do diretório do Claude).
-- Listar, criar, editar e excluir posts (rascunho, agendado ou imediato).
+- Listar, criar, editar e excluir posts (rascunho, agendado ou imediato). Agendar e publicar pedem uma segunda confirmação de um administrador; os demais enviam o post para a fila de Aprovações.
+- Ver os posts em espera na fila de Aprovações e aprová-los na conversa, com confirmação dupla (somente administradores, por OAuth).
 - Consultar as métricas de canais e de posts.
 - Transformar um vídeo longo do YouTube em cortes curtos (clipping).
 - Mostrar a um administrador as contas de ads conectadas e o link para conectar outra.
@@ -30,27 +31,32 @@ A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/hel
 ## O que está chegando
 
 > [!NOTE]
-> Tudo o que está nesta seção está marcado como **Em breve**. Ainda não está disponível: o Claude não faz isso hoje.
+> Tudo o que está nesta seção está marcado como **Em breve**. Ainda não está disponível: o Claude não faz isso hoje. A aprovação de posts já funciona e está descrita acima e em [O que o MCP pode fazer](/help/mcp-acoes).
 
 - **Criar a arte** dos posts com o logo, as cores e as fontes da marca.
-- **Posts com aprovação**: aprovar na conversa, com confirmação dupla, ou deixar na fila de Aprovações.
 - **Ads**: listar campanhas, criar rascunhos para um administrador aprovar e pausar campanhas.
 
 ## Permissões
 
-A tabela abaixo mostra o que cada tipo de conexão pode fazer, incluindo o que chega com os recursos Em breve. Hoje o Claude agenda e publica direto; quando a aprovação chegar (Em breve), agendar e publicar pelo MCP passarão a seguir esta tabela.
+A tabela abaixo mostra o que cada tipo de conexão pode fazer, incluindo o que chega com os recursos Em breve (arte e ads).
+
+> [!WARNING]
+> As conexões por MCP não agendam nem publicam mais na primeira chamada: o Claude mostra um resumo do post e pede uma segunda confirmação, mesmo que você diga que o post já está aprovado. Conexões por chave de API e membros que não são administradores não conseguem agendar nem publicar pelo Claude: o post vai para a fila de Aprovações, em espera, até um administrador aprovar. Rascunhos continuam como antes, sem confirmação.
 
 | Ação pelo MCP | Conexão OAuth, administrador | Conexão OAuth, outro membro | Conexão por chave de API |
 |---|---|---|---|
 | Ler status da configuração, marca, canais, mídia, posts e métricas | Sim | Sim | Sim |
-| Criar rascunhos (disponível hoje); gerar arte e enviar um post para a fila de Aprovações (Em breve) | Sim | Sim | Sim |
-| Aprovar um post na conversa ou aprovar um post em espera (Em breve) | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
+| Criar rascunhos e enviar um post para a fila de Aprovações; gerar arte (Em breve) | Sim | Sim | Sim |
+| Agendar ou publicar um post na hora, com confirmação dupla na conversa | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
+| Ver e aprovar um post em espera na fila de Aprovações, com confirmação dupla | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
 | Editar a Central da Marca (voz, posicionamento, público, cores, fontes e produtos) | Conforme a permissão de editor da marca, como no app | Conforme a permissão de editor da marca | Não: o Claude pede para reconectar com OAuth ou editar no app |
 | Ver as contas de ads conectadas | Sim | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: listar, ver resultados, criar rascunho e pausar (Em breve) | Sim, a pausa com confirmação dupla | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: aprovar, iniciar, retomar e mudar o limite | Nunca pelo MCP, só no app | Nunca pelo MCP | Nunca pelo MCP |
 
 Aprovar um post na conversa segue a mesma regra da tela de Aprovações, então o MCP nunca é um caminho para contornar quem pode aprovar.
+
+Canais que exigem configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila de Aprovações hoje. Para esses canais, um administrador aprova na hora, na conversa, ou o post é criado no calendário.
 
 ## Próximos passos
 
@@ -111,7 +117,7 @@ claude mcp add --transport http postiz {{MCP_URL}}/mcp --header "Authorization: 
 \`\`\`
 
 > [!WARNING]
-> As conexões por chave de API não editam a marca nem veem as contas de ads, e, quando a aprovação chegar (Em breve, veja [MCP e Claude](/help/mcp)), também não aprovarão posts nem mexerão em campanhas. Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
+> As conexões por chave de API não editam a marca nem veem as contas de ads, não agendam nem publicam posts (o post vai para a fila de Aprovações, em espera, até um administrador aprovar) e não aprovam posts em espera. Também não mexem em campanhas (Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
 
 ## Teste a conexão
 
@@ -184,11 +190,11 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
 |---|---|---|---|---|
 | Listar posts entre duas datas | "O que está agendado para a semana que vem?" | \`postsListTool\` | Disponível | — |
-| Criar um rascunho, agendar ou publicar agora | "Agende um post no Instagram amanhã às 10h" | \`integrationSchedulePostTool\` | Disponível | — |
+| Criar um rascunho, agendar ou publicar agora (rascunho sem confirmação; agendar e publicar pedem a segunda confirmação) | "Agende um post no Instagram amanhã às 10h" | \`integrationSchedulePostTool\` | Disponível | dupla, na conversa |
 | Alterar as configurações de um post que não foi publicado | "Mude o título do vídeo do YouTube" | \`postSettingsTool\` | Disponível | — |
 | Trocar as mídias de um post que não foi publicado | "Troque a imagem desse post" | \`postAttachmentsTool\` | Disponível | — |
 | Excluir um post | "Apague o post de ontem no LinkedIn" | \`deletePostTool\` | Disponível | — |
-| Aprovar um post na conversa | "Pode aprovar esse post" | — | Em breve | dupla, na conversa |
+| Aprovar um post na conversa, ao agendar ou publicar (somente administradores, por OAuth) | "Pode aprovar esse post" | \`integrationSchedulePostTool\` | Disponível | dupla, na conversa |
 | Enviar um post para a fila de Aprovações | "Deixe esse post aguardando aprovação" | \`postToApprovalQueueTool\` | Disponível | — |
 | Ver os posts que estão em espera na fila de Aprovações | "O que está aguardando aprovação?" | \`approvalsListTool\` | Disponível | — |
 | Aprovar depois um post que está em espera | "Aprove o post que ficou aguardando" | \`approvalApproveTool\` | Disponível | dupla, na conversa |
@@ -220,7 +226,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Transformar um vídeo longo do YouTube em cortes curtos com legenda | "Faça cortes deste vídeo: \`https://youtu.be/exemplo\`" | \`clippingTool\` | Disponível | — |
 | Acompanhar o clipping e pegar os cortes | "Como está o clipping?" | \`clippingStatusTool\` | Disponível | — |
 
-Hoje o Claude cria o post e o agenda ou publica na hora que você pedir. A confirmação dupla e a fila de Aprovações pelo MCP chegam com os recursos marcados como Em breve. Saiba mais em [MCP e Claude](/help/mcp).
+Ao agendar ou publicar, o Claude mostra um resumo e só executa depois de uma segunda confirmação de um administrador conectado por OAuth; o código da confirmação vale por 10 minutos, serve uma única vez e só para aquele post exato. Se a pessoa não é administrador, usa chave de API ou não confirma, o post vai para a fila de Aprovações. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila: um administrador aprova na hora, ou o post é criado no calendário. Saiba mais em [MCP e Claude](/help/mcp).
 `,
 };
 
@@ -257,7 +263,7 @@ Disponível hoje. O Claude usa \`brandContextTool\` e \`integrationSchedulePostT
 
 Hoje você pode gerar uma imagem com IA (\`generateImageTool\`) ou enviar a sua (\`uploadFromUrlTool\` ou \`uploadWidgetTool\`). A arte com a identidade da marca chega com a \`renderArtTool\`.
 
-## 4. Aprovar um post com confirmação dupla (Em breve)
+## 4. Aprovar um post com confirmação dupla
 
 > **Você:** Agende esse post para amanhã às 9h.
 >
@@ -267,15 +273,15 @@ Hoje você pode gerar uma imagem com IA (\`generateImageTool\`) ou enviar a sua 
 >
 > **Claude:** Agendado.
 
-Hoje o Claude agenda direto, sem esse resumo. Só administradores aprovam na conversa, e só em conexões por OAuth. Para os demais, o post vai para a fila de Aprovações como em espera.
+Disponível hoje. Só administradores aprovam na conversa, e só em conexões por OAuth, mesmo que você diga que o post já está aprovado. Para os demais, o post vai para a fila de Aprovações como em espera. Rascunhos não pedem confirmação.
 
-## 5. Enviar um post para a fila (Em breve)
+## 5. Enviar um post para a fila
 
 > **Você:** Deixe esse post aguardando aprovação.
 >
 > **Claude:** Enviei para a fila de Aprovações. Um administrador pode aprová-lo no app ou em outra conversa.
 
-Um post na fila tem um texto e uma imagem. Posts com textos diferentes por canal, várias mídias ou threads precisam ser aprovados na hora ou simplificados.
+Disponível hoje, com \`postToApprovalQueueTool\`. Um post na fila tem um texto e uma imagem para todos os canais. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila: um administrador os aprova na hora, na conversa, ou o post é criado no calendário. Depois, um administrador vê os posts em espera (\`approvalsListTool\`) e os aprova com confirmação dupla (\`approvalApproveTool\`).
 
 ## 6. Consultar métricas
 

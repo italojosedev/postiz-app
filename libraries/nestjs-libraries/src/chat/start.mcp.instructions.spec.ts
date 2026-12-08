@@ -23,6 +23,17 @@ describe('MCP_INSTRUCTIONS', () => {
     expect(MCP_INSTRUCTIONS).toContain('without insisting');
   });
 
+  it('explains the posting and approval flow', async () => {
+    const { MCP_INSTRUCTIONS } = await import('./start.mcp');
+    expect(MCP_INSTRUCTIONS).toContain('postToApprovalQueueTool');
+    expect(MCP_INSTRUCTIONS).toContain('approvalsListTool');
+    expect(MCP_INSTRUCTIONS).toContain('approvalApproveTool');
+    expect(MCP_INSTRUCTIONS).toContain('confirmationToken');
+    expect(MCP_INSTRUCTIONS).toContain('second confirmation');
+    expect(MCP_INSTRUCTIONS).toContain('even if they already said');
+    expect(MCP_INSTRUCTIONS).toContain('a draft is always free');
+  });
+
   it('is given to every MCPServer', () => {
     const source = readFileSync(join(__dirname, 'start.mcp.ts'), 'utf8');
     const servers = source.split('new MCPServer(').slice(1);

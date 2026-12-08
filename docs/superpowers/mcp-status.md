@@ -11,15 +11,32 @@ Last update: 2026-12-08
 |---|---|---|
 | 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). In `dev` (`781406bf`, 2026-12-08); in-browser QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
 | 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Done on `feat/mcp-assistant`: 5 tasks, final review fixes applied; in `dev` (`781406bf`, 2026-12-08); QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
-| 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Plan written, waiting for the user's review: `docs/superpowers/plans/2026-12-08-mcp-stage-3-posts-approval.md` |
-| 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
+| 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Done on `feat/mcp-assistant`: 5 tasks (below); QA pending. Plan: `docs/superpowers/plans/2026-12-08-mcp-stage-3-posts-approval.md` |
+| 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Next; needs its own plan |
 | 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
 
 ## Waiting on the user
 
-- Stage 3: review of the plan, including the new nullable column `Post.approvedById`.
+- Stage 3: QA of posting and approval through Claude (OAuth admin, OAuth member, API key); apply the nullable column `Post.approvedById` with `db push`.
+- Next: stage 4 (art) needs its own plan before any code.
 - Stage 1: in-browser QA of `/help`.
 - Stage 2: QA of the onboarding through Claude and the in-app agent.
+
+## Stage 3 tasks (branch `feat/mcp-assistant`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Single-use confirmation tokens for MCP actions | Done | `dc0690a6` |
+| 2 | `integrationSchedulePostTool` gated on MCP (preview, second confirmation, `Post.approvedById`) | Done | `124ef375`, fix `ef43942d` |
+| 3 | `postToApprovalQueueTool` (send a post to the Approvals queue) | Done | `1f37b195` |
+| 4 | `approvalsListTool` and `approvalApproveTool` | Done | `7d8e7e4e`, fix `136d061a` |
+| 5 | Server instructions, help pages, status | Done | see the commit `feat: tell Claude how posts are approved and document it` |
+
+Stage 3 decisions:
+- `Post.approvedById` is a plain nullable column (no relation), applied with `db push`.
+- Channels whose provider has required settings (X, Instagram, Reddit, YouTube, TikTok, Pinterest and similar) are refused for the Approvals queue; an admin approves them on the spot or creates the post in the calendar.
+- Approval is admin-only on OAuth (active ADMIN/SUPERADMIN of the connected org); API keys and other members send posts to the queue. Approve and list only touch campaigns of the connected organization.
+- Confirmation token: 10 minutes, single use, bound to the exact payload. `draft` stays free; in-app chat is unchanged.
 
 ## Stage 2 tasks (branch `feat/mcp-assistant`)
 

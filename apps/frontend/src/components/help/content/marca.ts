@@ -266,7 +266,7 @@ O vídeo das campanhas é renderizado por um worker local. Se ele não avisou qu
 
 ## Pelo Claude
 
-Aprovar um post pela conversa com o Claude, com confirmação dupla, é **Em breve** e seguirá a mesma regra de quem pode aprovar. Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
+Os posts enviados pelo Claude para a fila aparecem aqui como **Awaiting approval**, com um texto e uma imagem para todos os canais. Um administrador pode aprová-los nesta tela ou em outra conversa com o Claude (conexão por OAuth de um administrador, com confirmação dupla), com a mesma regra de quem pode aprovar. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila. Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
 `,
 };
 
