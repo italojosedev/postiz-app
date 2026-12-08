@@ -148,7 +148,8 @@ export const buildAdsProposals = (prisma: PrismaService) =>
   new AdsProposalRepository(
     new PrismaRepository<'adProposal'>(prisma),
     new PrismaRepository<'adAsset'>(prisma),
-    new PrismaTransaction(prisma)
+    new PrismaTransaction(prisma),
+    new PrismaRepository<'adCopy'>(prisma)
   );
 
 export const buildAdsSales = (prisma: PrismaService) =>

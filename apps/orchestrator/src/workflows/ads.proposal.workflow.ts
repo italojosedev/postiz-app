@@ -23,12 +23,25 @@ const {
   adProposalHold,
   adProposalOffDone,
   adProposalStop,
+  adProposalLimits,
+  adProposalFinishRun,
   adDeliverAlerts,
 } = proxyActivities<AdsActivity>({
   startToCloseTimeout: '1 minute',
   taskQueue: 'main',
   retry: {
     maximumAttempts: 3,
+  },
+});
+
+// C5-5, C5-6: the agent asks the model twice at most in one call, and a
+// call is not tried again: it stops the proposal itself when the model
+// fails, and Try again starts a new run
+const { adProposalRead, adProposalCopy } = proxyActivities<AdsActivity>({
+  startToCloseTimeout: '3 minutes',
+  taskQueue: 'main',
+  retry: {
+    maximumAttempts: 1,
   },
 });
 
@@ -130,8 +143,45 @@ export async function adProposalWorkflow({
       await adDeliverAlerts();
     }
 
-    // C5-5 to C5-9: READ, COPIES, CUT and LIMITS come with the agent's
-    // steps; until then the run ends here, with the proposal WORKING at READ
+    // C5-5 to C5-9: the agent reads V1 and writes V2, from the step the run
+    // starts at. A step that stopped the proposal (failed) wrote its alert;
+    // one of another run or status (stopped) ends the run quietly
+    const at = (key: string) => steps.findIndex((step) => step.key === key) + 1;
+    const ended = async (result: string) => {
+      if (result === 'failed') {
+        await adDeliverAlerts();
+      }
+    };
+    if (start <= at('READ')) {
+      const read = await adProposalRead(proposalId, runId);
+      if (read !== 'done') {
+        return ended(read);
+      }
+    }
+    if (start <= at('COPIES')) {
+      // the copies of the plan READ stored, one per call
+      const planned = await adProposalRun(proposalId);
+      if (planned?.runId !== runId) {
+        return;
+      }
+      for (let index = 0; index < planned.copies; index++) {
+        const copy = await adProposalCopy(proposalId, runId, index);
+        if (copy !== 'written' && copy !== 'kept') {
+          return ended(copy);
+        }
+      }
+    }
+    // C5-8: no cut is asked for yet, so READ passed the CUT step over
+    if (
+      at('LIMITS') &&
+      start <= at('LIMITS') &&
+      (await adProposalLimits(proposalId, runId)) !== 'done'
+    ) {
+      return;
+    }
+    if ((await adProposalFinishRun(proposalId, runId)) === 'done') {
+      await adDeliverAlerts();
+    }
   } catch (err) {
     // a worker that went away or a database error: the run stops where it
     // was, and the admins are told

@@ -20,7 +20,7 @@ import { AdProposalFailReason } from '@gitroom/nestjs-libraries/database/prisma/
 // pull of what they spent, one deployment per call, and the spending limit
 // and the loss alert checked after it, one organization per call, and the
 // alerts they wrote delivered last. A V2 proposal turns V1 off, one platform
-// per call
+// per call, then the agent reads V1 and writes V2, one copy per call
 @Injectable()
 @Activity()
 export class AdsActivity {
@@ -180,5 +180,27 @@ export class AdsActivity {
       step,
       reason as AdProposalFailReason
     );
+  }
+
+  // C5-5: never throws; a plan the model does not give stops the proposal
+  @ActivityMethod()
+  async adProposalRead(proposalId: string, runId: string) {
+    return this._adsProposalService.read(proposalId, runId);
+  }
+
+  // C5-6: one copy of the plan per call, never throws
+  @ActivityMethod()
+  async adProposalCopy(proposalId: string, runId: string, index: number) {
+    return this._adsProposalService.writeCopy(proposalId, runId, index);
+  }
+
+  @ActivityMethod()
+  async adProposalLimits(proposalId: string, runId: string) {
+    return this._adsProposalService.limits(proposalId, runId);
+  }
+
+  @ActivityMethod()
+  async adProposalFinishRun(proposalId: string, runId: string) {
+    return this._adsProposalService.finishRun(proposalId, runId);
   }
 }

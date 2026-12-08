@@ -15,8 +15,10 @@ import { WorkflowNotFoundError } from '@temporalio/common';
 import {
   AdAccountStatus,
   AdAlertKind,
+  AdAuthor,
   AdCampaignStatus,
   AdCurrency,
+  AdMatch,
   AdObjective,
   AdPlatform,
   AdProposalStatus,
@@ -25,6 +27,7 @@ import {
 import {
   AdsOrgs,
   createAdsOrgs,
+  OrderSeed,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
@@ -32,6 +35,9 @@ import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ad
 import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
+import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
+import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
+import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
@@ -62,6 +68,13 @@ const manager = {
   get: (platform: AdPlatform) => providers[platform],
 } as unknown as AdsProviderManager;
 
+// The agent: what the model answers, and the Brand Hub it reads
+const openai = { draftAdLine: vi.fn() };
+const brand = { buildForAgent: vi.fn() };
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
 const synced = (input: AdsSyncInput, platform: AdPlatform) => ({
   nativeType: platform === AdPlatform.META ? 'Sales' : 'Search',
   externalIds: { campaign: `remote-${input.campaign.trackingKey}` },
@@ -76,6 +89,8 @@ describe('AdsProposalService', () => {
   let roas: AdsRoasService;
   let proposals: AdsProposalService;
   let image: string;
+  let video: string;
+  let source: string;
 
   const proposalOf = (campaignId: string) =>
     ctx.prisma.adProposal.findFirstOrThrow({
@@ -95,7 +110,11 @@ describe('AdsProposalService', () => {
   // An ACTIVE Sales campaign on Meta and Google Ads, both synced, with an
   // open loss alert
   const losing = async (
-    platforms: AdPlatform[] = [AdPlatform.META, AdPlatform.GOOGLE_ADS]
+    platforms: AdPlatform[] = [AdPlatform.META, AdPlatform.GOOGLE_ADS],
+    rows: {
+      copies?: { name: string; text: string }[];
+      mediaIds?: string[];
+    } = {}
   ) => {
     for (const platform of platforms) {
       await ctx.seedAccount(ctx.a.id, platform, {
@@ -110,8 +129,8 @@ describe('AdsProposalService', () => {
       platforms,
       audience: { ageMin: 18, ageMax: 45, interests: [] },
       dailyBudgetCents: 4000,
-      copies: [{ name: 'One', text: 'Run faster' }],
-      assets: [{ mediaId: image }],
+      copies: rows.copies ?? [{ name: 'One', text: 'Run faster' }],
+      assets: (rows.mediaIds ?? [image]).map((mediaId) => ({ mediaId })),
     });
     expect((await ads.send(ctx.a.admin, id)).ok).toBe(true);
     expect((await ads.approve(ctx.a.admin, id)).ok).toBe(true);
@@ -170,6 +189,113 @@ describe('AdsProposalService', () => {
     return { id, runId };
   };
 
+  // What the model answers: the plan of READ, and a copy for every other
+  // call (by default a new text that fits 90 characters)
+  const agent = (
+    plan: Record<string, unknown> = {},
+    copy: (instruction: string) => unknown = () => ({
+      text: 'Run further, for less.',
+      rationale: 'A new angle.',
+    })
+  ) =>
+    openai.draftAdLine.mockImplementation(
+      async (kind: string, context: string, instruction: string) =>
+        kind === 'proposal'
+          ? {
+              findings: [
+                {
+                  title: 'Long copy loses',
+                  body: 'It spent the most and sold the least.',
+                  evidence: 'v-01: ROAS 0.5',
+                },
+              ],
+              copies: [],
+              assets: [],
+              cut: null,
+              dailyBudget: null,
+              rationale: 'Keep what sells.',
+              ...plan,
+            }
+          : copy(instruction)
+    );
+  const calls = (kind: string) =>
+    openai.draftAdLine.mock.calls.filter(([called]) => called === kind);
+
+  // V1 is off on every platform: what the workflow does before READ
+  const off = async (campaignId: string) => {
+    const { id, runId } = await propose(campaignId);
+    const run = await proposals.run(id);
+    for (const { key, platform } of run!.steps) {
+      if (key === 'OFF' && platform) {
+        expect(await proposals.turnOff(id, runId, platform, 1)).toBe('done');
+      }
+    }
+    expect(await proposals.offDone(id, runId)).toBe('done');
+
+    return { id, runId };
+  };
+
+  // The agent's steps of one run, as the workflow calls them
+  const writeAll = async (id: string, runId: string) => {
+    const { copies } = (await proposals.run(id))!;
+    const results: string[] = [];
+    for (let index = 0; index < copies; index++) {
+      results.push(await proposals.writeCopy(id, runId, index));
+    }
+
+    return results;
+  };
+  const agentRun = async (id: string, runId: string) => {
+    expect(await proposals.read(id, runId)).toBe('done');
+    const results = await writeAll(id, runId);
+    expect(await proposals.limits(id, runId)).toBe('done');
+    expect(await proposals.finishRun(id, runId)).toBe('done');
+
+    return results;
+  };
+
+  const rowsOf = (campaignId: string, version: number) =>
+    Promise.all([
+      ctx.prisma.adCopy.findMany({
+        where: { adCampaignId: campaignId, version, deletedAt: null },
+        orderBy: { position: 'asc' },
+      }),
+      ctx.prisma.adAsset.findMany({
+        where: { adCampaignId: campaignId, version, deletedAt: null },
+        orderBy: { position: 'asc' },
+      }),
+    ]);
+
+  const threeCopies = [
+    { name: 'One', text: 'Run faster' },
+    { name: 'Two', text: 'Run longer' },
+    { name: 'Three', text: 'Run cheaper' },
+  ];
+  // One kept, Two rewritten, Three replaced by Proof
+  const threeActions = {
+    copies: [
+      { name: 'One', action: 'KEEP', newName: null, reason: 'It sells.' },
+      {
+        name: 'Two',
+        action: 'REWRITE',
+        newName: null,
+        reason: 'Too vague.',
+      },
+      {
+        name: 'Three',
+        action: 'REPLACE',
+        newName: 'Proof',
+        reason: 'Price does not sell.',
+      },
+    ],
+  };
+  const copyText = (instruction: string) => ({
+    text: instruction.includes('"Proof"')
+      ? '9 of 10 runners finish faster.'
+      : 'Run longer, rest less.',
+    rationale: 'A new angle.',
+  });
+
   beforeAll(async () => {
     ctx = await createAdsOrgs();
     const accounts = new AdsAccountsService(
@@ -199,7 +325,17 @@ describe('AdsProposalService', () => {
       ctx.repository,
       ctx.proposals,
       sync,
-      temporal as unknown as TemporalService
+      temporal as unknown as TemporalService,
+      ctx.metrics,
+      ctx.sales,
+      new AdsDraftService(
+        ctx.repository,
+        ads,
+        brand as unknown as BrandContextService,
+        openai as unknown as OpenaiService,
+        temporal as unknown as TemporalService
+      ),
+      openai as unknown as OpenaiService
     );
     roas = new AdsRoasService(
       ads,
@@ -209,8 +345,9 @@ describe('AdsProposalService', () => {
       proposals
     );
     image = await ctx.seedMedia(ctx.a.id, 'image');
+    video = await ctx.seedMedia(ctx.a.id, 'video');
     // org A sells through a gateway, so its Sales campaigns can go out
-    await ctx.seedSalesSource(ctx.a.id);
+    source = await ctx.seedSalesSource(ctx.a.id);
   });
 
   beforeEach(async () => {
@@ -234,6 +371,7 @@ describe('AdsProposalService', () => {
     handle.signal.mockResolvedValue(undefined);
     // the workflow of a proposal is still there
     handle.describe.mockResolvedValue({ status: { name: 'RUNNING' } });
+    brand.buildForAgent.mockResolvedValue('# Brand\n\nWe make shoes.');
     for (const provider of Object.values(providers)) {
       provider.sync.mockImplementation(async (input: AdsSyncInput) =>
         synced(input, provider.platform)
@@ -250,6 +388,8 @@ describe('AdsProposalService', () => {
     handle.terminate.mockReset();
     handle.signal.mockReset();
     handle.describe.mockReset();
+    openai.draftAdLine.mockReset();
+    brand.buildForAgent.mockReset();
     for (const provider of Object.values(providers)) {
       provider.sync.mockReset();
     }
@@ -352,6 +492,7 @@ describe('AdsProposalService', () => {
     expect(run).toEqual({
       runId: proposal.runId,
       from: 1,
+      copies: 0,
       steps: [
         { key: 'OFF', platform: AdPlatform.META, state: 'NEXT' },
         { key: 'OFF', platform: AdPlatform.GOOGLE_ADS, state: 'NEXT' },
@@ -1051,9 +1192,676 @@ describe('AdsProposalService', () => {
       await expect(proposals.start(userId, id)).rejects.toBeInstanceOf(
         NotFoundException
       );
+      await expect(
+        proposals.rewrite(userId, id, 'Shorter.')
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(proposals.finish(userId, id)).rejects.toBeInstanceOf(
+        NotFoundException
+      );
     }
     expect((await proposalOf(id)).status).toBe(AdProposalStatus.WORKING);
     expect(handle.terminate).not.toHaveBeenCalled();
     expect(handle.signal).not.toHaveBeenCalled();
+  });
+
+  it("the results are V1's whole run, confirmed purchases only", async () => {
+    const id = await losing();
+    const { id: proposalId, runId } = await off(id);
+    const proposal = await proposalOf(id);
+    const to = new Date(Math.floor(proposal.createdAt.getTime() / HOUR) * HOUR);
+    const startedAt = new Date(to.getTime() - 5 * DAY);
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { startedAt },
+    });
+    const at = (hours: number) => new Date(startedAt.getTime() + hours * HOUR);
+
+    // before V1 started and in the hour of the proposal: not its run
+    await ctx.seedMetricHour(id, {
+      platform: AdPlatform.META,
+      variantCode: 'v-01',
+      hour: at(-2),
+      spendCents: 9999,
+    });
+    await ctx.seedMetricHour(id, {
+      platform: AdPlatform.META,
+      variantCode: 'v-01',
+      hour: to,
+      spendCents: 7777,
+    });
+    // the run: a variant on both platforms, and spend on an ad Postiz does
+    // not know, which counts in the totals only
+    await ctx.seedMetricHour(id, {
+      platform: AdPlatform.META,
+      variantCode: 'v-01',
+      hour: at(1),
+      spendCents: 3000,
+      impressions: 100,
+      clicks: 10,
+      claimedPurchases: 5,
+    });
+    await ctx.seedMetricHour(id, {
+      platform: AdPlatform.GOOGLE_ADS,
+      variantCode: 'v-01',
+      hour: at(2),
+      spendCents: 1000,
+    });
+    await ctx.seedMetricHour(id, {
+      platform: AdPlatform.GOOGLE_ADS,
+      variantCode: '',
+      hour: at(3),
+      spendCents: 500,
+    });
+    const order = (seed: Partial<OrderSeed>) =>
+      ctx.seedOrder(source, {
+        campaign: id,
+        platform: AdPlatform.META,
+        variantCode: 'v-01',
+        paidAt: at(4),
+        amountCents: 2500,
+        ...seed,
+      });
+    // confirmed: one whole, one partly refunded
+    await order({});
+    await order({
+      platform: AdPlatform.GOOGLE_ADS,
+      amountCents: 2000,
+      refundedCents: 500,
+    });
+    // not confirmed: refunded, not matched, before the run
+    await order({ amountCents: 1000, refundedCents: 1000 });
+    await order({ match: AdMatch.VARIANT_MISSING });
+    await order({ paidAt: at(-1) });
+    agent();
+
+    // a step of another run reads nothing
+    expect(await proposals.read(proposalId, 'another-run')).toBe('stopped');
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+
+    const read = await proposalOf(id);
+    expect(read.results).toEqual({
+      from: startedAt.toISOString(),
+      to: to.toISOString(),
+      days: 5,
+      variants: 1,
+      platforms: 2,
+      spentCents: 4500,
+      revenueCents: 4000,
+      purchases: 2,
+      roas: 0.88,
+    });
+    expect(read.findings).toEqual([
+      {
+        title: 'Long copy loses',
+        body: 'It spent the most and sold the least.',
+        evidence: 'v-01: ROAS 0.5',
+      },
+    ]);
+    expect(read.steps).toMatchObject([
+      { key: 'OFF', state: 'DONE' },
+      { key: 'OFF', state: 'DONE' },
+      { key: 'READ', state: 'DONE' },
+      { key: 'COPIES', state: 'NEXT' },
+      // no cut until the render worker comes (Task 5)
+      { key: 'CUT', state: 'SKIPPED' },
+      { key: 'LIMITS', state: 'NEXT' },
+    ]);
+
+    // one call: the V1 table with the confirmed numbers, and the brand
+    expect(calls('proposal')).toHaveLength(1);
+    const [[, context, instruction]] = calls('proposal');
+    expect(context).toContain('<brand_context>');
+    expect(context).toContain('We make shoes.');
+    expect(context).toContain(
+      JSON.stringify({
+        code: 'v-01',
+        copy: 'One',
+        text: 'Run faster',
+        asset: 'Image A',
+        kind: 'IMAGE',
+        spent: '40.00',
+        purchases: 2,
+        revenue: '40.00',
+        roas: 1,
+      })
+    );
+    expect(context).toContain('USD');
+    expect(context).not.toContain('99.99');
+    expect(context).not.toContain('77.77');
+    expect(instruction).toContain(
+      'Read the results of this campaign and decide what V2 keeps, rewrites, replaces or drops. Use only numbers from the table in the findings. Purchases are the ones the store confirmed.'
+    );
+  });
+
+  it('the plan never raises the budget and keeps one copy and one asset', async () => {
+    const id = await losing(undefined, { mediaIds: [image, video] });
+    const [[v1Copy], v1Assets] = await rowsOf(id, 1);
+    expect(v1Assets.map(({ label }) => label)).toEqual(['Image A', 'Video B']);
+    const { id: proposalId, runId } = await off(id);
+    const long = (what: string, length: number) =>
+      what.padEnd(length + 10, '.');
+    agent({
+      findings: [1, 2, 3, 4].map((n) => ({
+        title: long(`Finding ${n}`, 60),
+        body: long('Body', 160),
+        evidence: long('Evidence', 80),
+      })),
+      // every asset dropped, and more than V1 spent
+      assets: [
+        { label: 'Image A', action: 'DROP' },
+        { label: 'Video B', action: 'DROP' },
+      ],
+      dailyBudget: 1000,
+    });
+
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+
+    const read = await proposalOf(id);
+    expect(read).toMatchObject({
+      dailyBudgetCents: 4000,
+      agentDailyBudgetCents: 4000,
+    });
+    expect(read.plan).toEqual({
+      copies: [
+        {
+          fromId: v1Copy.id,
+          name: 'One',
+          action: 'KEEP',
+          newName: null,
+          reason: '',
+        },
+      ],
+      assets: [
+        { fromId: v1Assets[0].id, label: 'Image A', action: 'KEEP' },
+        { fromId: v1Assets[1].id, label: 'Video B', action: 'DROP' },
+      ],
+      cut: null,
+      dailyBudget: 40,
+      rationale: 'Keep what sells.',
+    });
+    // at most 3 findings, each cut to its length
+    const findings = read.findings as {
+      title: string;
+      body: string;
+      evidence: string;
+    }[];
+    expect(findings).toHaveLength(3);
+    expect(findings[0].title).toHaveLength(60);
+    expect(findings[0].body).toHaveLength(160);
+    expect(findings[0].evidence).toHaveLength(80);
+    // the kept asset is written for V2, with its label and position
+    const [, v2Assets] = await rowsOf(id, 2);
+    expect(v2Assets).toMatchObject([
+      { mediaId: image, label: 'Image A', position: 0 },
+    ]);
+    expect(read.parts).toEqual([
+      {
+        kind: 'ASSET',
+        id: v2Assets[0].id,
+        fromId: v1Assets[0].id,
+        replaces: false,
+      },
+    ]);
+
+    // lowered, never under the minimum of its platforms
+    for (const [dailyBudget, cents] of [
+      [15, 1500],
+      [1, 1000],
+    ]) {
+      const other = await losing();
+      const second = await off(other);
+      agent({ dailyBudget });
+      expect(await proposals.read(second.id, second.runId)).toBe('done');
+      expect(await proposalOf(other)).toMatchObject({
+        dailyBudgetCents: cents,
+        agentDailyBudgetCents: cents,
+        plan: { dailyBudget: cents / 100 },
+      });
+    }
+  });
+
+  it('unknown names in the plan are kept', async () => {
+    const id = await losing(undefined, {
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer' },
+      ],
+    });
+    const [[one, two], [asset]] = await rowsOf(id, 1);
+    const { id: proposalId, runId } = await off(id);
+    agent({
+      copies: [
+        {
+          name: 'Three',
+          action: 'REPLACE',
+          newName: 'Proof',
+          reason: 'Not a copy of V1.',
+        },
+        { name: 'Two', action: 'REWRITE', newName: null, reason: 'Vague.' },
+      ],
+      assets: [{ label: 'Video Z', action: 'DROP' }],
+    });
+
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+
+    expect((await proposalOf(id)).plan).toMatchObject({
+      copies: [
+        { fromId: one.id, name: 'One', action: 'KEEP', newName: null },
+        {
+          fromId: two.id,
+          name: 'Two',
+          action: 'REWRITE',
+          newName: null,
+          reason: 'Vague.',
+        },
+      ],
+      assets: [{ fromId: asset.id, label: 'Image A', action: 'KEEP' }],
+    });
+    expect(await proposals.run(proposalId)).toMatchObject({ copies: 2 });
+  });
+
+  it('copies are written one by one with the Brand Voice', async () => {
+    const id = await losing(undefined, { copies: threeCopies });
+    const [v1Copies] = await rowsOf(id, 1);
+    const { id: proposalId, runId } = await off(id);
+    agent(threeActions, copyText);
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+
+    // KEEP is V1's copy as it is, without the model
+    expect(await proposals.writeCopy(proposalId, runId, 0)).toBe('kept');
+    expect(calls('copy')).toHaveLength(0);
+    expect((await proposalOf(id)).steps).toMatchObject([
+      {},
+      {},
+      { key: 'READ', state: 'DONE' },
+      { key: 'COPIES', state: 'RUNNING', params: { written: 1, total: 3 } },
+      {},
+      {},
+    ]);
+
+    expect(await proposals.writeCopy(proposalId, runId, 1)).toBe('written');
+    expect(calls('copy')).toHaveLength(1);
+    const [, rewriteContext, rewriteInstruction] = calls('copy')[0];
+    expect(rewriteContext).toContain('<brand_context>');
+    expect(rewriteContext).toContain('We make shoes.');
+    expect(rewriteContext).toContain('"code":"v-01"');
+    expect(rewriteContext).toContain('"Run faster"');
+    expect(rewriteInstruction).toBe(
+      'Rewrite the copy named "Two" for V2, at most 90 characters. Too vague. It must say something different from the other copies of the campaign.'
+    );
+
+    expect(await proposals.writeCopy(proposalId, runId, 2)).toBe('written');
+    const [, replaceContext, replaceInstruction] = calls('copy')[1];
+    // the copies already written for V2
+    expect(replaceContext).toContain('"Run longer, rest less."');
+    expect(replaceInstruction).toBe(
+      'Write a new copy named "Proof" that replaces "Three", at most 90 characters. Price does not sell. It must say something different from the other copies of the campaign.'
+    );
+
+    // a call made again writes nothing more
+    expect(await proposals.writeCopy(proposalId, runId, 2)).toBe('kept');
+    expect(calls('copy')).toHaveLength(2);
+
+    const [v2Copies] = await rowsOf(id, 2);
+    expect(v2Copies).toMatchObject([
+      {
+        name: 'One',
+        text: 'Run faster',
+        author: v1Copies[0].author,
+        authorId: v1Copies[0].authorId,
+        originalAiText: v1Copies[0].originalAiText,
+      },
+      {
+        name: 'Two',
+        text: 'Run longer, rest less.',
+        author: AdAuthor.AI,
+        authorId: null,
+        originalAiText: 'Run longer, rest less.',
+      },
+      {
+        name: 'Proof',
+        text: '9 of 10 runners finish faster.',
+        author: AdAuthor.AI,
+        authorId: null,
+        originalAiText: '9 of 10 runners finish faster.',
+      },
+    ]);
+    const done = await proposalOf(id);
+    expect(
+      (done.parts as { kind: string }[]).filter(({ kind }) => kind === 'COPY')
+    ).toEqual(
+      v2Copies.map((copy, index) => ({
+        kind: 'COPY',
+        id: copy.id,
+        fromId: v1Copies[index].id,
+        replaces: index === 2,
+      }))
+    );
+    expect((done.steps as unknown[])[3]).toMatchObject({
+      key: 'COPIES',
+      state: 'DONE',
+      params: { written: 3, total: 3 },
+    });
+  });
+
+  it('a copy finishing after cancel writes nothing', async () => {
+    const id = await losing(undefined, { copies: threeCopies });
+    const { id: proposalId, runId } = await off(id);
+    agent(threeActions, copyText);
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    const { parts } = await proposalOf(id);
+
+    // the admin cancels while the agent writes Two
+    openai.draftAdLine.mockImplementation(async () => {
+      await proposals.cancel(ctx.a.admin, id);
+      return { text: 'Run longer, rest less.', rationale: '' };
+    });
+    expect(await proposals.writeCopy(proposalId, runId, 1)).toBe('stopped');
+
+    const cancelled = await proposalOf(id);
+    expect(cancelled.status).toBe(AdProposalStatus.DISCARDED);
+    expect(cancelled.failure).toBeNull();
+    expect(cancelled.parts).toEqual(parts);
+    // the kept asset READ wrote is removed, and no copy was written
+    expect(await rowsOf(id, 2)).toEqual([[], []]);
+    expect(await proposals.writeCopy(proposalId, runId, 0)).toBe('stopped');
+    expect(await proposals.limits(proposalId, runId)).toBe('stopped');
+    expect(await proposals.finishRun(proposalId, runId)).toBe('stopped');
+    expect(
+      await ctx.prisma.adAlert.count({
+        where: {
+          adCampaignId: id,
+          kind: {
+            in: [AdAlertKind.PROPOSAL_FAILED, AdAlertKind.PROPOSAL_READY],
+          },
+        },
+      })
+    ).toBe(0);
+  });
+
+  // One rewritten after a first answer that was too long; Two (over 90
+  // characters in V1, so up to 600) always too long
+  const tooLong = async () => {
+    const id = await losing(undefined, {
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer '.repeat(10).trim() },
+      ],
+    });
+    const { id: proposalId, runId } = await off(id);
+    let first = true;
+    agent(
+      {
+        copies: ['One', 'Two'].map((name) => ({
+          name,
+          action: 'REWRITE',
+          newName: null,
+          reason: 'Old.',
+        })),
+      },
+      (instruction) => {
+        if (instruction.includes('"Two"')) {
+          return { text: 'y'.repeat(601), rationale: '' };
+        }
+        const text = first ? 'x'.repeat(91) : 'Run further.';
+        first = false;
+        return { text, rationale: '' };
+      }
+    );
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+
+    expect(await proposals.writeCopy(proposalId, runId, 0)).toBe('written');
+    expect(calls('copy')).toHaveLength(2);
+    expect(await proposals.writeCopy(proposalId, runId, 1)).toBe('failed');
+    expect(calls('copy')).toHaveLength(4);
+    expect(calls('copy')[2][2]).toContain('at most 600 characters');
+
+    return { id, proposalId, runId };
+  };
+
+  it('a copy over its maximum is tried once more, then the proposal stops', async () => {
+    const { id, proposalId } = await tooLong();
+
+    const stopped = await proposalOf(id);
+    expect(stopped.status).toBe(AdProposalStatus.STOPPED);
+    expect(stopped.failure).toEqual({
+      step: 4,
+      key: 'COPIES',
+      platform: null,
+      reason: 'ERROR',
+      at: expect.any(String),
+    });
+    expect((stopped.steps as unknown[])[3]).toMatchObject({
+      key: 'COPIES',
+      state: 'FAILED',
+    });
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_FAILED)).toMatchObject([
+      {
+        data: {
+          proposalId,
+          state: 'STOPPED',
+          step: 4,
+          key: 'COPIES',
+          reason: 'ERROR',
+          notOff: [],
+        },
+      },
+    ]);
+    // the copy written stays, nothing is cut
+    const [v2Copies] = await rowsOf(id, 2);
+    expect(v2Copies.map(({ text }) => text)).toEqual(['Run further.']);
+  });
+
+  it('try again continues from the first copy not written', async () => {
+    const { id, proposalId, runId } = await tooLong();
+    // "Write V2 yourself" needs every copy written
+    await expect(proposals.finish(ctx.a.admin, id)).rejects.toBeInstanceOf(
+      ConflictException
+    );
+
+    expect(await proposals.retry(ctx.a.admin, id)).toMatchObject({
+      status: AdProposalStatus.WORKING,
+    });
+    expect(started().at(-1)![1]).toMatchObject({
+      args: [{ proposalId, from: 4 }],
+    });
+    const retried = await proposalOf(id);
+    expect(await proposals.run(proposalId)).toEqual({
+      runId: retried.runId,
+      from: 4,
+      copies: 2,
+      steps: expect.any(Array),
+    });
+    agent({}, () => ({ text: 'Run longer, rest less.', rationale: '' }));
+    openai.draftAdLine.mockClear();
+
+    // the copy written stays as it is; the next one is written
+    expect(await writeAll(proposalId, retried.runId)).toEqual([
+      'kept',
+      'written',
+    ]);
+    expect(calls('copy')).toHaveLength(1);
+    expect(calls('copy')[0][2]).toContain('"Two"');
+    const [v2Copies] = await rowsOf(id, 2);
+    expect(v2Copies.map(({ text }) => text)).toEqual([
+      'Run further.',
+      'Run longer, rest less.',
+    ]);
+    // the old run writes nothing
+    expect(await proposals.writeCopy(proposalId, runId, 1)).toBe('stopped');
+
+    // stopped after the copies: "Write V2 yourself" makes it ready as it is
+    expect(await proposals.stop(proposalId, retried.runId, 6, 'ERROR')).toBe(
+      'done'
+    );
+    expect(await proposals.finish(ctx.a.admin, id)).toMatchObject({
+      status: AdProposalStatus.READY,
+      failure: null,
+    });
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toHaveLength(0);
+  });
+
+  it('copies over 90 characters are counted for Google', async () => {
+    const id = await losing(undefined, {
+      copies: [
+        { name: 'One', text: 'Run faster' },
+        { name: 'Two', text: 'Run longer '.repeat(11).trim() },
+      ],
+    });
+    const { id: proposalId, runId } = await off(id);
+    agent();
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    expect(await writeAll(proposalId, runId)).toEqual(['kept', 'kept']);
+
+    expect(await proposals.limits(proposalId, 'another-run')).toBe('stopped');
+    expect(await proposals.limits(proposalId, runId)).toBe('done');
+
+    // never blocks: they are left out for Google
+    const checked = await proposalOf(id);
+    expect(checked.status).toBe(AdProposalStatus.WORKING);
+    expect((checked.steps as unknown[])[5]).toMatchObject({
+      key: 'LIMITS',
+      state: 'DONE',
+      params: { over: 1 },
+    });
+
+    // a campaign that is not on Google Ads has nothing to check
+    const meta = await losing([AdPlatform.META]);
+    const second = await off(meta);
+    expect(await proposals.read(second.id, second.runId)).toBe('done');
+    expect(await proposals.limits(second.id, second.runId)).toBe('done');
+    expect(
+      ((await proposalOf(meta)).steps as { key: string }[]).map(
+        ({ key }) => key
+      )
+    ).toEqual(['OFF', 'READ', 'COPIES', 'CUT']);
+  });
+
+  it('rewrite keeps the copies a person edited', async () => {
+    const id = await losing(undefined, { copies: threeCopies });
+    const { id: proposalId, runId } = await off(id);
+    agent(threeActions, copyText);
+    await agentRun(proposalId, runId);
+    const [ready] = await rowsOf(id, 2);
+    // a person edits the rewritten copy
+    await ctx.prisma.adCopy.update({
+      where: { id: ready[1].id },
+      data: {
+        text: 'Edited by hand.',
+        author: AdAuthor.HUMAN,
+        authorId: ctx.a.admin,
+      },
+    });
+    rawClient.workflow.start.mockClear();
+
+    expect(
+      await proposals.rewrite(ctx.a.admin, id, 'Talk about the price.')
+    ).toMatchObject({ status: AdProposalStatus.WORKING });
+
+    // from the copies, as a new run
+    const working = await proposalOf(id);
+    expect(working).toMatchObject({
+      status: AdProposalStatus.WORKING,
+      note: 'Talk about the price.',
+    });
+    expect(working.runId).not.toBe(runId);
+    expect(working.steps).toMatchObject([
+      { state: 'DONE' },
+      { state: 'DONE' },
+      { key: 'READ', state: 'DONE' },
+      { key: 'COPIES', state: 'NEXT' },
+      { key: 'CUT', state: 'SKIPPED' },
+      { key: 'LIMITS', state: 'NEXT' },
+    ]);
+    expect(started()).toHaveLength(1);
+    expect(started()[0][1]).toMatchObject({
+      workflowId: `ad_proposal_${proposalId}`,
+      args: [{ proposalId, from: 4 }],
+    });
+    // only a READY proposal is rewritten
+    await expect(
+      proposals.rewrite(ctx.a.admin, id, 'Again.')
+    ).rejects.toBeInstanceOf(ConflictException);
+    openai.draftAdLine.mockClear();
+
+    // the kept copy is rewritten too, the edited one stays
+    expect(await writeAll(proposalId, working.runId)).toEqual([
+      'written',
+      'kept',
+      'written',
+    ]);
+    expect(calls('copy')).toHaveLength(2);
+    const [, context, instruction] = calls('copy')[0];
+    expect(instruction).toContain('Rewrite the copy named "One" for V2');
+    expect(context).toContain('Talk about the price.');
+    expect(await proposals.limits(proposalId, working.runId)).toBe('done');
+    expect(await proposals.finishRun(proposalId, working.runId)).toBe('done');
+
+    const [rewritten] = await rowsOf(id, 2);
+    expect(rewritten.map(({ name, text }) => ({ name, text }))).toEqual([
+      { name: 'One', text: 'Run longer, rest less.' },
+      { name: 'Two', text: 'Edited by hand.' },
+      { name: 'Proof', text: '9 of 10 runners finish faster.' },
+    ]);
+    expect(rewritten[1].id).toBe(ready[1].id);
+    expect(rewritten[0]).toMatchObject({
+      author: AdAuthor.AI,
+      originalAiText: 'Run longer, rest less.',
+    });
+    // one part per copy of V2, in its place
+    const final = await proposalOf(id);
+    expect(final.status).toBe(AdProposalStatus.READY);
+    expect(
+      (final.parts as { kind: string; id: string }[])
+        .filter(({ kind }) => kind === 'COPY')
+        .map((part) => part.id)
+    ).toEqual(rewritten.map((copy) => copy.id));
+  });
+
+  it('ready alert only the first time', async () => {
+    const id = await losing(undefined, {
+      copies: threeCopies,
+      mediaIds: [image, video],
+    });
+    const { id: proposalId, runId } = await off(id);
+    agent(
+      {
+        ...threeActions,
+        assets: [{ label: 'Video B', action: 'DROP' }],
+        dailyBudget: 30,
+      },
+      copyText
+    );
+
+    await agentRun(proposalId, runId);
+
+    expect((await proposalOf(id)).status).toBe(AdProposalStatus.READY);
+    expect(await proposals.run(proposalId)).toBeNull();
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toEqual([
+      {
+        key: `proposal-ready:${proposalId}`,
+        data: {
+          proposalId,
+          version: 2,
+          // One and Image A kept, Two rewritten, Three replaced, Video B
+          // removed
+          summary: { kept: 2, rewritten: 1, replaced: 1, new: 0, removed: 1 },
+          fromDailyCents: 4000,
+          dailyCents: 3000,
+          currency: AdCurrency.USD,
+        },
+      },
+    ]);
+    // a step of the run that ended changes nothing
+    expect(await proposals.finishRun(proposalId, runId)).toBe('stopped');
+
+    // rewritten and ready again: no second alert
+    await proposals.rewrite(ctx.a.admin, id, 'Shorter.');
+    const again = await proposalOf(id);
+    await writeAll(proposalId, again.runId);
+    expect(await proposals.limits(proposalId, again.runId)).toBe('done');
+    expect(await proposals.finishRun(proposalId, again.runId)).toBe('done');
+    expect((await proposalOf(id)).status).toBe(AdProposalStatus.READY);
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toHaveLength(1);
   });
 });

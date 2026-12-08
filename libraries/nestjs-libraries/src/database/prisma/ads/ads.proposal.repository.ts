@@ -85,16 +85,18 @@ export interface AdProposalFinding {
   evidence: string;
 }
 
-// C5-5, AdProposal.plan: what the agent decided, as the server allowed it.
-// dailyBudget is in major units, null keeps the budget
+// C5-5, AdProposal.plan: what the agent decided, as the server allowed it:
+// one entry per row of the version it replaces (fromId), in its order.
+// dailyBudget is in major units
 export interface AdProposalPlan {
   copies: {
+    fromId: string;
     name: string;
     action: 'KEEP' | 'REWRITE' | 'REPLACE';
     newName: string | null;
     reason: string;
   }[];
-  assets: { label: string; action: 'KEEP' | 'DROP' }[];
+  assets: { fromId: string; label: string; action: 'KEEP' | 'DROP' }[];
   cut: { from: string; seconds: number; replaces: string | null } | null;
   dailyBudget: number | null;
   rationale: string;
@@ -167,7 +169,8 @@ export class AdsProposalRepository {
   constructor(
     private _proposal: PrismaRepository<'adProposal'>,
     private _asset: PrismaRepository<'adAsset'>,
-    private _transaction: PrismaTransaction
+    private _transaction: PrismaTransaction,
+    private _copy: PrismaRepository<'adCopy'>
   ) {}
 
   // null when the campaign already has an open proposal
@@ -290,36 +293,57 @@ export class AdsProposalRepository {
 
   // A copy of the proposed version (after its other copies) and its part, in
   // one transaction, only while the proposal is WORKING in this run. The id
-  // of the new row, null when nothing was written
+  // of the new row, null when nothing was written. instead is a row of the
+  // proposed version a rewrite removed (C5-6): the new one takes its
+  // position and its part
   writeCopy(
     id: string,
     runId: string,
     campaignId: string,
     version: number,
-    row: AdProposalCopyInput
+    row: AdProposalCopyInput,
+    instead?: string
   ) {
     return this._transaction.model.$transaction(async (tx) => {
       const copyId = randomUUID();
-      const claimed = await this._addPart(tx, id, runId, campaignId, version, {
-        kind: 'COPY',
-        id: copyId,
-        fromId: row.fromId,
-        replaces: row.replaces,
-      });
+      const claimed = await this._addPart(
+        tx,
+        id,
+        runId,
+        campaignId,
+        version,
+        {
+          kind: 'COPY',
+          id: copyId,
+          fromId: row.fromId,
+          replaces: row.replaces,
+        },
+        instead
+      );
       if (!claimed) {
         return null;
       }
 
-      const last = await tx.adCopy.aggregate({
-        where: { adCampaignId: campaignId, version, deletedAt: null },
-        _max: { position: true },
-      });
+      const removed = instead
+        ? await tx.adCopy.findFirst({
+            where: { id: instead, adCampaignId: campaignId, version },
+            select: { position: true },
+          })
+        : null;
+      const last = removed
+        ? null
+        : await tx.adCopy.aggregate({
+            where: { adCampaignId: campaignId, version, deletedAt: null },
+            _max: { position: true },
+          });
       await tx.adCopy.create({
         data: {
           id: copyId,
           adCampaignId: campaignId,
           version,
-          position: (last._max.position ?? -1) + 1,
+          position: removed
+            ? removed.position
+            : (last?._max.position ?? -1) + 1,
           name: row.name,
           text: row.text,
           author: row.author,
@@ -416,6 +440,74 @@ export class AdsProposalRepository {
     });
   }
 
+  // The live copies and assets of a version, in their order
+  async rows(campaignId: string, version: number) {
+    const where = {
+      adCampaignId: campaignId,
+      version,
+      deletedAt: null as null,
+    };
+    const [copies, assets] = await Promise.all([
+      this._copy.model.adCopy.findMany({
+        where,
+        orderBy: { position: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          text: true,
+          author: true,
+          authorId: true,
+          originalAiText: true,
+        },
+      }),
+      this._asset.model.adAsset.findMany({
+        where,
+        orderBy: { position: 'asc' },
+        select: { id: true, label: true, mediaId: true, kind: true },
+      }),
+    ]);
+
+    return { copies, assets };
+  }
+
+  // C5-6 Rewrite: a READY proposal, as it was read, works again with data,
+  // and these copies of the proposed version are removed so the agent writes
+  // them again in their place. false when nothing was written
+  rewrite(
+    id: string,
+    updatedAt: Date,
+    data: Prisma.AdProposalUncheckedUpdateManyInput,
+    copyIds: string[]
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const where = { id, status: AdProposalStatus.READY, updatedAt };
+      const proposal = await tx.adProposal.findFirst({
+        where,
+        select: { adCampaignId: true, version: true },
+      });
+      if (!proposal) {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({ where, data });
+      if (!count) {
+        return false;
+      }
+      await tx.adCopy.updateMany({
+        where: {
+          id: { in: copyIds },
+          adCampaignId: proposal.adCampaignId,
+          version: proposal.version,
+          deletedAt: null,
+          adCampaign: { version: { lt: proposal.version } },
+        },
+        data: { deletedAt: new Date() },
+      });
+
+      return true;
+    });
+  }
+
   // C5-8: the cuts the render worker of the organization has to do, with the
   // path of the video each one is cut from
   async cutsWaiting(orgId: string) {
@@ -502,16 +594,18 @@ export class AdsProposalRepository {
     });
   }
 
-  // The claim of a row write: the part is added only while the proposal is
-  // WORKING in this run, for this campaign and version, and as it was read.
-  // null means nothing was written
+  // The claim of a row write: the part is added (or takes the place of the
+  // part of the row instead) only while the proposal is WORKING in this
+  // run, for this campaign and version, and as it was read. null means
+  // nothing was written
   private async _addPart(
     tx: Prisma.TransactionClient,
     id: string,
     runId: string,
     campaignId: string,
     version: number,
-    part: AdProposalPart
+    part: AdProposalPart,
+    instead?: string
   ) {
     const proposal = await tx.adProposal.findFirst({
       where: {
@@ -526,6 +620,7 @@ export class AdsProposalRepository {
     if (!proposal) {
       return null;
     }
+    const parts = proposal.parts as unknown as AdProposalPart[];
 
     const { count } = await tx.adProposal.updateMany({
       where: {
@@ -535,10 +630,9 @@ export class AdsProposalRepository {
         updatedAt: proposal.updatedAt,
       },
       data: {
-        parts: [
-          ...(proposal.parts as unknown as AdProposalPart[]),
-          part,
-        ] as unknown as Prisma.InputJsonValue,
+        parts: (instead && parts.some((item) => item.id === instead)
+          ? parts.map((item) => (item.id === instead ? part : item))
+          : [...parts, part]) as unknown as Prisma.InputJsonValue,
       },
     });
 

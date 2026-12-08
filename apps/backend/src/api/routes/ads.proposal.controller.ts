@@ -1,8 +1,9 @@
-import { Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
+import { AdProposalRewriteDto } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 
 // C5-10: the V2 proposal of a campaign, for its admins
 @ApiTags('Ads')
@@ -28,5 +29,21 @@ export class AdsProposalController {
   @Post('/:id/proposal/retry')
   async retry(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsProposalService.retry(user.id, id);
+  }
+
+  // C5-6: the agent writes the copies again with the note
+  @Post('/:id/proposal/rewrite')
+  async rewrite(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdProposalRewriteDto
+  ) {
+    return this._adsProposalService.rewrite(user.id, id, body.note);
+  }
+
+  // "Write V2 yourself": ready with the copies already written
+  @Post('/:id/proposal/finish')
+  async finish(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsProposalService.finish(user.id, id);
   }
 }

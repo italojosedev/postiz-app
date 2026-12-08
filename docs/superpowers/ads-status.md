@@ -25,7 +25,7 @@ Last update: 2026-12-08
 | 1 | Data model, version scoping and the proposal repository | Done, review pending | |
 | 2 | Starting a proposal and turning V1 off | Done, review pending | |
 | 3 | Proposal alerts in the app and on Telegram | Done, review pending | |
-| 4 | Reading V1, the agent's plan, the copies and the limits | Not started | |
+| 4 | Reading V1, the agent's plan, the copies and the limits | Done, review pending | |
 | 5 | Cutting a video on the local render worker | Not started | |
 | 6 | The proposal view, editing and approving | Not started | |
 | 7 | Starting V2 and following the agent (frontend) | Not started | |
@@ -178,6 +178,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C4: create the "Postiz Ads" bot with @BotFather and set `TELEGRAM_ADS_TOKEN` and `TELEGRAM_ADS_BOT_NAME` on both the backend (linking, the webhook) and the orchestrator (it sends the alerts)
 - [ ] C4: a public `FRONTEND_URL` and `NEXT_PUBLIC_BACKEND_URL` are needed: the webhook is registered on the backend URL, and Telegram refuses URL buttons that are not public
 - [ ] C5: run the orchestrator and watch a proposal turn V1 off (real Temporal run): both platforms paused, the V1 off alert in the app and on Telegram; then expire one account and see the proposal on hold, tried again every hour and on Try again ("Tried 3 times" after the 3 attempts); terminate its workflow in the Temporal UI and press Try again: a new run starts from the refused platform
+- [ ] C5: with a real OpenAI key, let the agent write a proposal end to end (real Temporal run): READ stores results, findings and a plan that names V1's copies and assets; COPIES writes in the Brand Voice within 90 characters where V1 fit; LIMITS counts; READY sends one "V2 proposal is ready" alert; then "Rewrite proposal" with a note rewrites the unedited copies and sends no second alert. Check the real model answers the `proposal` schema and that a READ (up to two 60 s calls) fits its 3 minute timeout
 
 ## Known open items (accepted, can wait)
 
@@ -211,3 +212,5 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C4: a retried hourly loss check that crosses an hour boundary can write a second open alert for the same campaign (a duplicate Telegram message and an open row nothing closes until the campaign stops). Basing the alert key on the previous alert (`losing-money:<campaign>:<last?.id ?? 'first'>`) would rule it out.
 - C4: the in-app ads notification carries no money (only the title, the campaign, account or organization name and the link), because notifications are org-wide and on the public API (user decision 2026-12-08). The amounts are in Telegram (linked admins only) and on the admin-only screens.
 - C5: `AdsProposalRepository.create` checks for an open proposal inside its transaction, but at the default isolation two creates at the same moment can both pass; the alert claim (`chooseAlert`, Task 2) is what makes two presses create one proposal.
+- C5: when the agent drops every asset, the server keeps the first one of V1 (not the best performing one).
+- C5: a proposal whose campaign is deleted while the agent works ends its run and stays WORKING (Cancel is not reachable from a deleted campaign).

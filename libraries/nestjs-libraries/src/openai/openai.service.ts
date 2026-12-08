@@ -72,6 +72,59 @@ const AdLinePrompts = {
     text: z.string().describe('The ad copy, without hashtags'),
     rationale,
   }),
+  // C5-5: what the next version of a running campaign keeps, rewrites,
+  // replaces or drops, read from its results
+  proposal: z.object({
+    findings: z
+      .array(
+        z.object({
+          title: z.string().describe('At most 60 characters'),
+          body: z.string().describe('At most 160 characters'),
+          evidence: z
+            .string()
+            .describe(
+              'The numbers of the table it rests on, at most 80 characters'
+            ),
+        })
+      )
+      .describe('1 to 3 findings'),
+    copies: z.array(
+      z.object({
+        name: z.string().describe('Name of a copy of the table'),
+        action: z.enum(['KEEP', 'REWRITE', 'REPLACE']),
+        newName: z
+          .string()
+          .nullable()
+          .describe(
+            'For REPLACE, the name of the new copy, at most 40 characters'
+          ),
+        reason: z.string().describe('One sentence: why'),
+      })
+    ),
+    assets: z.array(
+      z.object({
+        label: z.string().describe('Label of an asset of the table'),
+        action: z.enum(['KEEP', 'DROP']),
+      })
+    ),
+    cut: z
+      .object({
+        from: z.string().describe('Label of a VIDEO asset of the table'),
+        seconds: z.number().describe('Between 6 and 30'),
+        replaces: z
+          .string()
+          .nullable()
+          .describe('Label of the asset it replaces, null for a new one'),
+      })
+      .nullable(),
+    dailyBudget: z
+      .number()
+      .nullable()
+      .describe(
+        'Daily budget of the next version in major units of the currency, never more than now, null keeps it'
+      ),
+    rationale,
+  }),
 };
 
 // The short texts and keywords of a search ad. Lengths are checked by the

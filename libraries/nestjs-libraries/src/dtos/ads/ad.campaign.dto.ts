@@ -304,6 +304,17 @@ export class AdLosingMoneyChoiceDto {
   choice: AdLosingMoneyChoice;
 }
 
+// C5-6: what an admin tells the agent to change in a V2 proposal
+export const AD_PROPOSAL_NOTE_MAX = 2000;
+
+export class AdProposalRewriteDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(AD_PROPOSAL_NOTE_MAX)
+  note: string;
+}
+
 export const AD_BRIEF_MAX = 2000;
 
 // What the agent drafts from
