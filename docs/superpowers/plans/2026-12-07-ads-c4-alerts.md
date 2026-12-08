@@ -102,7 +102,7 @@
   |---|---|---|---|
   | LOSING_MONEY | Campaign losing money | `<b>{{campaign}}</b> of {{org}} has had ROAS below 1.0 for the last 48 hours.\n\nSpent <b>{{spent}}</b> · Back <b>{{back}}</b> · ROAS <b>{{roas}}</b>\nMade by {{madeBy}}, running on {{platforms}}.\n\nTurn it off?` | `Turn off only` (action T), `Keep running` (action K), `Open in Postiz` (url `/ads/{{id}}`) |
   | LIMIT_WARNING | {{percent}}% of the limit used | `<b>{{org}}</b> has spent {{spent}} of its {{limit}} for {{month}}. {{left}} is left, and its campaigns use {{daily}} a day.` (the daily clause only when `data.dailyCents` exists) | `Open spending limits` (url `/ads/limits`) |
-  | LIMIT_REACHED | Spending limit reached | `<b>{{org}}</b> reached its {{limit}} for {{month}}. Postiz turned off {{n}} campaign(s). They come back on the 1st, or when an admin raises the limit.` | `Raise the limit in Postiz` (url `/ads/limits`), `See what ran` (url `/ads`) |
+  | LIMIT_REACHED | Spending limit reached | `<b>{{org}}</b> reached its {{limit}} for {{month}}. Postiz turned off {{n}} campaign (1) or {{n}} campaigns (more). They come back on the 1st, or when an admin raises the limit.` | `Raise the limit in Postiz` (url `/ads/limits`), `See what ran` (url `/ads`) |
   | TURN_OFF_FAILED | {{campaign}} is still on at {{platform}} | `<b>{{campaign}}</b> of {{org}} is off in Postiz, but {{platform}} refused to turn it off, so it may still be spending there. Postiz tries again every hour.` | `Try again` (action R), `Open in Postiz` (url `/ads/{{id}}`) |
   | CONNECTION_EXPIRED | {{platform}} needs to be connected again | `The access of Postiz to the {{platform}} account <b>{{account}}</b> of {{org}} expired. Postiz cannot read its spend or turn its campaigns off until it is connected again.` | `Reconnect in Postiz` (url `/ads/connections`) |
 
@@ -115,7 +115,7 @@
   - `callback_data` is `ad:<alertId>:<K|T|R>`.
   - **Who may press:** a press from a chat linked to nobody answers "Connect this Telegram in Postiz Settings first."
   - **K / T** go through `AdsRoasService.choose(userId, campaignId, 'KEEP' | 'TURN_OFF')` (C3-12), which checks the admin and records the choice.
-    - **Success:** the message is edited. Its keyboard is removed and the line `{{name}} chose “Keep running”.` (or “Turn off only”) is appended. The answer is "Done".
+    - **Success:** the pressed message's keyboard is removed (`editMessageReplyMarkup`). A new message `{{name}} chose “Keep running”.` (or “Turn off only”) is sent to that chat; the alert text is never re-rendered, because a callback carries only its plain text. The answer is "Done".
     - **`NO_ALERT`:** the answer is "Already chosen by {{name}}." when the alert has a `choiceById` user; otherwise it is "This alert is closed."
   - **R:** checks the admin like `AdsService.get`, then calls `AdsSyncService.request(campaignId)`. The answer is "Trying again now."
   - **Errors:** a user who is not an admin, or any error, answers "You cannot change this campaign." and is logged.
@@ -128,7 +128,7 @@
 - **C4-9 The loss alert stays current (C3 open item).** On each hourly `AdsRoasService.check`, an open LOSING_MONEY alert (no choice) is handled by the state of its campaign:
   - **ACTIVE and still losing:** its `data` is replaced with this window's numbers.
   - **ACTIVE and no longer losing:** it is closed with `choice: 'RECOVERED'`, `choiceById: null`.
-  - **No longer ACTIVE:** it is closed with `choice: 'OFF'`.
+  - **No longer ACTIVE:** it is closed with `choice: 'OFF'`. When the organization has no connected sales source any more, every open loss alert of it is closed with `'OFF'` (C3-15 stops the alert). These closes run before `check`'s early returns.
 
   A closed alert silences the next one for 48 hours, like a person's choice (C3-11). The banner already hides when `choice` is set.
 - **C4-10 LIMIT_WARNING data** gains `dailyCents` (`view.activeDailyCents`) when it is written. Rows written before have no such field, and C4-6 handles that.
@@ -197,7 +197,7 @@
   - `botName(): string`.
   - `webhookSecret(): string` (C4-1).
   - `send(chatId: string, html: string, buttons: AdsTelegramButton[][]): Promise<AdsTelegramSent>`.
-  - `edit(chatId: string, messageId: number, html: string): Promise<AdsTelegramSent>` — removes the keyboard.
+  - `closeButtons(chatId: string, messageId: number): Promise<AdsTelegramSent>` — `editMessageReplyMarkup` with an empty keyboard.
   - `answer(callbackId: string, text: string): Promise<AdsTelegramSent>`.
   - `register(url: string): Promise<AdsTelegramSent>` — `setWebhook` per C4-1.
   - Types:
@@ -329,7 +329,7 @@
 - `_onButton(query)` follows C4-7. It always answers the callback query, even on errors.
 
 - [ ] **Step 1: Failing tests:**
-  - `keep running from the chat records the choice and edits the message`;
+  - `keep running from the chat records the choice, closes the buttons and says who chose`;
   - `turn off only pauses the campaign` (status PAUSED, choice TURN_OFF by the linked user);
   - `a second press says who chose` (Review Focus 2);
   - `two admins at once, one choice`;
