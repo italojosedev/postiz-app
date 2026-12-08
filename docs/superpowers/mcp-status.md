@@ -10,17 +10,25 @@ Last update: 2026-12-07
 | Stage | What | Status |
 |---|---|---|
 | 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). Waiting for the merge decision and the in-browser QA. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
-| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Not started |
+| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Plan written, waiting for the user's review: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
 | 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Not started |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
-| 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; metrics wait for `feat/ads-c2-metrics` merge, improve waits for C5 |
+| 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
 
 ## Waiting on the user
 
 - Stage 1: in-browser QA of `/help` and the merge decision for `feat/mcp-assistant`.
-- Merge `feat/sales-group-b` code into `dev` if group B is done (only its plan doc was merged); the help marks it Em breve.
+- Stage 2: review of the plan, and whether the DB-backed specs may run with the main checkout's `.env`.
 
-- Merge `feat/ads-c2-metrics` into `dev` (needed for ad metrics in stage 5).
+## Stage 2 tasks (branch `feat/mcp-assistant`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | OAuth user reaches the tools (MCP and in-app chat) | Not started | |
+| 2 | `setupStatusTool` (+ brand completeness, org ad accounts summary) | Not started | |
+| 3 | Brand writing tools (voice, positioning, audience, colors/fonts, products) | Not started | |
+| 4 | `adAccountsTool` (admins) | Not started | |
+| 5 | Server instructions, docs, status | Not started | |
 
 ## Stage 1 tasks (branch `feat/mcp-assistant`)
 
@@ -48,11 +56,15 @@ Last update: 2026-12-07
 
 - Approvals campaigns are only created through the API (`POST /campaigns`); nothing in the app or the agent creates them today. Stage 3 adds the MCP path.
 - Approving a campaign schedules posts only; its Meta Ads budget creates no ad.
-- Sales group B is not in `dev`: merge `5dbf8a2f` brought only its plan doc. The help documents it as Em breve.
-- Ads and Sales screens have no pt translation keys (they show in English); ad spend is 0 on `dev` until C2, so the hard stop is not active yet.
+- `dev` merged into `feat/mcp-assistant` (`dd758ff9`): it brought Sales group B and Ads C2. The Ads and Sales help pages now describe them (`74e164ce`).
+- Ads and Sales screens have no pt translation keys (they show in English); Ads C2 (metrics, hourly pull, limit cut) is now in `dev`.
 - Clipping has no screen; it runs through the Agent, the MCP or the public API on installs with the video services.
 
+- Stage 2 plan rulings: logos and graphic elements stay in the app (Brand Hub accepts SVG files only); the ad accounts tool links to the Ads Connections screen instead of starting the platform OAuth; the in-app agent gets no setup-status instruction (MCP server instructions only).
+
 ## Small items for the final review
+
+- Found while documenting Sales B: the sequence editor says a sequence stops when a meeting is booked or the deal moves past Replied by hand, but the code stops it only on closed stages. The Ads limits screen says the same cap is set on the ad account; no code does that. Neither is claimed in the help.
 
 - Help renderer: `escapeHtml` duplicated from the Brand Hub editor; literal combining-mark range in the slug regex; links can be double-escaped (`&`); callout built by slicing `<p>`.
 - MCP sync test: does not assert code tools are `Disponível`; reads only the first `name = '…'` per file; parse pipeline duplicated. McpSection help link spacing; Desktop step 3 wording.
