@@ -159,11 +159,14 @@ export class AdsAccountsService {
     }));
   }
 
-  // The accounts of one organization the user administers, null for anyone
-  // else: it never throws, the setup status of a member who is not an admin
+  // The accounts of one organization the user administers and whether it has
+  // a monthly spending limit, null for anyone else: it never throws, the setup
+  // status of a member who is not an admin
   async forOrganization(userId: string, organizationId: string) {
-    const orgs = await this._adsRepository.adminOrgs(userId);
-    if (!orgs.some((org) => org.id === organizationId)) {
+    const org = (await this._adsRepository.adminOrgs(userId)).find(
+      ({ id }) => id === organizationId
+    );
+    if (!org) {
       return null;
     }
 
@@ -176,6 +179,7 @@ export class AdsAccountsService {
         status: status as 'CONNECTED' | 'EXPIRED',
         currency,
       })),
+      spendingLimitSet: org.adsMonthlyLimitCents != null,
     };
   }
 

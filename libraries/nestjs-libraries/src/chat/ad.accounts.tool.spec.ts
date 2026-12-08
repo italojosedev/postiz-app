@@ -6,7 +6,6 @@ import { toolList } from '@gitroom/nestjs-libraries/chat/tools/tool.list';
 
 describe('adAccountsTool', () => {
   let accounts: any;
-  let ads: any;
   let manager: any;
   let tool: any;
   let instance: AdAccountsTool;
@@ -34,16 +33,16 @@ describe('adAccountsTool', () => {
             id: 'a1',
           },
         ],
+        spendingLimitSet: true,
       }),
     };
-    ads = { limits: vi.fn().mockResolvedValue([{ limitCents: 1000 }]) };
     manager = {
       list: vi.fn().mockReturnValue([
         { platform: 'META', available: () => true },
         { platform: 'GOOGLE', available: () => false },
       ]),
     };
-    instance = new AdAccountsTool(accounts, ads, manager);
+    instance = new AdAccountsTool(accounts, manager);
     tool = instance.run();
   });
 
@@ -81,7 +80,6 @@ describe('adAccountsTool', () => {
     const out = await call('u1');
 
     expect(accounts.forOrganization).toHaveBeenCalledWith('u1', 'org1');
-    expect(ads.limits).toHaveBeenCalledWith('u1', ['org1']);
     expect(out).toEqual({
       state: 'ok',
       connectUrl: 'https://app.test/ads/connections',
@@ -98,7 +96,10 @@ describe('adAccountsTool', () => {
   });
 
   it('reports no spending limit', async () => {
-    ads.limits.mockResolvedValue([{ limitCents: null }]);
+    accounts.forOrganization.mockResolvedValue({
+      accounts: [],
+      spendingLimitSet: false,
+    });
 
     expect((await call('u1')).spendingLimitSet).toBe(false);
   });

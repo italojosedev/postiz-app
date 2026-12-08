@@ -1,7 +1,11 @@
 import { HttpException } from '@nestjs/common';
 import { ClassConstructor, plainToInstance } from 'class-transformer';
-import { validate, ValidationError } from 'class-validator';
+import { validate } from 'class-validator';
 import { toolSession } from '@gitroom/nestjs-libraries/chat/auth.context';
+import {
+  KitError,
+  shapeErrors,
+} from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 
 // What the brand writing tools share. The Brand Editor right is checked by
 // BrandHubService on every save, never here
@@ -21,27 +25,19 @@ export const brandWriter = (
   return { organizationId, userId };
 };
 
-// class-validator messages with their property path, like name or colors.primary
-const messages = (errors: ValidationError[], parent = ''): string[] =>
-  errors.flatMap((error) => {
-    const path = parent ? `${parent}.${error.property}` : error.property;
-    return [
-      ...Object.values(error.constraints || {}).map(
-        (message) => `${path}: ${message}`
-      ),
-      ...messages(error.children || [], path),
-    ];
-  });
+// Errors as path: message, the way the Brand Hub screen lists them
+const listErrors = (errors: KitError[]) =>
+  errors.map((error) => `${error.path}: ${error.message}`).join('; ');
 
 // The input as the DTO of the Brand Hub route, with its @Transform applied,
-// or every message of the DTO
+// or the messages of the DTO
 export const brandInput = async <T extends object>(
   dto: ClassConstructor<T>,
   input: unknown
 ): Promise<{ body: T } | { error: string }> => {
   const body = plainToInstance(dto, input);
-  const errors = messages(await validate(body));
-  return errors.length ? { error: errors.join('; ') } : { body };
+  const errors = shapeErrors(await validate(body));
+  return errors.length ? { error: listErrors(errors) } : { body };
 };
 
 // A refusal of BrandHubService (not a Brand Editor, a kit or product check,
@@ -57,14 +53,12 @@ export const brandRefusal = (err: unknown) => {
     };
   }
 
-  const response = err.getResponse() as {
-    errors?: { path: string; message: string }[];
-  };
-  const errors = Array.isArray(response?.errors)
-    ? response.errors.map((error) => `${error.path}: ${error.message}`)
-    : [];
+  const response = err.getResponse() as { errors?: KitError[] };
 
   return {
-    error: errors.length ? `${err.message}: ${errors.join('; ')}` : err.message,
+    error:
+      Array.isArray(response?.errors) && response.errors.length
+        ? `${err.message}: ${listErrors(response.errors)}`
+        : err.message,
   };
 };

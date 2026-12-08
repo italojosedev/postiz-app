@@ -7,14 +7,12 @@ import {
   toolSession,
 } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
-import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 
 @Injectable()
 export class AdAccountsTool implements AgentToolInterface {
   constructor(
     private _adsAccountsService: AdsAccountsService,
-    private _adsService: AdsService,
     private _adsProviderManager: AdsProviderManager
   ) {}
   name = 'adAccountsTool';
@@ -82,10 +80,6 @@ Connecting happens in the app, not here: the person signs in to the platform and
           };
         }
 
-        const [limit] = await this._adsService.limits(userId!, [
-          organizationId,
-        ]);
-
         return {
           state: 'ok' as const,
           connectUrl: `${frontend}/ads/connections`,
@@ -101,7 +95,7 @@ Connecting happens in the app, not here: the person signs in to the platform and
               currency,
             })
           ),
-          spendingLimitSet: limit?.limitCents != null,
+          spendingLimitSet: view.spendingLimitSet,
           limitsUrl: `${frontend}/ads/limits`,
         };
       },

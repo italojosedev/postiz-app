@@ -13,7 +13,6 @@ describe('setupStatusTool', () => {
   let integrations: any;
   let brand: any;
   let accounts: any;
-  let ads: any;
   let manager: any;
   let tool: any;
   let instance: SetupStatusTool;
@@ -53,11 +52,11 @@ describe('setupStatusTool', () => {
         accounts: [
           { platform: 'META', name: 'Acc', status: 'CONNECTED', currency: 'USD' },
         ],
+        spendingLimitSet: true,
       }),
     };
-    ads = { limits: vi.fn().mockResolvedValue([{ limitCents: 1000 }]) };
     manager = { list: vi.fn().mockReturnValue([{ available: () => true }]) };
-    instance = new SetupStatusTool(integrations, brand, accounts, ads, manager);
+    instance = new SetupStatusTool(integrations, brand, accounts, manager);
     tool = instance.run();
   });
 
@@ -102,7 +101,7 @@ describe('setupStatusTool', () => {
       nextStep: 'done',
       docsUrl: 'https://app.test/help/mcp',
     });
-    expect(ads.limits).toHaveBeenCalledWith('u1', ['org1']);
+    expect(accounts.forOrganization).toHaveBeenCalledWith('u1', 'org1');
   });
 
   it('channel items carry exactly four keys', async () => {
@@ -168,8 +167,8 @@ describe('setupStatusTool', () => {
       accounts: [
         { platform: 'META', name: 'Acc', status: 'EXPIRED', currency: 'USD' },
       ],
+      spendingLimitSet: false,
     });
-    ads.limits.mockResolvedValue([{ limitCents: null }]);
 
     const out = await call('u1');
 

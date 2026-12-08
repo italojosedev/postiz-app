@@ -81,7 +81,7 @@ export type BrandFilePart = Pick<
   'fieldname' | 'originalname' | 'buffer'
 >;
 
-interface KitError {
+export interface KitError {
   path: string;
   message: string;
 }
@@ -208,8 +208,10 @@ const byCreatedAt = (a: BrandSnapshotProduct, b: BrandSnapshotProduct) =>
   a.createdAt.getTime() - b.createdAt.getTime() ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// class-validator errors with their full property path, like colors.primary
-const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
+// class-validator errors with their full property path, like colors.primary,
+// and the first message of each. The Brand Hub screen and the MCP tools show
+// these same messages
+export const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
   errors.flatMap((error) => {
     const path = parent ? `${parent}.${error.property}` : error.property;
     return [

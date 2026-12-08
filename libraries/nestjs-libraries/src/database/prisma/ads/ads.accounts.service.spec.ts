@@ -545,6 +545,25 @@ describe('AdsAccountsService', () => {
           currency: expect.any(String),
         },
       ],
+      spendingLimitSet: false,
     });
+  });
+
+  it('forOrganization tells whether the organization has a spending limit', async () => {
+    await ctx.prisma.organization.update({
+      where: { id: ctx.a.id },
+      data: { adsMonthlyLimitCents: 50000 },
+    });
+
+    try {
+      expect(
+        (await service.forOrganization(ctx.a.admin, ctx.a.id))?.spendingLimitSet
+      ).toBe(true);
+    } finally {
+      await ctx.prisma.organization.update({
+        where: { id: ctx.a.id },
+        data: { adsMonthlyLimitCents: null },
+      });
+    }
   });
 });

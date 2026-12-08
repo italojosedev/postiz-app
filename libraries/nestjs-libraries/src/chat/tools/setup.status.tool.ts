@@ -10,7 +10,6 @@ import {
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { AdsAccountsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.service';
-import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 
 type AdAccountsStatus =
@@ -34,7 +33,6 @@ export class SetupStatusTool implements AgentToolInterface {
     private _integrationService: IntegrationService,
     private _brandHubService: BrandHubService,
     private _adsAccountsService: AdsAccountsService,
-    private _adsService: AdsService,
     private _adsProviderManager: AdsProviderManager
   ) {}
   name = 'setupStatusTool';
@@ -130,19 +128,14 @@ Ad accounts are optional: do not push them on an organization that does not want
                 organizationId
               )
             : null;
-          if (!view) {
-            adAccounts = { state: 'needs_admin' };
-          } else {
-            const [limit] = await this._adsService.limits(userId!, [
-              organizationId,
-            ]);
-            adAccounts = {
-              state: 'ok',
-              accounts: view.accounts,
-              spendingLimitSet: limit?.limitCents != null,
-              connectUrl: `${frontend}/ads/connections`,
-            };
-          }
+          adAccounts = view
+            ? {
+                state: 'ok',
+                accounts: view.accounts,
+                spendingLimitSet: view.spendingLimitSet,
+                connectUrl: `${frontend}/ads/connections`,
+              }
+            : { state: 'needs_admin' };
         }
 
         // only an admin who can connect one is asked for it: needs_admin and
