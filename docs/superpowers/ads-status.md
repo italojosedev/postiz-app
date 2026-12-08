@@ -28,7 +28,7 @@ User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, 
 | 2 | One limit line for Approvals (backend) | Done, review clean | `18fca713` |
 | 3 | Ad items in Approvals on desktop | Done, review clean | `f80799f9`, `68414073` |
 | 4 | Ad cards in the mobile deck | Done, review clean | `df807f72` |
-| — | Final review fixes | Done, pending re-review | (fix-wave commit) |
+| — | Final review fixes | Done, pending re-review | `37429059` |
 
 ## C5 tasks (branch `feat/ads-c5-v2`, merged)
 
