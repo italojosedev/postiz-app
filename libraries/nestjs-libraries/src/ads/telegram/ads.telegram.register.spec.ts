@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdsTelegramRegister } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.register';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.client';
+import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 
 const build = (enabled: boolean) => {
   const client = {

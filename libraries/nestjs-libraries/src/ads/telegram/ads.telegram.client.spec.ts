@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.client';
+import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 
 const TOKEN = '123456:SECRET-token';
 

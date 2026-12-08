@@ -10,8 +10,8 @@ import { AdsHooksController } from '@gitroom/backend/api/routes/ads.hooks.contro
 import { AdsOrdersService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.orders.service';
 import { AdsHookRequest } from '@gitroom/nestjs-libraries/ads/sales/ads.sales.provider.interface';
 import { AdsTelegramService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.service';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.client';
-import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.repository';
+import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
+import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.repository';
 
 const build = () => {
   const orders = {

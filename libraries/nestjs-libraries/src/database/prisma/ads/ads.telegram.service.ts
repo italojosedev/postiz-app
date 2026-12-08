@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
-import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.repository';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.client';
+import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.repository';
+import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 // C4-4: the bot speaks English only, there is no translation on the server
@@ -130,7 +130,10 @@ export class AdsTelegramService {
     const chatId = String(id);
     const text = typeof message.text === 'string' ? message.text.trim() : '';
     if (text !== '/start' && !text.startsWith('/start ')) {
-      await this._adsTelegramClient.send(chatId, HELP, []);
+      // a group the bot was added to gets no answer to its talk
+      if (message.chat?.type === 'private') {
+        await this._adsTelegramClient.send(chatId, HELP, []);
+      }
       return;
     }
 

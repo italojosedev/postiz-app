@@ -19,8 +19,8 @@ import {
   PrismaRepository,
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
-import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.repository';
-import { AdsTelegramClient } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.client';
+import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.repository';
+import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { AdsTelegramService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
@@ -233,6 +233,16 @@ describe('AdsTelegramService', () => {
       ['4242', HELP],
       ['4242', HELP],
     ]);
+  });
+
+  it('a group message gets no reply', async () => {
+    for (const type of ['group', 'supergroup', 'channel']) {
+      expect(
+        await service.update(message('hello', { id: -100, type }), SECRET)
+      ).toEqual({ received: true });
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('two starts racing for the same chat are refused, not thrown', async () => {
