@@ -54,8 +54,11 @@ export class McpConfirmationService {
   }
 
   async redeem(scope: McpConfirmationScope, payload: unknown, token: string) {
-    // Read and delete in one step so a token can never be used twice
-    const raw = await ioRedis.getdel(`mcpConfirm:${token}`);
+    // Read and delete in one transaction so a token can never be used twice
+    // (MULTI instead of GETDEL, which needs Redis 6.2)
+    const key = `mcpConfirm:${token}`;
+    const [read] = (await ioRedis.multi().get(key).del(key).exec()) || [];
+    const raw = read && !read[0] ? (read[1] as string | null) : null;
     if (!raw) {
       return false;
     }

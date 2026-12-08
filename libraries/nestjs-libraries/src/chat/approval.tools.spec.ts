@@ -271,6 +271,54 @@ describe('approvals tools', () => {
       expect(await status(second)).toBe(CampaignStatus.AWAITING);
     });
 
+    it('a post reworked or moved after the preview is not approved with the old token', async () => {
+      const reworked = await seed();
+      const moved = await seed();
+      const tokens: Record<string, string> = {};
+      for (const id of [reworked, moved]) {
+        const { output } = await call(
+          approve,
+          { campaignId: id },
+          { user: ctx.a.admin }
+        );
+        tokens[id] = output.confirmation.token;
+      }
+
+      // a new version the client never saw, as CampaignsRepository.addVersion
+      const { budgetCents, channels } =
+        await ctx.prisma.campaignVersion.findFirstOrThrow({
+          where: { campaignId: reworked, version: 1 },
+        });
+      await ctx.prisma.campaignVersion.create({
+        data: {
+          campaignId: reworked,
+          version: 2,
+          copy: 'Reworked copy',
+          budgetCents,
+          channels: channels as any,
+        },
+      });
+      await ctx.prisma.campaign.update({
+        where: { id: reworked },
+        data: { currentVersion: 2 },
+      });
+      await ctx.prisma.campaign.update({
+        where: { id: moved },
+        data: { publishDate: new Date('2030-05-07T10:30:45Z') },
+      });
+
+      for (const id of [reworked, moved]) {
+        const out = await call(
+          approve,
+          { campaignId: id, confirmationToken: tokens[id] },
+          { user: ctx.a.admin }
+        );
+        expect(out.output.errors).toContain('changed since the preview');
+        expect(await status(id)).toBe(CampaignStatus.AWAITING);
+      }
+      expect(posts.createPost).not.toHaveBeenCalled();
+    });
+
     it('a failed approval returns FAILED with the failure channels', async () => {
       const id = await seed();
       posts.validatePosts.mockImplementation(async (_org, items) =>

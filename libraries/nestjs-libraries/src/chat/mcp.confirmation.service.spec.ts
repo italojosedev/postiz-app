@@ -33,6 +33,15 @@ describe('McpConfirmationService', () => {
     expect(await service.redeem(scope, payload, token)).toBe(false);
   });
 
+  it('redeems only once when the same token is sent twice at the same time', async () => {
+    const { token } = await service.issue(scope, payload);
+    const results = await Promise.all([
+      service.redeem(scope, payload, token),
+      service.redeem(scope, payload, token),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
   it('refuses a changed payload', async () => {
     const { token } = await service.issue(scope, payload);
     expect(

@@ -34,6 +34,18 @@ describe('MCP_INSTRUCTIONS', () => {
     expect(MCP_INSTRUCTIONS).toContain('a draft is always free');
   });
 
+  it('never queues a post the person cancelled', async () => {
+    const { MCP_INSTRUCTIONS } = await import('./start.mcp');
+    expect(MCP_INSTRUCTIONS).not.toContain('does not confirm');
+    expect(MCP_INSTRUCTIONS).toContain('If the person cancels, create nothing');
+  });
+
+  it('gates changes of a scheduled post like scheduling', async () => {
+    const { MCP_INSTRUCTIONS } = await import('./start.mcp');
+    expect(MCP_INSTRUCTIONS).toContain('postAttachmentsTool');
+    expect(MCP_INSTRUCTIONS).toContain('postSettingsTool');
+  });
+
   it('is given to every MCPServer', () => {
     const source = readFileSync(join(__dirname, 'start.mcp.ts'), 'utf8');
     const servers = source.split('new MCPServer(').slice(1);

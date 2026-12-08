@@ -20,7 +20,7 @@ Cada conexão pertence a **uma organização**: o login por OAuth ou a chave de 
 - Listar canais e clientes, e gerar o link para conectar um novo canal.
 - Listar a biblioteca de mídia e enviar imagens e vídeos a partir de uma URL ou do seu computador.
 - Gerar imagens e vídeos com IA (essas ferramentas só aparecem nas URLs diretas, não no conector do diretório do Claude).
-- Listar, criar, editar e excluir posts (rascunho, agendado ou imediato). Agendar e publicar pedem uma segunda confirmação de um administrador; os demais enviam o post para a fila de Aprovações.
+- Listar, criar, editar e excluir posts (rascunho, agendado ou imediato). Agendar, publicar e alterar um post agendado pedem uma segunda confirmação de um administrador; os demais enviam o post para a fila de Aprovações.
 - Ver os posts em espera na fila de Aprovações e aprová-los na conversa, com confirmação dupla (somente administradores, por OAuth).
 - Consultar as métricas de canais e de posts.
 - Transformar um vídeo longo do YouTube em cortes curtos (clipping).
@@ -41,14 +41,15 @@ A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/hel
 A tabela abaixo mostra o que cada tipo de conexão pode fazer, incluindo o que chega com os recursos Em breve (arte e ads).
 
 > [!WARNING]
-> As conexões por MCP não agendam nem publicam mais na primeira chamada: o Claude mostra um resumo do post e pede uma segunda confirmação, mesmo que você diga que o post já está aprovado. Conexões por chave de API e membros que não são administradores não conseguem agendar nem publicar pelo Claude: o post vai para a fila de Aprovações, em espera, até um administrador aprovar. Rascunhos continuam como antes, sem confirmação.
+> As conexões por MCP não agendam nem publicam mais na primeira chamada: o Claude mostra um resumo do post e pede uma segunda confirmação, mesmo que você diga que o post já está aprovado. Conexões por chave de API e membros que não são administradores não conseguem agendar nem publicar pelo Claude: o post vai para a fila de Aprovações, em espera, até um administrador aprovar. Alterar as mídias ou as configurações de um post agendado pelo Claude também exige um administrador conectado por OAuth e confirmação dupla. Rascunhos continuam como antes, sem confirmação.
 
 | Ação pelo MCP | Conexão OAuth, administrador | Conexão OAuth, outro membro | Conexão por chave de API |
 |---|---|---|---|
 | Ler status da configuração, marca, canais, mídia, posts e métricas | Sim | Sim | Sim |
 | Criar rascunhos e enviar um post para a fila de Aprovações; gerar arte (Em breve) | Sim | Sim | Sim |
 | Agendar ou publicar um post na hora, com confirmação dupla na conversa | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
-| Ver e aprovar um post em espera na fila de Aprovações, com confirmação dupla | Sim | Não: o post vai para a fila como em espera | Não: o post vai para a fila como em espera |
+| Alterar as mídias ou as configurações de um post agendado, com confirmação dupla na conversa (rascunhos sem confirmação) | Sim | Não: o Claude avisa que é preciso um administrador | Não: o Claude avisa que é preciso um administrador |
+| Ver e aprovar um post em espera na fila de Aprovações, com confirmação dupla | Sim | Não: o Claude avisa que é preciso um administrador | Não: o Claude avisa que é preciso um administrador |
 | Editar a Central da Marca (voz, posicionamento, público, cores, fontes e produtos) | Conforme a permissão de editor da marca, como no app | Conforme a permissão de editor da marca | Não: o Claude pede para reconectar com OAuth ou editar no app |
 | Ver as contas de ads conectadas | Sim | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: listar, ver resultados, criar rascunho e pausar (Em breve) | Sim, a pausa com confirmação dupla | Não: o Claude avisa que é preciso um administrador | Não |
@@ -83,7 +84,7 @@ Os endereços abaixo já mostram o MCP da sua instância do Postiz.
 4. Entre no Postiz quando a janela de login abrir e escolha a organização que o Claude vai usar.
 
 > [!NOTE]
-> A opção de um clique "Claude" do diretório de conectores não equivale aos passos acima. Ela passa pelo Postiz Cloud (em instalações próprias, o Postiz repassa o pedido usando a chave de API da instância), então funciona como uma conexão por chave de API: tem os limites das chaves de API e não mostra as ferramentas de IA e de clipping. Prefira o conector personalizado (OAuth) descrito acima.
+> A opção de um clique "Claude" do diretório de conectores não equivale aos passos acima. Ela passa pelo Postiz Cloud (em instalações próprias, o Postiz repassa o pedido usando a chave de API da instância), então funciona como uma conexão por chave de API: tem os limites das chaves de API e não mostra as ferramentas de IA e de clipping. Por isso, nas instalações próprias, nem um administrador aprova posts por essa opção: o Claude só cria rascunhos ou envia o post para a fila de Aprovações. Prefira o conector personalizado (OAuth) descrito acima.
 
 ## 2. Claude Desktop
 
@@ -117,7 +118,7 @@ claude mcp add --transport http postiz {{MCP_URL}}/mcp --header "Authorization: 
 \`\`\`
 
 > [!WARNING]
-> As conexões por chave de API não editam a marca nem veem as contas de ads, não agendam nem publicam posts (o post vai para a fila de Aprovações, em espera, até um administrador aprovar) e não aprovam posts em espera. Também não mexem em campanhas (Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
+> As conexões por chave de API não editam a marca nem veem as contas de ads, não agendam nem publicam posts (o post vai para a fila de Aprovações, em espera, até um administrador aprovar), não alteram posts agendados e não aprovam posts em espera. Também não mexem em campanhas (Em breve, veja [MCP e Claude](/help/mcp)). Prefira o login por OAuth sempre que o cliente permitir. Trate a chave como uma senha e não a compartilhe.
 
 ## Teste a conexão
 
@@ -191,8 +192,8 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 |---|---|---|---|---|
 | Listar posts entre duas datas | "O que está agendado para a semana que vem?" | \`postsListTool\` | Disponível | — |
 | Criar um rascunho, agendar ou publicar agora (rascunho sem confirmação; agendar e publicar pedem a segunda confirmação) | "Agende um post no Instagram amanhã às 10h" | \`integrationSchedulePostTool\` | Disponível | dupla, na conversa |
-| Alterar as configurações de um post que não foi publicado | "Mude o título do vídeo do YouTube" | \`postSettingsTool\` | Disponível | — |
-| Trocar as mídias de um post que não foi publicado | "Troque a imagem desse post" | \`postAttachmentsTool\` | Disponível | — |
+| Alterar as configurações de um post que não foi publicado (rascunho sem confirmação; post agendado só por administradores, por OAuth) | "Mude o título do vídeo do YouTube" | \`postSettingsTool\` | Disponível | dupla, na conversa, se o post está agendado |
+| Trocar as mídias de um post que não foi publicado (rascunho sem confirmação; post agendado só por administradores, por OAuth) | "Troque a imagem desse post" | \`postAttachmentsTool\` | Disponível | dupla, na conversa, se o post está agendado |
 | Excluir um post | "Apague o post de ontem no LinkedIn" | \`deletePostTool\` | Disponível | — |
 | Aprovar um post na conversa, ao agendar ou publicar (somente administradores, por OAuth) | "Pode aprovar esse post" | \`integrationSchedulePostTool\` | Disponível | dupla, na conversa |
 | Enviar um post para a fila de Aprovações | "Deixe esse post aguardando aprovação" | \`postToApprovalQueueTool\` | Disponível | — |
@@ -226,7 +227,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Transformar um vídeo longo do YouTube em cortes curtos com legenda | "Faça cortes deste vídeo: \`https://youtu.be/exemplo\`" | \`clippingTool\` | Disponível | — |
 | Acompanhar o clipping e pegar os cortes | "Como está o clipping?" | \`clippingStatusTool\` | Disponível | — |
 
-Ao agendar ou publicar, o Claude mostra um resumo e só executa depois de uma segunda confirmação de um administrador conectado por OAuth; o código da confirmação vale por 10 minutos, serve uma única vez e só para aquele post exato. Se a pessoa não é administrador, usa chave de API ou não confirma, o post vai para a fila de Aprovações. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila: um administrador aprova na hora, ou o post é criado no calendário. Saiba mais em [MCP e Claude](/help/mcp).
+Ao agendar ou publicar, o Claude mostra um resumo e só executa depois de uma segunda confirmação de um administrador conectado por OAuth; o código da confirmação vale por 10 minutos, serve uma única vez e só para aquele post exato. Se a pessoa não é administrador, usa chave de API ou prefere que o post espere um administrador, o post vai para a fila de Aprovações; se ela cancela, nada é criado. Alterar as mídias ou as configurações de um post agendado segue a mesma regra de administrador e confirmação dupla; rascunhos são alterados sem confirmação. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila: um administrador aprova na hora, ou o post é criado no calendário. Saiba mais em [MCP e Claude](/help/mcp).
 `,
 };
 

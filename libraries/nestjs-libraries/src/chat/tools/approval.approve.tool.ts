@@ -127,9 +127,13 @@ Pass excludeIntegrationIds to approve the post without some of its channels. The
           // the in-app chat card already asked the user
           if (!inApp) {
             const scope = { organizationId, userId, action: 'approveCampaign' };
+            // bound to the version and date the client saw, so a post reworked
+            // after the preview needs a new one
             const payload = {
               campaignId: inputData.campaignId,
               excludeIntegrationIds,
+              version: campaign.version,
+              publishDate: campaign.publishDate,
             };
 
             if (!inputData.confirmationToken) {

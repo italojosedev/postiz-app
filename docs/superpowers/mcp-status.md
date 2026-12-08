@@ -31,6 +31,7 @@ Last update: 2026-12-08
 | 3 | `postToApprovalQueueTool` (send a post to the Approvals queue) | Done | `1f37b195` |
 | 4 | `approvalsListTool` and `approvalApproveTool` | Done | `7d8e7e4e`, fix `136d061a` |
 | 5 | Server instructions, help pages, status | Done | see the commit `feat: tell Claude how posts are approved and document it` |
+| — | Final review fixes (`postAttachmentsTool`/`postSettingsTool` gated on MCP for posts that are not drafts: admin by OAuth + preview + token `editPost`; approval token bound to the campaign version and publish date; tokens redeemed with `MULTI` get+del instead of `GETDEL`; instructions never queue a cancelled post; help docs) | Done | see the commit `fix: gate edits of scheduled posts and bind approvals to the campaign version` |
 
 Stage 3 decisions:
 - `Post.approvedById` is a plain nullable column (no relation), applied with `db push`.
