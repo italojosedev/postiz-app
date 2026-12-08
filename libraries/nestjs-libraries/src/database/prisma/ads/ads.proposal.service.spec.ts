@@ -9,7 +9,18 @@ import {
   it,
   vi,
 } from 'vitest';
-import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Logger,
+  NotFoundException,
+  RequestMethod,
+} from '@nestjs/common';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
 import { TemporalService } from 'nestjs-temporal-core';
 import { WorkflowNotFoundError } from '@temporalio/common';
 import {
@@ -40,6 +51,16 @@ import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/b
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
+import { MediaRepository } from '@gitroom/nestjs-libraries/database/prisma/media/media.repository';
+import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
+import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
+import { buildCampaigns } from '@gitroom/nestjs-libraries/database/prisma/campaigns/test/campaigns.fixture';
+import { PublicAdsController } from '@gitroom/backend/public-api/routes/v1/public.ads.controller';
+import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
+import { ApiKeyOnlyGuard } from '@gitroom/backend/services/auth/api.key.only.guard';
+import { RefuseTenantOverrideMiddleware } from '@gitroom/backend/services/auth/refuse.tenant.override.middleware';
+import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
+import { ThrottlerOrgGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import {
@@ -72,6 +93,9 @@ const manager = {
 const openai = { draftAdLine: vi.fn() };
 const brand = { buildForAgent: vi.fn() };
 
+// The Media library: what the upload streamed to storage is saved as a row
+const media = { saveFile: vi.fn() };
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -88,6 +112,7 @@ describe('AdsProposalService', () => {
   let sync: AdsSyncService;
   let roas: AdsRoasService;
   let proposals: AdsProposalService;
+  let campaigns: CampaignsService;
   let image: string;
   let video: string;
   let source: string;
@@ -254,6 +279,32 @@ describe('AdsProposalService', () => {
     return results;
   };
 
+  // C5-8: a campaign with an image and a video whose agent planned a cut
+  // while the render worker was online, its copies written: the workflow is
+  // at the CUT step
+  const toCut = async (plan: Record<string, unknown> = {}) => {
+    const id = await losing(undefined, { mediaIds: [image, video] });
+    const { id: proposalId, runId } = await off(id);
+    await campaigns.heartbeat(ctx.a.id);
+    agent({
+      cut: { from: 'Video B', seconds: 15, replaces: null },
+      ...plan,
+    });
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    await writeAll(proposalId, runId);
+
+    return { id, proposalId, runId };
+  };
+  // What the upload streamed to storage, as multer hands it over
+  const uploaded = (ext = 'mp4') => {
+    const name = `cut-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    return { filename: name, path: `https://fixture.test/${name}` };
+  };
+  const cutStep = async (campaignId: string) =>
+    ((await proposalOf(campaignId)).steps as { key: string }[]).find(
+      ({ key }) => key === 'CUT'
+    );
+
   const rowsOf = (campaignId: string, version: number) =>
     Promise.all([
       ctx.prisma.adCopy.findMany({
@@ -320,6 +371,10 @@ describe('AdsProposalService', () => {
       ctx.metrics,
       ctx.sales
     );
+    campaigns = new CampaignsService(
+      buildCampaigns(ctx.prisma),
+      {} as PostsService
+    );
     proposals = new AdsProposalService(
       ads,
       ctx.repository,
@@ -335,7 +390,9 @@ describe('AdsProposalService', () => {
         openai as unknown as OpenaiService,
         temporal as unknown as TemporalService
       ),
-      openai as unknown as OpenaiService
+      openai as unknown as OpenaiService,
+      campaigns,
+      media as unknown as MediaService
     );
     roas = new AdsRoasService(
       ads,
@@ -355,6 +412,8 @@ describe('AdsProposalService', () => {
     await ctx.prisma.adCampaign.deleteMany({ where: orgs });
     await ctx.prisma.adAccount.deleteMany({ where: orgs });
     await ctx.prisma.adAlert.deleteMany({ where: orgs });
+    // the render worker of each organization is offline
+    await ctx.prisma.campaignRenderWorker.deleteMany({ where: orgs });
     await ctx.prisma.organization.updateMany({
       where: { id: { in: [ctx.a.id, ctx.b.id] } },
       data: { adsMonthlyLimitCents: null, adsCurrency: AdCurrency.USD },
@@ -372,6 +431,13 @@ describe('AdsProposalService', () => {
     // the workflow of a proposal is still there
     handle.describe.mockResolvedValue({ status: { name: 'RUNNING' } });
     brand.buildForAgent.mockResolvedValue('# Brand\n\nWe make shoes.');
+    const library = new MediaRepository(
+      new PrismaRepository<'media'>(ctx.prisma)
+    );
+    media.saveFile.mockImplementation(
+      (orgId: string, name: string, path: string) =>
+        library.saveFile(orgId, name, path)
+    );
     for (const provider of Object.values(providers)) {
       provider.sync.mockImplementation(async (input: AdsSyncInput) =>
         synced(input, provider.platform)
@@ -390,12 +456,16 @@ describe('AdsProposalService', () => {
     handle.describe.mockReset();
     openai.draftAdLine.mockReset();
     brand.buildForAgent.mockReset();
+    media.saveFile.mockReset();
     for (const provider of Object.values(providers)) {
       provider.sync.mockReset();
     }
   });
 
   afterAll(async () => {
+    await ctx.prisma.campaignRenderWorker.deleteMany({
+      where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
+    });
     await ctx.cleanup();
   });
 
@@ -1938,5 +2008,287 @@ describe('AdsProposalService', () => {
         .filter(({ key }) => key === 'OFF')
         .map(({ state }) => state)
     ).toEqual(['DONE', 'DONE']);
+  });
+
+  it('the agent is offered a cut only when the worker is online', async () => {
+    const id = await losing(undefined, { mediaIds: [image, video] });
+    const { id: proposalId, runId } = await off(id);
+    agent({ cut: { from: 'Video B', seconds: 45, replaces: null } });
+
+    // offline: the agent is told no video can be cut, and a cut it asks for
+    // anyway is dropped
+    expect(await proposals.read(proposalId, runId)).toBe('done');
+    expect(calls('proposal')[0][2]).toContain('No video can be cut now');
+    expect((await proposalOf(id)).plan).toMatchObject({ cut: null });
+    expect(await cutStep(id)).toMatchObject({ state: 'SKIPPED' });
+    expect(await proposals.requestCut(proposalId, runId)).toBe('skipped');
+
+    // online: the cut of a video is kept, at most 30 seconds
+    await campaigns.heartbeat(ctx.a.id);
+    const other = await losing(undefined, { mediaIds: [image, video] });
+    const second = await off(other);
+    openai.draftAdLine.mockClear();
+    expect(await proposals.read(second.id, second.runId)).toBe('done');
+    expect(calls('proposal')[0][2]).toContain('You may ask for one cut');
+    expect((await proposalOf(other)).plan).toMatchObject({
+      cut: { from: 'Video B', seconds: 30, replaces: null },
+    });
+    expect(await cutStep(other)).toMatchObject({ state: 'NEXT' });
+
+    // an image is never cut
+    const third = await losing(undefined, { mediaIds: [image, video] });
+    const thirdRun = await off(third);
+    agent({ cut: { from: 'Image A', seconds: 10, replaces: null } });
+    expect(await proposals.read(thirdRun.id, thirdRun.runId)).toBe('done');
+    expect((await proposalOf(third)).plan).toMatchObject({ cut: null });
+  });
+
+  it("the worker lists only its organization's waiting cuts", async () => {
+    const { id, proposalId, runId } = await toCut();
+    const [, [, v1Video]] = await rowsOf(id, 1);
+    // nothing before the step asks for it
+    expect(await proposals.cutsFor(ctx.a.id)).toEqual([]);
+
+    expect(await proposals.requestCut(proposalId, runId)).toBe('waiting');
+
+    const { name } = await campaignRow(id);
+    const source = await ctx.prisma.media.findUniqueOrThrow({
+      where: { id: video },
+    });
+    // only what the worker needs to cut
+    expect(await proposals.cutsFor(ctx.a.id)).toEqual([
+      {
+        id: proposalId,
+        videoUrl: source.path,
+        seconds: 15,
+        name: `${name} Video C.mp4`,
+      },
+    ]);
+    expect(await proposals.cutsFor(ctx.b.id)).toEqual([]);
+    expect((await proposalOf(id)).cut).toEqual({
+      fromAssetId: v1Video.id,
+      label: 'Video C',
+      seconds: 15,
+      replaces: null,
+      state: 'WAITING',
+      requestedAt: expect.any(String),
+      mediaId: null,
+      tries: 1,
+    });
+    expect(await cutStep(id)).toMatchObject({ state: 'RUNNING', tries: 1 });
+
+    // the public contract of the render worker
+    const proto = PublicAdsController.prototype;
+    const route = (name: keyof PublicAdsController) => [
+      Reflect.getMetadata(METHOD_METADATA, proto[name]),
+      Reflect.getMetadata(PATH_METADATA, proto[name]),
+    ];
+    expect(Reflect.getMetadata(PATH_METADATA, PublicAdsController)).toBe(
+      '/public/v1/ads'
+    );
+    expect(route('renderCuts')).toEqual([RequestMethod.GET, '/render-cuts']);
+    expect(route('cutDone')).toEqual([RequestMethod.POST, '/render-cuts/:id']);
+    expect(route('cutFailed')).toEqual([
+      RequestMethod.POST,
+      '/render-cuts/:id/failed',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, PublicAdsController)).toEqual([
+      ApiKeyOnlyGuard,
+      ThrottlerOrgGuard,
+    ]);
+    const bindings: { middlewares: unknown[]; routes: unknown[] }[] = [];
+    const consumer: any = {
+      apply: (...middlewares: unknown[]) => ({
+        forRoutes: (...routes: unknown[]) => {
+          bindings.push({ middlewares, routes });
+          return consumer;
+        },
+      }),
+    };
+    new PublicApiModule().configure(consumer);
+    expect(
+      bindings.find(({ routes }) => routes.includes(PublicAdsController))!
+        .middlewares
+    ).toEqual([RefuseTenantOverrideMiddleware, PublicAuthMiddleware]);
+  });
+
+  it('an uploaded cut becomes a V2 video', async () => {
+    // the cut takes the place of the video the agent dropped
+    const { id, proposalId, runId } = await toCut({
+      assets: [{ label: 'Video B', action: 'DROP' }],
+      cut: { from: 'Video B', seconds: 15, replaces: 'Video B' },
+    });
+    const [, v1Assets] = await rowsOf(id, 1);
+    expect(await proposals.requestCut(proposalId, runId)).toBe('waiting');
+    expect(await proposals.cutState(proposalId, runId)).toBe('waiting');
+    const file = uploaded();
+
+    await proposals.cutDone(ctx.a.id, proposalId, file);
+
+    // saved in the Media library of the organization, and the workflow is
+    // told
+    const saved = await ctx.prisma.media.findFirstOrThrow({
+      where: { organizationId: ctx.a.id, path: file.path },
+    });
+    expect(handle.signal).toHaveBeenCalledWith('adProposalCut');
+    const done = await proposalOf(id);
+    expect(done.cut).toMatchObject({
+      state: 'DONE',
+      mediaId: saved.id,
+      label: 'Video C',
+      replaces: v1Assets[1].id,
+    });
+    const [, v2Assets] = await rowsOf(id, 2);
+    expect(v2Assets).toMatchObject([
+      { mediaId: image, label: 'Image A', position: 0 },
+      { mediaId: saved.id, label: 'Video C', kind: 'VIDEO', position: 2 },
+    ]);
+    expect(done.parts).toContainEqual({
+      kind: 'ASSET',
+      id: v2Assets[1].id,
+      fromId: v1Assets[1].id,
+      replaces: true,
+    });
+    expect(await proposals.cutsFor(ctx.a.id)).toEqual([]);
+
+    // the step is done, once: no second video
+    expect(await proposals.cutState(proposalId, runId)).toBe('done');
+    expect(await proposals.cutState(proposalId, runId)).toBe('done');
+    expect((await rowsOf(id, 2))[1]).toHaveLength(2);
+    expect(await cutStep(id)).toMatchObject({ state: 'DONE' });
+    expect(await proposals.requestCut(proposalId, runId)).toBe('skipped');
+
+    // then the limits, and V2 is ready with the video replaced
+    expect(await proposals.limits(proposalId, runId)).toBe('done');
+    expect(await proposals.finishRun(proposalId, runId)).toBe('done');
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_READY)).toMatchObject([
+      { data: { summary: { kept: 2, replaced: 1, removed: 0 } } },
+    ]);
+  });
+
+  it('a non-video upload is refused', async () => {
+    const { id, proposalId, runId } = await toCut();
+    expect(await proposals.requestCut(proposalId, runId)).toBe('waiting');
+
+    await expect(
+      proposals.cutDone(ctx.a.id, proposalId, uploaded('png'))
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(media.saveFile).not.toHaveBeenCalled();
+    expect((await proposalOf(id)).cut).toMatchObject({
+      state: 'WAITING',
+      mediaId: null,
+    });
+    expect(await proposals.cutState(proposalId, runId)).toBe('waiting');
+  });
+
+  it('a cut of another organization is not found', async () => {
+    const { id, proposalId, runId } = await toCut();
+    expect(await proposals.requestCut(proposalId, runId)).toBe('waiting');
+
+    await expect(
+      proposals.cutDone(ctx.b.id, proposalId, uploaded())
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      proposals.cutFailed(ctx.b.id, proposalId, 'No disk left.')
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      proposals.cutDone(ctx.a.id, 'not-a-proposal', uploaded())
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(media.saveFile).not.toHaveBeenCalled();
+    expect((await proposalOf(id)).cut).toMatchObject({ state: 'WAITING' });
+
+    // its own worker reports a failure: the step sees it at once
+    await proposals.cutFailed(ctx.a.id, proposalId, 'ffmpeg exited with 1');
+    expect(handle.signal).toHaveBeenCalledWith('adProposalCut');
+    expect(await proposals.cutState(proposalId, runId)).toBe('failed');
+    // and a cut that is not waiting any more is not found either
+    await expect(
+      proposals.cutDone(ctx.a.id, proposalId, uploaded())
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('propose without the cut continues from the limits', async () => {
+    const { id, proposalId, runId } = await toCut();
+    // the render worker went offline: each try fails at once
+    await ctx.prisma.campaignRenderWorker.deleteMany({
+      where: { organizationId: ctx.a.id },
+    });
+    expect(await proposals.requestCut(proposalId, runId)).toBe('offline');
+    expect((await proposalOf(id)).cut).toMatchObject({
+      label: 'Video C',
+      state: 'FAILED',
+      tries: 1,
+    });
+    expect(await proposals.cutsFor(ctx.a.id)).toEqual([]);
+    expect(await proposals.requestCut(proposalId, runId)).toBe('offline');
+
+    // tried twice: the workflow stops it at CUT, and the alert names the cut
+    expect(await proposals.stop(proposalId, runId, 5, 'WORKER_OFFLINE')).toBe(
+      'done'
+    );
+    const stopped = await proposalOf(id);
+    expect(stopped.failure).toMatchObject({
+      step: 5,
+      key: 'CUT',
+      reason: 'WORKER_OFFLINE',
+    });
+    expect(stopped.cut).toMatchObject({ tries: 2 });
+    expect(await alertsOf(id, AdAlertKind.PROPOSAL_FAILED)).toMatchObject([
+      {
+        data: {
+          state: 'STOPPED',
+          step: 5,
+          key: 'CUT',
+          reason: 'WORKER_OFFLINE',
+          label: 'Video C',
+          notOff: [],
+        },
+      },
+    ]);
+
+    // Try again resumes at the cut
+    await proposals.retry(ctx.a.admin, id);
+    const retried = await proposalOf(id);
+    expect(started().at(-1)![1]).toMatchObject({
+      args: [{ proposalId, from: 5, runId: retried.runId }],
+    });
+    expect(await proposals.requestCut(proposalId, retried.runId)).toBe(
+      'offline'
+    );
+    expect(
+      await proposals.stop(proposalId, retried.runId, 5, 'WORKER_OFFLINE')
+    ).toBe('done');
+
+    // "Propose without Video C": the cut is dropped, and the run goes on
+    // from the limits
+    expect(await proposals.skipCut(ctx.a.admin, id)).toMatchObject({
+      status: AdProposalStatus.WORKING,
+    });
+    const skipped = await proposalOf(id);
+    expect(started().at(-1)![1]).toMatchObject({
+      args: [{ proposalId, from: 6, runId: skipped.runId }],
+    });
+    expect(skipped).toMatchObject({ cut: null, failure: null });
+    expect(skipped.steps).toMatchObject([
+      { key: 'OFF', state: 'DONE' },
+      { key: 'OFF', state: 'DONE' },
+      { key: 'READ', state: 'DONE' },
+      { key: 'COPIES', state: 'DONE' },
+      { key: 'CUT', state: 'SKIPPED' },
+      { key: 'LIMITS', state: 'NEXT' },
+    ]);
+    expect(await proposals.run(proposalId)).toMatchObject({ from: 6 });
+    // only a proposal stopped at its cut goes on without it
+    await expect(proposals.skipCut(ctx.a.admin, id)).rejects.toBeInstanceOf(
+      ConflictException
+    );
+    expect(await proposals.limits(proposalId, skipped.runId)).toBe('done');
+    expect(await proposals.finishRun(proposalId, skipped.runId)).toBe('done');
+    // V2 has V1's two files and no cut
+    expect((await rowsOf(id, 2))[1].map(({ label }) => label)).toEqual([
+      'Image A',
+      'Video B',
+    ]);
   });
 });

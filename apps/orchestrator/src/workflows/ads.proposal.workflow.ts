@@ -1,6 +1,9 @@
 import { condition, proxyActivities, setHandler } from '@temporalio/workflow';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
-import { adProposalAgainSignal } from '@gitroom/orchestrator/signals/ads.proposal.signal';
+import {
+  adProposalAgainSignal,
+  adProposalCutSignal,
+} from '@gitroom/orchestrator/signals/ads.proposal.signal';
 
 // C5-4: a platform that limits the calls or does not answer is tried 3
 // times; a refusal that needs a person is returned, not thrown. Each attempt
@@ -23,6 +26,8 @@ const {
   adProposalHold,
   adProposalOffDone,
   adProposalStop,
+  adProposalRequestCut,
+  adProposalCutState,
   adProposalLimits,
   adProposalFinishRun,
   adDeliverAlerts,
@@ -48,6 +53,11 @@ const { adProposalRead, adProposalCopy } = proxyActivities<AdsActivity>({
 // C5-4: a platform that refuses is tried again every hour for 7 days
 const HOLD_FOR = 7 * 24 * 60 * 60 * 1000;
 
+// C5-8: a cut is tried twice. A try waits for the render worker's answer,
+// read every minute (or at once on its signal) for 15 minutes
+const CUT_TRIES = 2;
+const CUT_POLLS = 15;
+
 // One run per proposal (ad_proposal_<proposalId>); a new run of the same
 // proposal ends the one before. from is the 1-based step to start at: 1 for
 // a new proposal, the step that failed for Try again; runId is the run the
@@ -65,6 +75,10 @@ export async function adProposalWorkflow({
   let again = false;
   setHandler(adProposalAgainSignal, () => {
     again = true;
+  });
+  let answered = false;
+  setHandler(adProposalCutSignal, () => {
+    answered = true;
   });
 
   // the 1-based step being done: a run that fails stops the proposal there
@@ -193,7 +207,52 @@ export async function adProposalWorkflow({
         }
       }
     }
-    // C5-8: no cut is asked for yet, so READ passed the CUT step over
+    // C5-8: the render worker cuts the video of the plan. A try fails at
+    // once when the worker is offline, or when it cannot cut it or sends
+    // nothing for 15 minutes. A failed try is tried once more (an offline
+    // worker after an hour), then the proposal stops at CUT
+    if (at('CUT') && start <= at('CUT')) {
+      current = at('CUT');
+      let failed: string | null = null;
+      for (let tries = 0; tries < CUT_TRIES; tries++) {
+        if (failed === 'WORKER_OFFLINE') {
+          again = false;
+          await condition(() => again, '1 hour');
+        }
+        const requested = await adProposalRequestCut(proposalId, runId);
+        if (requested === 'stopped') {
+          return;
+        }
+        if (requested === 'skipped') {
+          failed = null;
+          break;
+        }
+        if (requested === 'offline') {
+          failed = 'WORKER_OFFLINE';
+          continue;
+        }
+
+        let state = await adProposalCutState(proposalId, runId);
+        for (let poll = 0; poll < CUT_POLLS && state === 'waiting'; poll++) {
+          answered = false;
+          await condition(() => answered, '1 minute');
+          state = await adProposalCutState(proposalId, runId);
+        }
+        if (state === 'stopped') {
+          return;
+        }
+        if (state === 'done') {
+          failed = null;
+          break;
+        }
+        failed = state === 'failed' ? 'WORKER_FAILED' : 'TIMEOUT';
+      }
+      if (failed) {
+        await adProposalStop(proposalId, runId, current, failed);
+        await adDeliverAlerts();
+        return;
+      }
+    }
     if (at('LIMITS') && start <= at('LIMITS')) {
       current = at('LIMITS');
       if ((await adProposalLimits(proposalId, runId)) !== 'done') {

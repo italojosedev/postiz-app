@@ -31,6 +31,13 @@ export class AdsProposalController {
     return this._adsProposalService.retry(user.id, id);
   }
 
+  // C5-8 "Propose without {{label}}": stopped at the cut, it goes on
+  // without it
+  @Post('/:id/proposal/skip-cut')
+  async skipCut(@GetUserFromRequest() user: User, @Param('id') id: string) {
+    return this._adsProposalService.skipCut(user.id, id);
+  }
+
   // C5-6: the agent writes the copies again with the note
   @Post('/:id/proposal/rewrite')
   async rewrite(

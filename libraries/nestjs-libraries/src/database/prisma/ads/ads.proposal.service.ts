@@ -1,4 +1,10 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { APIConnectionTimeoutError } from 'openai';
 import { TemporalService } from 'nestjs-temporal-core';
@@ -19,6 +25,8 @@ import {
 import {
   AD_SPENDING_STATUSES,
   AdsRepository,
+  assetKindOf,
+  assetLabel,
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import {
   AdProposalCopyInput,
@@ -62,6 +70,8 @@ import {
   MAX_AD_COPY_REWRITE,
 } from '@gitroom/nestjs-libraries/dtos/ads/ad.campaign.dto';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
+import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 
 // C5-4: what a step answers. stopped: the proposal is no longer WORKING (or
 // on hold) in this run, and nothing was written
@@ -150,6 +160,10 @@ const FINDING_TITLE_MAX = 60;
 const FINDING_BODY_MAX = 160;
 const FINDING_EVIDENCE_MAX = 80;
 
+// C5-5, C5-8: how long a cut the agent asks for is
+const CUT_SECONDS_MIN = 6;
+const CUT_SECONDS_MAX = 30;
+
 const stepsOf = (row: AdProposalRow) =>
   row.steps as unknown as AdProposalStep[];
 
@@ -158,6 +172,9 @@ const planOf = (row: AdProposalRow) =>
 
 const partsOf = (row: AdProposalRow) =>
   row.parts as unknown as AdProposalPart[];
+
+const cutOf = (row: AdProposalRow) =>
+  row.cut as unknown as AdProposalCut | null;
 
 const sum = <T>(rows: T[], value: (row: T) => number) =>
   rows.reduce((total, row) => total + value(row), 0);
@@ -221,10 +238,11 @@ const offFailure = (steps: AdProposalStep[]): AdProposalFailure | null => {
   };
 };
 
-// C5-1 to C5-6: a V2 proposal starts from the loss alert, turns V1 off on
+// C5-1 to C5-8: a V2 proposal starts from the loss alert, turns V1 off on
 // every platform through adProposalWorkflow, then the agent reads V1 and
-// writes V2 (READ, COPIES, LIMITS). An admin cancels, discards, rewrites or
-// tries it again
+// writes V2 (READ, COPIES, CUT, LIMITS); the organization's render worker
+// cuts the video of the plan. An admin cancels, discards, rewrites, tries it
+// again or goes on without the cut
 @Injectable()
 export class AdsProposalService {
   private readonly _logger = new Logger(AdsProposalService.name);
@@ -238,7 +256,9 @@ export class AdsProposalService {
     private _adsMetricsRepository: AdsMetricsRepository,
     private _adsSalesRepository: AdsSalesRepository,
     private _adsDraftService: AdsDraftService,
-    private _openaiService: OpenaiService
+    private _openaiService: OpenaiService,
+    private _campaignsService: CampaignsService,
+    private _mediaService: MediaService
   ) {}
 
   // C5-3: the proposal is created, V1 is turned off like Pause, and the
@@ -566,7 +586,8 @@ export class AdsProposalService {
       key: failure.key,
       platform: failure.platform,
       reason: failure.reason,
-      label: null,
+      // C5-11: "… so Video C could not be cut"
+      label: failure.key === 'CUT' ? cutOf(proposal)?.label ?? null : null,
       at,
     });
 
@@ -597,6 +618,10 @@ export class AdsProposalService {
       let plan = planOf(proposal);
       let decided: Prisma.AdProposalUncheckedUpdateManyInput = {};
       if (!plan) {
+        // C5-8: a video is cut only by a render worker that is online
+        const online = await this._campaignsService.workerOnline(
+          proposal.organizationId
+        );
         const answer = await this._ask(
           'proposal',
           [
@@ -605,13 +630,19 @@ export class AdsProposalService {
           ]
             .filter(Boolean)
             .join('\n\n'),
-          `Read the results of this campaign and decide what V${proposal.version} keeps, rewrites, replaces or drops. Use only numbers from the table in the findings. Purchases are the ones the store confirmed. Name every copy and asset as the table does: one you leave out stays as it is.`,
+          `Read the results of this campaign and decide what V${
+            proposal.version
+          } keeps, rewrites, replaces or drops. Use only numbers from the table in the findings. Purchases are the ones the store confirmed. Name every copy and asset as the table does: one you leave out stays as it is. ${
+            online
+              ? `You may ask for one cut: a new video of ${CUT_SECONDS_MIN} to ${CUT_SECONDS_MAX} seconds cut from a VIDEO asset of the table, new or in place of an asset you drop.`
+              : 'No video can be cut now: cut is null.'
+          }`,
           (value) => value
         );
         if ('reason' in answer) {
           return this._fail(proposalId, runId, 'READ', answer.reason);
         }
-        const allowed = this._allow(answer.value, campaign, v1);
+        const allowed = this._allow(answer.value, campaign, v1, online);
         plan = allowed.plan;
         decided = {
           findings: allowed.findings as unknown as Prisma.InputJsonValue,
@@ -659,7 +690,8 @@ export class AdsProposalService {
         }
       }
 
-      // C5-8: no cut is asked for yet, so the step is passed over
+      // C5-8: a plan without a cut passes the step over
+      const cut = !!plan.cut;
       const done = await this._change(
         proposalId,
         runId,
@@ -669,7 +701,7 @@ export class AdsProposalService {
           const steps = stepsOf(row).map((step) =>
             step.key === 'READ'
               ? { ...step, state: 'DONE' as const, at }
-              : step.key === 'CUT' && step.state !== 'DONE'
+              : step.key === 'CUT' && step.state !== 'DONE' && !cut
               ? { ...step, state: 'SKIPPED' as const, at }
               : step
           );
@@ -826,6 +858,185 @@ export class AdsProposalService {
     });
   }
 
+  // C5-8 CUT: a try of the plan's cut. The render worker of the
+  // organization is asked for it (waiting); one that was not seen in the
+  // last 10 minutes fails the try at once (offline). skipped: the plan has
+  // no cut, or the step is already over. A cut that already arrived is not
+  // asked for again: cutState finishes it. Its label stays the same from
+  // one try to the next
+  async requestCut(
+    proposalId: string,
+    runId: string
+  ): Promise<'waiting' | 'offline' | 'skipped' | 'stopped'> {
+    const proposal = await this._adsProposalRepository.byId(proposalId);
+    const campaign = proposal ? await this._campaign(proposal) : null;
+    if (!proposal || !this._isRun(proposal, runId) || !campaign) {
+      return 'stopped';
+    }
+    const step = stepsOf(proposal).find(({ key }) => key === 'CUT');
+    if (!step || step.state === 'DONE' || step.state === 'SKIPPED') {
+      return 'skipped';
+    }
+    const planned = planOf(proposal)?.cut;
+    const v1 = this._v1(campaign, proposal.version - 1);
+    const source = planned
+      ? v1.assets.find(({ label }) => label === planned.from)
+      : undefined;
+    if (!planned || !source) {
+      return (await this._step(proposalId, runId, 'CUT', 'SKIPPED'))
+        ? 'skipped'
+        : 'stopped';
+    }
+
+    const online = await this._campaignsService.workerOnline(
+      proposal.organizationId
+    );
+    // C5-7: the next position of the campaign, as writeAsset gives it
+    const position =
+      Math.max(-1, ...campaign.assets.map((asset) => asset.position)) + 1;
+    const at = new Date().toISOString();
+    const saved = await this._change(
+      proposalId,
+      runId,
+      [AdProposalStatus.WORKING],
+      (row) => {
+        const stored = cutOf(row);
+        const steps = stepsOf(row);
+        const index = steps.findIndex(({ key }) => key === 'CUT');
+        if (stored?.state === 'DONE' || index === -1) {
+          return null;
+        }
+        const cut: AdProposalCut = {
+          fromAssetId: source.id,
+          label: stored?.label ?? assetLabel(AdAssetKind.VIDEO, position),
+          seconds: planned.seconds,
+          replaces:
+            v1.assets.find(({ label }) => label === planned.replaces)?.id ??
+            null,
+          state: online ? 'WAITING' : 'FAILED',
+          requestedAt: at,
+          mediaId: null,
+          tries: (stored?.tries ?? 0) + 1,
+        };
+
+        return {
+          cut: cut as unknown as Prisma.InputJsonValue,
+          steps: withStep(steps, index, {
+            ...steps[index],
+            state: 'RUNNING',
+            at,
+            tries: steps[index].tries + 1,
+          }) as unknown as Prisma.InputJsonValue,
+        };
+      }
+    );
+    if (!saved) {
+      return 'stopped';
+    }
+    if (cutOf(saved)?.state === 'DONE') {
+      return 'waiting';
+    }
+
+    return online ? 'waiting' : 'offline';
+  }
+
+  // C5-8: where the cut of this try is. done: it arrived, its V2 video is
+  // written and the step is DONE. failed: the worker could not cut it
+  async cutState(
+    proposalId: string,
+    runId: string
+  ): Promise<'done' | 'failed' | 'waiting' | 'stopped'> {
+    const proposal = await this._adsProposalRepository.byId(proposalId);
+    if (!proposal || !this._isRun(proposal, runId)) {
+      return 'stopped';
+    }
+    const cut = cutOf(proposal);
+    if (cut?.state === 'FAILED') {
+      return 'failed';
+    }
+    if (cut?.state !== 'DONE') {
+      return 'waiting';
+    }
+
+    if (!(await this._cutAsset(proposal, runId, cut))) {
+      return 'stopped';
+    }
+
+    return (await this._step(proposalId, runId, 'CUT', 'DONE'))
+      ? 'done'
+      : 'stopped';
+  }
+
+  // C5-8, GET /public/v1/ads/render-cuts: the cuts the render worker of the
+  // organization has to do, and only what it needs to cut them
+  async cutsFor(orgId: string) {
+    const cuts = await this._adsProposalRepository.cutsWaiting(orgId);
+
+    return cuts.map(({ id, campaignName, cut, videoPath }) => ({
+      id,
+      videoUrl: videoPath,
+      seconds: cut.seconds,
+      name: `${campaignName} ${cut.label}.mp4`,
+    }));
+  }
+
+  // C5-8, POST /public/v1/ads/render-cuts/:id: the render worker uploaded
+  // the cut, already streamed to storage like POST /public/v1/upload. Only a
+  // video is taken. It is saved in the organization's Media library, the cut
+  // is DONE, its V2 video is written and the workflow is told. Not found
+  // unless the cut is WAITING for this organization
+  async cutDone(
+    orgId: string,
+    proposalId: string,
+    file: { filename: string; path: string }
+  ) {
+    if (assetKindOf(file.path) !== AdAssetKind.VIDEO) {
+      throw new BadRequestException('A cut must be a video.');
+    }
+    const proposal = await this._adsProposalRepository.byId(proposalId);
+    if (
+      proposal?.organizationId !== orgId ||
+      proposal.status !== AdProposalStatus.WORKING ||
+      cutOf(proposal)?.state !== 'WAITING'
+    ) {
+      throw new NotFoundException('This cut is not waiting.');
+    }
+
+    const media = await this._mediaService.saveFile(
+      orgId,
+      file.filename,
+      file.path
+    );
+    await this._endCut(() =>
+      this._adsProposalRepository.finishCut(orgId, proposalId, media.id)
+    );
+    // the step writes the video when it cannot be written now
+    try {
+      const done = await this._adsProposalRepository.byId(proposalId);
+      const cut = done ? cutOf(done) : null;
+      if (done && cut?.state === 'DONE') {
+        await this._cutAsset(done, done.runId, cut);
+      }
+    } catch (err) {
+      this._logger.warn(
+        `The cut of ad proposal ${proposalId} is not written yet: ${err}`
+      );
+    }
+    await this._cutSignal(proposalId);
+  }
+
+  // C5-8, POST /public/v1/ads/render-cuts/:id/failed: the render worker
+  // could not cut it. The reason is only logged; the step fails the try
+  async cutFailed(orgId: string, proposalId: string, reason: string) {
+    await this._endCut(() =>
+      this._adsProposalRepository.failCut(orgId, proposalId)
+    );
+    this._logger.warn(
+      `The render worker could not cut ad proposal ${proposalId}: ${reason}`
+    );
+    await this._cutSignal(proposalId);
+  }
+
   // C5-9 LIMITS (PF-3, like the google_length check): the copies of the
   // proposed version longer than a Google Ads description are counted. It
   // never blocks: they are left out for Google. A campaign not on Google Ads
@@ -941,7 +1152,7 @@ export class AdsProposalService {
 
     if (
       proposal.status === AdProposalStatus.STOPPED ||
-      !(await this._signal(proposal.id))
+      !(await this._signal(proposal.id, 'adProposalAgain'))
     ) {
       const failure = proposal.failure as unknown as AdProposalFailure;
       const runId = randomUUID();
@@ -1066,6 +1277,51 @@ export class AdsProposalService {
     if (!ready) {
       throw new ConflictException('The proposal changed, open it again.');
     }
+
+    return this.view(userId, campaignId);
+  }
+
+  // C5-10 "Propose without {{label}}": a proposal stopped at its cut drops
+  // it, and goes on from the step after it as a new run
+  async skipCut(userId: string, campaignId: string) {
+    await this._adsService.get(userId, campaignId);
+    const proposal = await this._adsProposalRepository.open(campaignId);
+    const failure = proposal?.failure as unknown as AdProposalFailure | null;
+    if (
+      proposal?.status !== AdProposalStatus.STOPPED ||
+      failure?.key !== 'CUT'
+    ) {
+      throw new ConflictException(
+        proposal
+          ? 'Only a proposal stopped at its cut can go on without it.'
+          : 'No proposal is open.'
+      );
+    }
+
+    const steps = stepsOf(proposal);
+    const index = failure.step - 1;
+    const runId = randomUUID();
+    const skipped = await this._adsProposalRepository.change(
+      proposal.id,
+      proposal.runId,
+      [AdProposalStatus.STOPPED],
+      proposal.updatedAt,
+      {
+        status: AdProposalStatus.WORKING,
+        runId,
+        failure: Prisma.DbNull,
+        cut: Prisma.DbNull,
+        steps: withStep(steps, index, {
+          ...steps[index],
+          state: 'SKIPPED',
+          at: new Date().toISOString(),
+        }) as unknown as Prisma.InputJsonValue,
+      }
+    );
+    if (!skipped) {
+      throw new ConflictException('The proposal changed, open it again.');
+    }
+    await this._run({ ...proposal, runId }, index + 2);
 
     return this.view(userId, campaignId);
   }
@@ -1320,11 +1576,14 @@ ${v1.assets
   // V1 gets an entry, in its order: a name the plan does not know is
   // ignored, and a row it leaves out is KEEP. A copy is never dropped, and
   // the first asset stays when every one was. The budget is never raised,
-  // nor set under the minimum of the platforms; none keeps it
+  // nor set under the minimum of the platforms; none keeps it. A cut is of
+  // a VIDEO asset, only while the render worker is online (C5-8); it
+  // replaces an asset the plan drops, or is a new one while there is room
   private _allow(
     answer: AdLlmAnswer<'proposal'>,
     campaign: ProposalCampaign,
-    v1: ReturnType<AdsProposalService['_v1']>
+    v1: ReturnType<AdsProposalService['_v1']>,
+    online: boolean
   ) {
     const copies = byName(answer.copies, ({ name }) => name);
     const assets = byName(answer.assets, ({ label }) => label);
@@ -1341,6 +1600,34 @@ ${v1.assets
     ) {
       plannedAssets[0] = { ...plannedAssets[0], action: 'KEEP' };
     }
+
+    const wanted = answer.cut;
+    const source = wanted
+      ? v1.assets.find(
+          ({ label, kind }) =>
+            label === wanted.from.trim() && kind === AdAssetKind.VIDEO
+        )
+      : undefined;
+    const replaced = wanted?.replaces
+      ? plannedAssets.find(
+          ({ label, action }) =>
+            label === wanted.replaces?.trim() && action === 'DROP'
+        )
+      : undefined;
+    const room =
+      plannedAssets.filter(({ action }) => action === 'KEEP').length <
+      MAX_AD_ASSETS;
+    const cut =
+      online && wanted && source && room
+        ? {
+            from: source.label,
+            seconds: Math.min(
+              CUT_SECONDS_MAX,
+              Math.max(CUT_SECONDS_MIN, Math.round(wanted.seconds))
+            ),
+            replaces: replaced?.label ?? null,
+          }
+        : null;
 
     const minimum =
       MIN_DAILY_PER_PLATFORM_CENTS * Math.max(campaign.platforms.length, 1);
@@ -1370,8 +1657,7 @@ ${v1.assets
         };
       }),
       assets: plannedAssets,
-      // C5-8: no cut is asked for yet
-      cut: null,
+      cut,
       dailyBudget: dailyBudgetCents / 100,
       rationale: answer.rationale.trim(),
     };
@@ -1548,6 +1834,56 @@ ${v1.assets
     throw new Error(
       `Ad proposal ${proposalId} kept changing while it was written.`
     );
+  }
+
+  // C5-7, C5-8: the V2 video of a cut that arrived, written once, in the
+  // place of the asset it replaces or as a new one. Its id; null when the
+  // proposal is no longer WORKING in this run
+  private _cutAsset(
+    proposal: AdProposalRow,
+    runId: string,
+    cut: AdProposalCut
+  ) {
+    return this._write(proposal.id, runId, async () => {
+      const { assets } = await this._adsProposalRepository.rows(
+        proposal.adCampaignId,
+        proposal.version
+      );
+      const written = assets.find(({ mediaId }) => mediaId === cut.mediaId);
+
+      return (
+        written?.id ??
+        this._adsProposalRepository.writeAsset(
+          proposal.id,
+          runId,
+          proposal.adCampaignId,
+          proposal.version,
+          {
+            mediaId: cut.mediaId!,
+            fromId: cut.replaces,
+            replaces: !!cut.replaces,
+          }
+        )
+      );
+    });
+  }
+
+  // C5-8: what the render worker answers for a cut. The write loses to any
+  // other one, so it is tried once more before the cut is not found
+  private async _endCut(write: () => Promise<boolean>) {
+    if (!(await write()) && !(await write())) {
+      throw new NotFoundException('This cut is not waiting.');
+    }
+  }
+
+  // The workflow waiting for the cut looks now; it also looks every minute,
+  // so a signal that does not reach it is only logged
+  private async _cutSignal(proposalId: string) {
+    try {
+      await this._signal(proposalId, 'adProposalCut');
+    } catch (err) {
+      // _signal logged it
+    }
   }
 
   // C5-7: what each part of the proposed version is, against the version it
@@ -1732,9 +2068,13 @@ ${v1.assets
     }
   }
 
-  // A workflow on hold is told to try again now. false when none is running
-  // (it ended, or was lost): the caller starts a new run
-  private async _signal(proposalId: string) {
+  // A workflow on hold is told to try again now (adProposalAgain), or one
+  // waiting for its cut that the cut arrived (adProposalCut). false when none
+  // is running (it ended, or was lost): the caller starts a new run
+  private async _signal(
+    proposalId: string,
+    signal: 'adProposalAgain' | 'adProposalCut'
+  ) {
     try {
       const workflow = await this._temporalService.client.getWorkflowHandle(
         workflowIdOf(proposalId)
@@ -1742,7 +2082,7 @@ ${v1.assets
       if ((await workflow.describe()).status.name !== 'RUNNING') {
         return false;
       }
-      await workflow.signal('adProposalAgain');
+      await workflow.signal(signal);
 
       return true;
     } catch (err) {

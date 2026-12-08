@@ -315,6 +315,17 @@ export class AdProposalRewriteDto {
   note: string;
 }
 
+// C5-8: why the local render worker could not cut a video
+export const AD_RENDER_CUT_REASON_MAX = 500;
+
+export class AdRenderCutFailedDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(AD_RENDER_CUT_REASON_MAX)
+  reason: string;
+}
+
 export const AD_BRIEF_MAX = 2000;
 
 // What the agent drafts from

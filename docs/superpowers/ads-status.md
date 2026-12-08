@@ -26,7 +26,7 @@ Last update: 2026-12-08
 | 2 | Starting a proposal and turning V1 off | Done, review pending | |
 | 3 | Proposal alerts in the app and on Telegram | Done, review pending | |
 | 4 | Reading V1, the agent's plan, the copies and the limits | Done, review pending | |
-| 5 | Cutting a video on the local render worker | Not started | |
+| 5 | Cutting a video on the local render worker | Done, review pending | |
 | 6 | The proposal view, editing and approving | Not started | |
 | 7 | Starting V2 and following the agent (frontend) | Not started | |
 | 8 | Reviewing and editing V2 (frontend) | Not started | |
@@ -179,6 +179,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C4: a public `FRONTEND_URL` and `NEXT_PUBLIC_BACKEND_URL` are needed: the webhook is registered on the backend URL, and Telegram refuses URL buttons that are not public
 - [ ] C5: run the orchestrator and watch a proposal turn V1 off (real Temporal run): both platforms paused, the V1 off alert in the app and on Telegram; then expire one account and see the proposal on hold, tried again every hour and on Try again ("Tried 3 times" after the 3 attempts); terminate its workflow in the Temporal UI and press Try again: a new run starts from the refused platform
 - [ ] C5: with a real OpenAI key, let the agent write a proposal end to end (real Temporal run): READ stores results, findings and a plan that names V1's copies and assets; COPIES writes in the Brand Voice within 90 characters where V1 fit; LIMITS counts; READY sends one "V2 proposal is ready" alert; then "Rewrite proposal" with a note rewrites the unedited copies and sends no second alert. Check the real model answers the `proposal` schema and that a READ (up to two 60 s calls) fits its 3 minute timeout
+- [ ] C5: run a fake worker against the public API and see Video C arrive: heartbeat `POST /public/v1/campaigns/render-worker/heartbeat`, list `GET /public/v1/ads/render-cuts`, upload an .mp4 to `POST /public/v1/ads/render-cuts/:id` (it shows in the Media library and the proposal goes on to LIMITS and READY with Video C), then a second proposal answered with `POST /public/v1/ads/render-cuts/:id/failed` (tried once more, then stopped with "the render machine could not cut Video C"), and one with the worker off (stopped after the hour with "the render machine is offline") and "Propose without Video C"
 
 ## Known open items (accepted, can wait)
 
@@ -214,3 +215,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: `AdsProposalRepository.create` checks for an open proposal inside its transaction, but at the default isolation two creates at the same moment can both pass; the alert claim (`chooseAlert`, Task 2) is what makes two presses create one proposal.
 - C5: when the agent drops every asset, the server keeps the first one of V1 (not the best performing one).
 - C5: a proposal whose campaign is deleted while the agent works ends its run and stays WORKING (Cancel is not reachable from a deleted campaign).
+- C5: a cut upload goes through the Media library's own file check, which takes only .mp4 among videos: a .mov cut is refused with 400 (C5-8 names .mov too). Taking .mov would change what every Media upload accepts.
+- C5: a cut upload that is refused (not a video, or no cut waiting) is already in storage when it is refused, and stays there without a Media row (like any upload the public API refuses after streaming).
+- C5: the reason a render worker gives for a failed cut is only logged; the screen and the alert say "could not cut {{label}}".
+- C5: an offline render worker gets its second try an hour later (C5-8 leaves the wait open; same hourly wait as a refused turn-off), so a cut whose worker is off stops about an hour after the copies.

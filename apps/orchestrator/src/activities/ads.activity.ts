@@ -20,7 +20,8 @@ import { AdProposalFailReason } from '@gitroom/nestjs-libraries/database/prisma/
 // pull of what they spent, one deployment per call, and the spending limit
 // and the loss alert checked after it, one organization per call, and the
 // alerts they wrote delivered last. A V2 proposal turns V1 off, one platform
-// per call, then the agent reads V1 and writes V2, one copy per call
+// per call, then the agent reads V1 and writes V2, one copy per call, and
+// the render worker cuts its video
 @Injectable()
 @Activity()
 export class AdsActivity {
@@ -192,6 +193,17 @@ export class AdsActivity {
   @ActivityMethod()
   async adProposalCopy(proposalId: string, runId: string, index: number) {
     return this._adsProposalService.writeCopy(proposalId, runId, index);
+  }
+
+  // C5-8: the cut is asked of the render worker, then read until it arrives
+  @ActivityMethod()
+  async adProposalRequestCut(proposalId: string, runId: string) {
+    return this._adsProposalService.requestCut(proposalId, runId);
+  }
+
+  @ActivityMethod()
+  async adProposalCutState(proposalId: string, runId: string) {
+    return this._adsProposalService.cutState(proposalId, runId);
   }
 
   @ActivityMethod()

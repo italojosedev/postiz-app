@@ -10,6 +10,8 @@ const activities = vi.hoisted(() => ({
   adProposalStop: vi.fn(),
   adProposalRead: vi.fn(),
   adProposalCopy: vi.fn(),
+  adProposalRequestCut: vi.fn(),
+  adProposalCutState: vi.fn(),
   adProposalLimits: vi.fn(),
   adProposalFinishRun: vi.fn(),
   adDeliverAlerts: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock('@temporalio/workflow', () => ({
   defineSignal: vi.fn((name: string) => name),
 }));
 
+import { condition } from '@temporalio/workflow';
 import { adProposalWorkflow } from '@gitroom/orchestrator/workflows/ads.proposal.workflow';
 
 const step = (key: string, platform: string | null, state = 'NEXT') => ({
@@ -49,11 +52,14 @@ describe('adProposalWorkflow', () => {
     for (const activity of Object.values(activities)) {
       activity.mockReset();
     }
+    vi.mocked(condition).mockClear();
     activities.adProposalRun.mockResolvedValue(fresh());
     activities.adProposalTurnOff.mockResolvedValue('done');
     activities.adProposalOffDone.mockResolvedValue('done');
     activities.adProposalRead.mockResolvedValue('done');
     activities.adProposalCopy.mockResolvedValue('written');
+    activities.adProposalRequestCut.mockResolvedValue('skipped');
+    activities.adProposalCutState.mockResolvedValue('done');
     activities.adProposalLimits.mockResolvedValue('done');
     activities.adProposalFinishRun.mockResolvedValue('done');
     activities.adProposalStop.mockResolvedValue('done');
@@ -167,6 +173,63 @@ describe('adProposalWorkflow', () => {
     await adProposalWorkflow({ proposalId: 'p', from: 1, runId: 'run-0' });
 
     expect(activities.adProposalTurnOff).not.toHaveBeenCalled();
+    expect(activities.adProposalStop).not.toHaveBeenCalled();
+  });
+
+  it('an offline worker stops the proposal after two tries', async () => {
+    activities.adProposalRequestCut.mockResolvedValue('offline');
+
+    await adProposalWorkflow({ proposalId: 'p', from: 1, runId: 'run-1' });
+
+    // the second try comes an hour later
+    expect(activities.adProposalRequestCut).toHaveBeenCalledTimes(2);
+    expect(condition).toHaveBeenCalledWith(expect.any(Function), '1 hour');
+    expect(activities.adProposalCutState).not.toHaveBeenCalled();
+    expect(activities.adProposalStop).toHaveBeenCalledWith(
+      'p',
+      'run-1',
+      5,
+      'WORKER_OFFLINE'
+    );
+    expect(activities.adDeliverAlerts).toHaveBeenCalled();
+    expect(activities.adProposalLimits).not.toHaveBeenCalled();
+    expect(activities.adProposalFinishRun).not.toHaveBeenCalled();
+  });
+
+  it('a cut the worker fails, then never sends, stops after two tries', async () => {
+    activities.adProposalRequestCut.mockResolvedValue('waiting');
+    activities.adProposalCutState
+      .mockResolvedValueOnce('failed')
+      .mockResolvedValue('waiting');
+
+    await adProposalWorkflow({ proposalId: 'p', from: 1, runId: 'run-1' });
+
+    // tried again at once, then read every minute for 15 minutes
+    expect(activities.adProposalRequestCut).toHaveBeenCalledTimes(2);
+    expect(activities.adProposalCutState).toHaveBeenCalledTimes(1 + 16);
+    expect(condition).toHaveBeenCalledWith(expect.any(Function), '1 minute');
+    expect(condition).not.toHaveBeenCalledWith(expect.any(Function), '1 hour');
+    expect(activities.adProposalStop).toHaveBeenCalledWith(
+      'p',
+      'run-1',
+      5,
+      'TIMEOUT'
+    );
+    expect(activities.adProposalLimits).not.toHaveBeenCalled();
+  });
+
+  it('a cut that arrives goes on to the limits', async () => {
+    activities.adProposalRequestCut.mockResolvedValue('waiting');
+    activities.adProposalCutState
+      .mockResolvedValueOnce('waiting')
+      .mockResolvedValue('done');
+
+    await adProposalWorkflow({ proposalId: 'p', from: 1, runId: 'run-1' });
+
+    expect(activities.adProposalRequestCut).toHaveBeenCalledTimes(1);
+    expect(activities.adProposalCutState).toHaveBeenCalledTimes(2);
+    expect(activities.adProposalLimits).toHaveBeenCalledWith('p', 'run-1');
+    expect(activities.adProposalFinishRun).toHaveBeenCalled();
     expect(activities.adProposalStop).not.toHaveBeenCalled();
   });
 });
