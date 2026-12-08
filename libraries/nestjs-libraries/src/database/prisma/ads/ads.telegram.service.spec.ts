@@ -11,6 +11,7 @@ import {
 } from 'vitest';
 import { createHash } from 'crypto';
 import { Logger } from '@nestjs/common';
+import { AdAlertKind, AdCampaignStatus, Prisma, Role } from '@prisma/client';
 import {
   AdsOrgs,
   createAdsOrgs,
@@ -23,6 +24,10 @@ import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma
 import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { AdsTelegramService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 
 const TOKEN = '123456:SECRET-token';
 const SECRET = createHash('sha256').update(TOKEN).digest('hex').slice(0, 48);
@@ -32,6 +37,9 @@ const CONNECTED =
 const EXPIRED =
   'This link has expired. Open Settings in Postiz and connect Telegram again.';
 const HELP = 'This bot only sends ads alerts. Manage them in Postiz.';
+// C4-7
+const CONNECT = 'Connect this Telegram in Postiz Settings first.';
+const CANNOT = 'You cannot change this campaign.';
 
 const reply = () =>
   Promise.resolve({ ok: true, status: 200, json: () => ({ ok: true }) });
@@ -41,6 +49,7 @@ describe('AdsTelegramService', () => {
   let repository: AdsTelegramRepository;
   let service: AdsTelegramService;
   let fetchMock: ReturnType<typeof vi.fn>;
+  let requested: string[];
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
@@ -48,7 +57,39 @@ describe('AdsTelegramService', () => {
       new PrismaRepository<'adTelegramLink'>(ctx.prisma),
       new PrismaTransaction(ctx.prisma)
     );
-    service = new AdsTelegramService(repository, new AdsTelegramClient());
+    const sync = {
+      request: async (id: string) => {
+        requested.push(id);
+
+        return true;
+      },
+    } as unknown as AdsSyncService;
+    const ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      sync,
+      ctx.metrics,
+      ctx.sales
+    );
+    service = new AdsTelegramService(
+      repository,
+      new AdsTelegramClient(),
+      ctx.repository,
+      ads,
+      new AdsRoasService(ads, ctx.repository, ctx.metrics, ctx.sales),
+      sync
+    );
+    // the names the answers show
+    await ctx.prisma.user.update({
+      where: { id: ctx.a.admin },
+      data: { name: 'Ana' },
+      select: { id: true },
+    });
+    await ctx.prisma.user.update({
+      where: { id: ctx.b.admin },
+      data: { name: 'Bruno' },
+      select: { id: true },
+    });
   });
 
   beforeEach(() => {
@@ -56,6 +97,7 @@ describe('AdsTelegramService', () => {
     process.env.TELEGRAM_ADS_BOT_NAME = 'postiz_ads_bot';
     fetchMock = vi.fn(reply);
     vi.stubGlobal('fetch', fetchMock);
+    requested = [];
   });
 
   afterEach(async () => {
@@ -76,6 +118,9 @@ describe('AdsTelegramService', () => {
         },
       },
     });
+    const orgs = { organizationId: { in: [ctx.a.id, ctx.b.id] } };
+    await ctx.prisma.adAlert.deleteMany({ where: orgs });
+    await ctx.prisma.adCampaign.deleteMany({ where: orgs });
   });
 
   afterAll(async () => {
@@ -266,29 +311,6 @@ describe('AdsTelegramService', () => {
     expect(logged).not.toContain(TOKEN);
   });
 
-  it('a button press is answered', async () => {
-    expect(
-      await service.update(
-        {
-          update_id: 2,
-          callback_query: {
-            id: 'cb-1',
-            from: { id: 4242, first_name: 'Ana' },
-            data: 'ad:x:K',
-          },
-        },
-        SECRET
-      )
-    ).toEqual({ received: true });
-
-    expect(sent()).toEqual([
-      {
-        method: 'answerCallbackQuery',
-        body: { callback_query_id: 'cb-1', text: '' },
-      },
-    ]);
-  });
-
   it('link is refused when the bot is not configured', async () => {
     const url = (await service.link(ctx.a.admin)) as { url: string };
     expect(url.url).toMatch(
@@ -324,6 +346,405 @@ describe('AdsTelegramService', () => {
       enabled: true,
       linked: false,
       name: null,
+    });
+  });
+
+  // C4-7: the buttons of the alerts
+  describe('buttons', () => {
+    // An ACTIVE campaign of A with an alert of this kind, waiting for a
+    // choice unless extra says otherwise
+    const alertOn = async (
+      kind: AdAlertKind = AdAlertKind.LOSING_MONEY,
+      extra: Partial<Prisma.AdAlertUncheckedCreateInput> = {}
+    ) => {
+      const campaignId = await ctx.seedCampaign(ctx.a.id, {
+        status: AdCampaignStatus.ACTIVE,
+      });
+      const { id } = await ctx.prisma.adAlert.create({
+        data: {
+          organizationId: ctx.a.id,
+          adCampaignId: campaignId,
+          kind,
+          key: `test:${makeId(12)}`,
+          ...extra,
+        },
+        select: { id: true },
+      });
+
+      return { campaignId, alertId: id };
+    };
+
+    // A press in a private chat, on the alert message 77
+    const press = (data: unknown, chatId = 4242, callbackId = 'cb-1') => ({
+      update_id: 2,
+      callback_query: {
+        id: callbackId,
+        from: { id: chatId, first_name: 'Ana' },
+        message: {
+          message_id: 77,
+          chat: { id: chatId, type: 'private' },
+          text: 'Campaign losing money',
+        },
+        data,
+      },
+    });
+
+    const answers = () =>
+      sent()
+        .filter(({ method }) => method === 'answerCallbackQuery')
+        .map(({ body }) => body.text);
+
+    const chose = () =>
+      sent()
+        .filter(({ method }) => method === 'sendMessage')
+        .map(({ body }) => body.text);
+
+    const alertRow = (id: string) =>
+      ctx.prisma.adAlert.findUniqueOrThrow({
+        where: { id },
+        select: { choice: true, choiceById: true },
+      });
+
+    const statusOf = async (id: string) =>
+      (
+        await ctx.prisma.adCampaign.findUniqueOrThrow({
+          where: { id },
+          select: { status: true },
+        })
+      ).status;
+
+    // a.admin under another name for one test
+    const renamed = async (name: string | null, test: () => Promise<void>) => {
+      await ctx.prisma.user.update({
+        where: { id: ctx.a.admin },
+        data: { name },
+        select: { id: true },
+      });
+      try {
+        await test();
+      } finally {
+        await ctx.prisma.user.update({
+          where: { id: ctx.a.admin },
+          data: { name: 'Ana' },
+          select: { id: true },
+        });
+      }
+    };
+
+    it('keep running from the chat records the choice, closes the buttons and says who chose', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn();
+
+      expect(await service.update(press(`ad:${alertId}:K`), SECRET)).toEqual({
+        received: true,
+      });
+
+      expect(await alertRow(alertId)).toEqual({
+        choice: 'KEEP',
+        choiceById: ctx.a.admin,
+      });
+      expect(await statusOf(campaignId)).toBe(AdCampaignStatus.ACTIVE);
+      expect(requested).toEqual([]);
+      // the alert text is not sent again: only its buttons go
+      expect(sent()).toEqual([
+        {
+          method: 'editMessageReplyMarkup',
+          body: {
+            chat_id: '4242',
+            message_id: 77,
+            reply_markup: { inline_keyboard: [] },
+          },
+        },
+        {
+          method: 'sendMessage',
+          body: expect.objectContaining({
+            chat_id: '4242',
+            text: 'Ana chose “Keep running”.',
+          }),
+        },
+        {
+          method: 'answerCallbackQuery',
+          body: { callback_query_id: 'cb-1', text: 'Done' },
+        },
+      ]);
+    });
+
+    it('turn off only pauses the campaign', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn();
+
+      await service.update(press(`ad:${alertId}:T`), SECRET);
+
+      expect(await alertRow(alertId)).toEqual({
+        choice: 'TURN_OFF',
+        choiceById: ctx.a.admin,
+      });
+      expect(await statusOf(campaignId)).toBe(AdCampaignStatus.PAUSED);
+      expect(requested).toEqual([campaignId]);
+      expect(sent().map(({ method }) => method)).toEqual([
+        'editMessageReplyMarkup',
+        'sendMessage',
+        'answerCallbackQuery',
+      ]);
+      expect(chose()).toEqual(['Ana chose “Turn off only”.']);
+      expect(answers()).toEqual(['Done']);
+    });
+
+    it('a second press says who chose', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn();
+      await service.update(press(`ad:${alertId}:K`), SECRET);
+      fetchMock.mockClear();
+
+      // the other button of the same message, or of another copy
+      await service.update(press(`ad:${alertId}:T`), SECRET);
+      await service.update(press(`ad:${alertId}:K`), SECRET);
+
+      expect(await alertRow(alertId)).toEqual({
+        choice: 'KEEP',
+        choiceById: ctx.a.admin,
+      });
+      expect(await statusOf(campaignId)).toBe(AdCampaignStatus.ACTIVE);
+      // nothing edited, nothing sent: only the answers
+      expect(sent().map(({ method }) => method)).toEqual([
+        'answerCallbackQuery',
+        'answerCallbackQuery',
+      ]);
+      expect(answers()).toEqual([
+        'Already chosen by Ana.',
+        'Already chosen by Ana.',
+      ]);
+
+      // the system closed this one: nobody chose
+      const recovered = await alertOn(AdAlertKind.LOSING_MONEY, {
+        choice: 'RECOVERED',
+        choiceAt: new Date(),
+      });
+      fetchMock.mockClear();
+      await service.update(press(`ad:${recovered.alertId}:K`), SECRET);
+
+      expect(answers()).toEqual(['This alert is closed.']);
+      expect(await alertRow(recovered.alertId)).toEqual({
+        choice: 'RECOVERED',
+        choiceById: null,
+      });
+    });
+
+    it('two admins at once, one choice', async () => {
+      // Bruno administers A too
+      await ctx.prisma.userOrganization.create({
+        data: {
+          userId: ctx.b.admin,
+          organizationId: ctx.a.id,
+          role: Role.ADMIN,
+        },
+        select: { id: true },
+      });
+      try {
+        await repository.link(ctx.a.admin, '4242', 'Ana');
+        await repository.link(ctx.b.admin, '5151', 'Bruno');
+        const { campaignId, alertId } = await alertOn();
+
+        expect(
+          await Promise.all([
+            service.update(press(`ad:${alertId}:K`, 4242, 'cb-ana'), SECRET),
+            service.update(press(`ad:${alertId}:T`, 5151, 'cb-bruno'), SECRET),
+          ])
+        ).toEqual([{ received: true }, { received: true }]);
+
+        const row = await alertRow(alertId);
+        expect([ctx.a.admin, ctx.b.admin]).toContain(row.choiceById);
+        const winner = row.choiceById === ctx.a.admin ? 'Ana' : 'Bruno';
+        expect(row.choice).toBe(winner === 'Ana' ? 'KEEP' : 'TURN_OFF');
+        expect(await statusOf(campaignId)).toBe(
+          winner === 'Ana' ? AdCampaignStatus.ACTIVE : AdCampaignStatus.PAUSED
+        );
+
+        // one message closed, one "chose" line, one "already chosen"
+        expect(
+          sent().filter(({ method }) => method === 'editMessageReplyMarkup')
+        ).toHaveLength(1);
+        expect(chose()).toEqual([
+          winner === 'Ana'
+            ? 'Ana chose “Keep running”.'
+            : 'Bruno chose “Turn off only”.',
+        ]);
+        expect(answers().sort()).toEqual(
+          ['Done', `Already chosen by ${winner}.`].sort()
+        );
+      } finally {
+        await ctx.prisma.userOrganization.deleteMany({
+          where: { userId: ctx.b.admin, organizationId: ctx.a.id },
+        });
+      }
+    });
+
+    it('a chat linked to nobody is told to connect', async () => {
+      const { campaignId, alertId } = await alertOn();
+
+      expect(
+        await service.update(press(`ad:${alertId}:T`, 9999), SECRET)
+      ).toEqual({ received: true });
+
+      expect(await alertRow(alertId)).toEqual({
+        choice: null,
+        choiceById: null,
+      });
+      expect(await statusOf(campaignId)).toBe(AdCampaignStatus.ACTIVE);
+      expect(sent()).toEqual([
+        {
+          method: 'answerCallbackQuery',
+          body: { callback_query_id: 'cb-1', text: CONNECT },
+        },
+      ]);
+    });
+
+    it('a non-admin cannot change the campaign', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      const error = vi.spyOn(Logger.prototype, 'error');
+      // a USER of A, and the admin of another organization
+      await repository.link(ctx.a.user, '6161', 'Uma');
+      await repository.link(ctx.b.admin, '5151', 'Bruno');
+      const { campaignId, alertId } = await alertOn();
+      const failed = await alertOn(AdAlertKind.TURN_OFF_FAILED);
+      // who chose is not told to them either
+      const chosen = await alertOn(AdAlertKind.LOSING_MONEY, {
+        choice: 'KEEP',
+        choiceById: ctx.a.admin,
+        choiceAt: new Date(),
+      });
+
+      for (const chat of [6161, 5151]) {
+        await service.update(press(`ad:${alertId}:T`, chat), SECRET);
+        await service.update(press(`ad:${alertId}:K`, chat), SECRET);
+        await service.update(press(`ad:${failed.alertId}:R`, chat), SECRET);
+        await service.update(press(`ad:${chosen.alertId}:K`, chat), SECRET);
+      }
+
+      expect(await alertRow(alertId)).toEqual({
+        choice: null,
+        choiceById: null,
+      });
+      expect(await statusOf(campaignId)).toBe(AdCampaignStatus.ACTIVE);
+      expect(requested).toEqual([]);
+      expect(sent().map(({ method }) => method)).toEqual(
+        Array(8).fill('answerCallbackQuery')
+      );
+      expect(answers()).toEqual(Array(8).fill(CANNOT));
+      const logged = [...warn.mock.calls, ...error.mock.calls]
+        .map((call) => String(call[0]))
+        .join('\n');
+      expect(logged).toContain(alertId);
+      expect(logged).not.toContain(TOKEN);
+    });
+
+    it('try again asks for a sync', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn(
+        AdAlertKind.TURN_OFF_FAILED
+      );
+
+      await service.update(press(`ad:${alertId}:R`), SECRET);
+
+      expect(requested).toEqual([campaignId]);
+      // the alert keeps its buttons: the platform may refuse again
+      expect(sent()).toEqual([
+        {
+          method: 'answerCallbackQuery',
+          body: { callback_query_id: 'cb-1', text: 'Trying again now.' },
+        },
+      ]);
+    });
+
+    it('bad callback data is answered and ignored', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const loss = await alertOn();
+      const failed = await alertOn(AdAlertKind.TURN_OFF_FAILED);
+      const limit = await alertOn(AdAlertKind.LIMIT_REACHED);
+
+      for (const data of [
+        undefined,
+        42,
+        '',
+        'ad',
+        `ad:${loss.alertId}`,
+        `ad:${loss.alertId}:X`,
+        `ad:${loss.alertId}:KK`,
+        `xx:${loss.alertId}:K`,
+        'ad::K',
+        `ad:${makeId(12)}:K`,
+        // a button another kind of alert does not have
+        `ad:${loss.alertId}:R`,
+        `ad:${failed.alertId}:K`,
+        `ad:${limit.alertId}:T`,
+      ]) {
+        expect(await service.update(press(data), SECRET)).toEqual({
+          received: true,
+        });
+      }
+      // a press without the message it was on
+      const bare = press(`ad:${loss.alertId}:K`);
+      delete (bare.callback_query as { message?: unknown }).message;
+      await service.update(bare, SECRET);
+
+      expect(await alertRow(loss.alertId)).toEqual({
+        choice: null,
+        choiceById: null,
+      });
+      expect(await statusOf(loss.campaignId)).toBe(AdCampaignStatus.ACTIVE);
+      expect(requested).toEqual([]);
+      expect(sent()).toEqual(
+        Array(14).fill({
+          method: 'answerCallbackQuery',
+          body: { callback_query_id: 'cb-1', text: '' },
+        })
+      );
+    });
+
+    it('a user without a name is someone', () =>
+      renamed(null, async () => {
+        await repository.link(ctx.a.admin, '4242', 'Ana');
+        const { alertId } = await alertOn();
+
+        await service.update(press(`ad:${alertId}:K`), SECRET);
+        await service.update(press(`ad:${alertId}:K`), SECRET);
+
+        expect(chose()).toEqual(['Someone chose “Keep running”.']);
+        expect(answers()).toEqual(['Done', 'Already chosen by another admin.']);
+      }));
+
+    it('the name is escaped in the message, not in the answer', () =>
+      renamed('A&B <Shop>', async () => {
+        await repository.link(ctx.a.admin, '4242', 'Ana');
+        const { alertId } = await alertOn();
+
+        await service.update(press(`ad:${alertId}:K`), SECRET);
+        await service.update(press(`ad:${alertId}:K`), SECRET);
+
+        expect(chose()).toEqual(['A&amp;B &lt;Shop&gt; chose “Keep running”.']);
+        // an answer is plain text
+        expect(answers()).toEqual(['Done', 'Already chosen by A&B <Shop>.']);
+      }));
+
+    it('an error is answered, never thrown', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      const error = vi.spyOn(Logger.prototype, 'error');
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { alertId } = await alertOn();
+      vi.spyOn(ctx.repository, 'chooseAlert').mockRejectedValueOnce(
+        new Error('db down')
+      );
+
+      expect(await service.update(press(`ad:${alertId}:K`), SECRET)).toEqual({
+        received: true,
+      });
+
+      expect(answers()).toEqual([CANNOT]);
+      expect(
+        [...warn.mock.calls, ...error.mock.calls]
+          .map((call) => String(call[0]))
+          .join('\n')
+      ).toContain(alertId);
     });
   });
 });

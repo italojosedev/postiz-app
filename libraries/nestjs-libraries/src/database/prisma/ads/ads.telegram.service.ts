@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { AdAlertKind } from '@prisma/client';
 import { timingSafeEqual } from 'crypto';
 import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.repository';
 import { AdsTelegramClient } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.client';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
 
 // C4-4: the bot speaks English only, there is no translation on the server
 const CONNECTED =
@@ -10,6 +15,20 @@ const CONNECTED =
 const EXPIRED =
   'This link has expired. Open Settings in Postiz and connect Telegram again.';
 const HELP = 'This bot only sends ads alerts. Manage them in Postiz.';
+
+// C4-7: the answers to a button
+const CONNECT = 'Connect this Telegram in Postiz Settings first.';
+const CANNOT = 'You cannot change this campaign.';
+const DONE = 'Done';
+const CLOSED = 'This alert is closed.';
+const TRYING = 'Trying again now.';
+
+// The buttons the alerts carry (ads.alerts.service.ts): ad:<alertId>:<K|T|R>
+const BUTTON = /^ad:([^:]+):([KTR])$/;
+const CHOICES = {
+  K: { choice: 'KEEP', label: 'Keep running' },
+  T: { choice: 'TURN_OFF', label: 'Turn off only' },
+} as const;
 
 const CODE_LIFETIME = 15 * 60 * 1000;
 
@@ -24,12 +43,22 @@ interface TelegramMessage {
 interface TelegramCallbackQuery {
   id?: unknown;
   data?: unknown;
+  // the message the button was on
+  message?: { message_id?: unknown; chat?: { id?: unknown } | null } | null;
 }
 
 interface TelegramUpdate {
   message?: unknown;
   callback_query?: unknown;
 }
+
+// The "chose" line is sent as HTML: the name is escaped
+const escape = (text: string) =>
+  text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 // Only the kind of the error: its message may carry what was sent
 const errorName = (err: unknown) =>
@@ -52,7 +81,11 @@ export class AdsTelegramService {
 
   constructor(
     private _adsTelegramRepository: AdsTelegramRepository,
-    private _adsTelegramClient: AdsTelegramClient
+    private _adsTelegramClient: AdsTelegramClient,
+    private _adsRepository: AdsRepository,
+    private _adsService: AdsService,
+    private _adsRoasService: AdsRoasService,
+    private _adsSyncService: AdsSyncService
   ) {}
 
   async status(userId: string) {
@@ -179,11 +212,93 @@ export class AdsTelegramService {
     }
   }
 
-  // Task 5 answers the buttons of the alerts. Until then a press only stops
-  // the spinner of the button
+  // C4-7: every press is answered, even on an error, so the button stops
+  // spinning
   private async _onButton(query: TelegramCallbackQuery) {
-    if (typeof query.id === 'string') {
-      await this._adsTelegramClient.answer(query.id, '');
+    if (typeof query.id !== 'string') {
+      return;
     }
+
+    let text: string;
+    try {
+      text = await this._press(query);
+    } catch (err) {
+      const data = typeof query.data === 'string' ? query.data : '';
+      this._logger.warn(
+        `Ads Telegram button ${data} was refused: ${errorName(err)}`
+      );
+      text = CANNOT;
+    }
+
+    await this._adsTelegramClient.answer(query.id, text);
+  }
+
+  // The answer to a press. Data that names no button of its alert gets an
+  // empty one. Throws when the user does not administer the campaign
+  private async _press(query: TelegramCallbackQuery): Promise<string> {
+    const button =
+      typeof query.data === 'string' ? BUTTON.exec(query.data) : null;
+    const chat = query.message?.chat?.id;
+    if (!button || (typeof chat !== 'number' && typeof chat !== 'string')) {
+      return '';
+    }
+
+    const chatId = String(chat);
+    const link = await this._adsTelegramRepository.byChat(chatId);
+    if (!link) {
+      return CONNECT;
+    }
+
+    const [, alertId, action] = button;
+    const alert = await this._adsRepository.alertForButton(alertId);
+    const kind =
+      action === 'R' ? AdAlertKind.TURN_OFF_FAILED : AdAlertKind.LOSING_MONEY;
+    if (!alert?.adCampaignId || alert.kind !== kind) {
+      return '';
+    }
+
+    const campaignId = alert.adCampaignId;
+    if (action === 'R') {
+      // not found unless the user administers its organization
+      await this._adsService.get(link.userId, campaignId);
+      await this._adsSyncService.request(campaignId);
+      return TRYING;
+    }
+
+    const { choice, label } = CHOICES[action as keyof typeof CHOICES];
+    let closed = alert;
+    if (!alert.choice) {
+      // choose checks the admin and writes the choice once
+      const result = await this._adsRoasService.choose(
+        link.userId,
+        campaignId,
+        choice
+      );
+      if (result.ok) {
+        // only the pressed message: the copies of the other admins keep
+        // their buttons. Its text is not sent again, a press carries it as
+        // plain text only
+        const messageId = query.message?.message_id;
+        if (typeof messageId === 'number') {
+          await this._adsTelegramClient.closeButtons(chatId, messageId);
+        }
+        await this._adsTelegramClient.send(
+          chatId,
+          `${escape(link.user.name || 'Someone')} chose “${label}”.`,
+          []
+        );
+        return DONE;
+      }
+
+      // somebody chose first, or the campaign stopped meanwhile
+      closed = (await this._adsRepository.alertForButton(alertId)) ?? alert;
+    } else {
+      // who chose is told to an admin only
+      await this._adsService.get(link.userId, campaignId);
+    }
+
+    return closed.chooser
+      ? `Already chosen by ${closed.chooser.name || 'another admin'}.`
+      : CLOSED;
   }
 }

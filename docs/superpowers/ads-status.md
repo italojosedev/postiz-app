@@ -26,7 +26,7 @@ Last update: 2026-12-07
 | 2 | Linking from Settings and the webhook | Done, review pending | |
 | 3 | Loss alert stays current; expired connection alert | Done, review pending | |
 | 4 | Delivering alerts in the app and on Telegram | Done, review pending | |
-| 5 | Answering alerts from the chat | Not started | |
+| 5 | Answering alerts from the chat | Done, review pending | |
 | 6 | Telegram alerts in Settings (frontend) | Done, review pending | |
 | — | Final review of the whole branch, full test suite | Not started | |
 
@@ -159,6 +159,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C4: with a real "Postiz Ads" bot, boot the backend on a public URL, confirm setWebhook succeeds, then open the link of `POST /ads/telegram/link`, press Start and see the chat linked; a second press of the same link gets the expired reply (needs the bot)
 - [ ] C4: run the orchestrator with RUN_CRON and a real bot; watch one alert arrive in the app and in Telegram
 - [ ] C4: connect Telegram from Settings with a real bot and receive an alert
+- [ ] C4: press Keep running and Turn off only on a real alert message (needs the bot)
 
 ## Known open items (accepted, can wait)
 

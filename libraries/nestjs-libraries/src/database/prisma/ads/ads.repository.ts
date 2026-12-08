@@ -1711,6 +1711,34 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // C4-7: what a button of a Telegram alert needs, with the name of whoever
+  // chose about it (null when nobody did, or the system closed it)
+  async alertForButton(id: string) {
+    const alert = await this._alert.model.adAlert.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        kind: true,
+        adCampaignId: true,
+        choice: true,
+        choiceById: true,
+      },
+    });
+    if (!alert) {
+      return null;
+    }
+
+    const { choiceById, ...rest } = alert;
+    const chooser = choiceById
+      ? await this._user.model.user.findUnique({
+          where: { id: choiceById },
+          select: { name: true },
+        })
+      : null;
+
+    return { ...rest, chooser };
+  }
+
   // C4-9: the LOSING_MONEY alerts of an organization nobody chose about yet,
   // with the status of their campaign (null once it was deleted)
   async openLosingMoney(orgId: string) {

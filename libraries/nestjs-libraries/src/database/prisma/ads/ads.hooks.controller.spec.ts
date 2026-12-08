@@ -138,7 +138,14 @@ describe('AdsHooksController', () => {
     ) as AdsTelegramRepository;
     const controller = new AdsHooksController(
       {} as AdsOrdersService,
-      new AdsTelegramService(failing, client)
+      new AdsTelegramService(
+        failing,
+        client,
+        failing as never,
+        failing as never,
+        failing as never,
+        failing as never
+      )
     );
     const headers = {
       'x-telegram-bot-api-secret-token': client.webhookSecret(),
@@ -159,6 +166,14 @@ describe('AdsHooksController', () => {
         { callback_query: null },
         { callback_query: { id: 42 } },
         { callback_query: { id: 'cb' } },
+        { callback_query: { id: 'cb', data: 'ad:x:K', message: 'x' } },
+        {
+          callback_query: {
+            id: 'cb',
+            data: 'ad:x:K',
+            message: { message_id: 1, chat: { id: 1 } },
+          },
+        },
       ]) {
         const result = await controller.telegram({ body, headers } as never);
         expect(typeof result.received).toBe('boolean');
