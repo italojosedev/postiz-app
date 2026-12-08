@@ -146,7 +146,11 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
 |---|---|---|---|---|
 | Ler a voz, o posicionamento, a identidade visual e os produtos | "Resuma o tom de voz da minha marca" | \`brandContextTool\` | Disponível | — |
-| Escrever e atualizar a Central da Marca conversando | "Anote que nosso público é de pequenas lojas" | — | Em breve | — |
+| Escrever e atualizar a voz da marca conversando | "Nosso tom é direto e bem-humorado, anote isso" | \`brandVoiceWriteTool\` | Disponível | — |
+| Escrever e atualizar o posicionamento da marca conversando | "Somos a primeira opção para padarias de bairro" | \`brandPositioningWriteTool\` | Disponível | — |
+| Escrever e atualizar o público da marca conversando | "Anote que nosso público é de pequenas lojas" | \`brandAudienceWriteTool\` | Disponível | — |
+| Salvar as cores e as fontes da marca (o logo e os elementos gráficos são enviados na Central da Marca) | "Nossa cor principal é #D82D7E" | \`brandVisualIdentityWriteTool\` | Disponível | — |
+| Criar e atualizar os produtos da marca | "Cadastre nosso novo produto, o Forno Fácil" | \`brandProductWriteTool\` | Disponível | — |
 
 ## Canais
 

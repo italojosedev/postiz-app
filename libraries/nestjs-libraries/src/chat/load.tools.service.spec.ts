@@ -17,6 +17,11 @@ import { PostSettingsTool } from '@gitroom/nestjs-libraries/chat/tools/post.sett
 import { PostAttachmentsTool } from '@gitroom/nestjs-libraries/chat/tools/post.attachments.tool';
 import { IntegrationSchedulePostTool } from '@gitroom/nestjs-libraries/chat/tools/integration.schedule.post';
 import { IntegrationTriggerTool } from '@gitroom/nestjs-libraries/chat/tools/integration.trigger.tool';
+import { BrandVoiceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.voice.write.tool';
+import { BrandPositioningWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.positioning.write.tool';
+import { BrandAudienceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.audience.write.tool';
+import { BrandVisualIdentityWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.visual.identity.write.tool';
+import { BrandProductWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.product.write.tool';
 import { runWithContext } from '@gitroom/nestjs-libraries/chat/async.storage';
 
 const ORG_ID = 'org-approval-spec';
@@ -151,7 +156,7 @@ const runAgent = async (ui?: string) => {
 };
 
 describe('destructive Agent tools', () => {
-  it('flags exactly the five tools that delete or change data', () => {
+  it('flags exactly the tools that delete or change data', () => {
     const destructive = toolList.filter(
       (p: any) => (instancesFor().get(p) as AgentToolInterface).destructive
     );
@@ -162,6 +167,11 @@ describe('destructive Agent tools', () => {
         PostSettingsTool,
         IntegrationSchedulePostTool,
         IntegrationTriggerTool,
+        BrandVoiceWriteTool,
+        BrandPositioningWriteTool,
+        BrandAudienceWriteTool,
+        BrandVisualIdentityWriteTool,
+        BrandProductWriteTool,
       ])
     );
   });

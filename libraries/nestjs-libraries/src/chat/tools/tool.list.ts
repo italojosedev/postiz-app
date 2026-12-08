@@ -26,6 +26,11 @@ import { UploadWidgetTicketTool } from '@gitroom/nestjs-libraries/chat/tools/upl
 import { UploadWidgetStatusTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.status.tool';
 import { BrandContextTool } from '@gitroom/nestjs-libraries/chat/tools/brand.context.tool';
 import { SetupStatusTool } from '@gitroom/nestjs-libraries/chat/tools/setup.status.tool';
+import { BrandVoiceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.voice.write.tool';
+import { BrandPositioningWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.positioning.write.tool';
+import { BrandAudienceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.audience.write.tool';
+import { BrandVisualIdentityWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.visual.identity.write.tool';
+import { BrandProductWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.product.write.tool';
 
 export const toolList = [
   IntegrationListTool,
@@ -41,6 +46,11 @@ export const toolList = [
   IntegrationAnalyticsTool,
   PostAnalyticsTool,
   BrandContextTool,
+  BrandVoiceWriteTool,
+  BrandPositioningWriteTool,
+  BrandAudienceWriteTool,
+  BrandVisualIdentityWriteTool,
+  BrandProductWriteTool,
   SetupStatusTool,
   GenerateVideoOptionsTool,
   VideoFunctionTool,
