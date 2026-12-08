@@ -505,22 +505,30 @@ export class AdsService {
 
   // Resumed is APPROVED: a campaign that was started is ACTIVE again only
   // once its sync reports a platform runs it (C1-11). When the sync cannot be
-  // asked for, its platforms are FAILED again, so Start shows
+  // asked for, its platforms are FAILED again, so Start shows. C5-10: once
+  // V1 is back on, its open proposal is discarded, like Cancel without
+  // ending the workflow: its next step sees DISCARDED and stops
   async resume(userId: string, id: string) {
-    await this._discardProposal(userId, id);
     const decision = await this._decide(
       userId,
       id,
       [AdCampaignStatus.PAUSED],
       'resume'
     );
-    if (decision.ok && !(await this._adsSyncService.request(id))) {
+    if (!decision.ok) {
+      return decision;
+    }
+
+    const discarded = await this._adsRepository.discardOpenProposal(id);
+    if (!(await this._adsSyncService.request(id))) {
       await this._adsRepository.failPending(id);
 
       return { ok: true as const, campaign: await this.get(userId, id) };
     }
 
-    return decision;
+    return discarded
+      ? { ok: true as const, campaign: await this.get(userId, id) }
+      : decision;
   }
 
   // C1-11: the campaign goes out to the platforms it has a connected account
@@ -607,9 +615,9 @@ export class AdsService {
     return view;
   }
 
-  // Ended is paused on the platforms: nothing is deleted, the results stay
+  // Ended is paused on the platforms: nothing is deleted, the results stay.
+  // C5-10: once it ended, its open proposal is discarded
   async end(userId: string, id: string) {
-    await this._discardProposal(userId, id);
     const view = await this._move(
       userId,
       id,
@@ -618,9 +626,10 @@ export class AdsService {
       'ended',
       true
     );
+    const discarded = await this._adsRepository.discardOpenProposal(id);
     await this._adsSyncService.request(id);
 
-    return view;
+    return discarded ? this.get(userId, id) : view;
   }
 
   // Toggles, the audience and a lower budget apply right away. A higher budget
@@ -1228,14 +1237,6 @@ export class AdsService {
     }
 
     return { ok: true, campaign: await this._view(orgIds, id) };
-  }
-
-  // C5-10: turning V1 back on or ending it drops its open proposal first,
-  // like Cancel without ending the workflow: its next step sees DISCARDED and
-  // stops
-  private async _discardProposal(userId: string, id: string) {
-    await this._find(await this._allowedOrgIds(userId), id);
-    await this._adsRepository.discardOpenProposal(id);
   }
 
   private _assertRunning(status: AdCampaignStatus, what: string) {

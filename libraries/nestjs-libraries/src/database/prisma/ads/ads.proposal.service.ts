@@ -212,25 +212,36 @@ export class AdsProposalService {
   // C5-4 OFF: the campaign is PAUSED, so the sync pushes PAUSED. A rate limit
   // or an unknown error is thrown, so Temporal tries again; a refusal is
   // failed and the workflow holds the proposal. Also while on hold: a step
-  // that failed stays FAILED until it is off
+  // that failed stays FAILED until it is off. attempt is Temporal's attempt
+  // of this call (1-based): every attempt is a try, counted once
   async turnOff(
     proposalId: string,
     runId: string,
-    platform: AdPlatform
+    platform: AdPlatform,
+    attempt: number
   ): Promise<'done' | 'failed' | 'stopped'> {
     const from = [AdProposalStatus.WORKING, AdProposalStatus.ON_HOLD];
     const proposal = await this._change(proposalId, runId, from, (row) => {
       const steps = stepsOf(row);
       const index = this._offIndex(steps, platform);
-      if (index === -1 || steps[index].state === 'FAILED') {
+      if (index === -1) {
         return null;
       }
+      const step = steps[index];
+      // the tries of the rounds before: an attempt after the first one
+      // already counted the earlier attempts of its round
+      const recorded =
+        typeof step.params.attempt === 'number' ? step.params.attempt : 0;
+      const before = attempt > 1 ? step.tries - recorded : step.tries;
+      const failed = step.state === 'FAILED';
 
       return {
         steps: withStep(steps, index, {
-          ...steps[index],
-          state: 'RUNNING',
-          at: new Date().toISOString(),
+          ...step,
+          state: failed ? 'FAILED' : 'RUNNING',
+          at: failed ? step.at : new Date().toISOString(),
+          tries: before + attempt,
+          params: { ...step.params, attempt },
         }) as unknown as Prisma.InputJsonValue,
       };
     });
@@ -276,8 +287,9 @@ export class AdsProposalService {
     return done ? 'done' : 'stopped';
   }
 
-  // C5-4 ON_HOLD: the OFF of this platform failed after tries more attempts.
-  // The reason is the one the sync stored on the deployment (reason when it
+  // C5-4 ON_HOLD: the OFF of this platform failed. Its tries are the
+  // attempts turnOff counted; tries is added only when it counted none. The
+  // reason is the one the sync stored on the deployment (reason when it
   // stored none). The first failure of a step is alerted; a try that fails
   // again only counts
   async hold(
@@ -304,7 +316,8 @@ export class AdsProposalService {
         if (index === -1) {
           return null;
         }
-        const total = steps[index].tries + tries;
+        const counted = typeof steps[index].params.attempt === 'number';
+        const total = steps[index].tries + (counted ? 0 : tries);
         const failure: AdProposalFailure = {
           step: index + 1,
           key: 'OFF',
@@ -477,26 +490,26 @@ export class AdsProposalService {
   }
 
   // C5-10 "Try again": on hold the workflow tries the platforms now; a
-  // stopped proposal runs again from the step that failed, as a new run
+  // stopped proposal, or one on hold whose workflow is gone, runs again from
+  // the step that failed, as a new run
   async retry(userId: string, campaignId: string) {
     await this._adsService.get(userId, campaignId);
     const proposal = await this._adsProposalRepository.open(campaignId);
+    if (
+      proposal?.status !== AdProposalStatus.ON_HOLD &&
+      proposal?.status !== AdProposalStatus.STOPPED
+    ) {
+      throw new ConflictException(
+        proposal
+          ? `The proposal is ${proposal.status}, it cannot be tried again.`
+          : 'No proposal is open.'
+      );
+    }
 
-    if (proposal?.status === AdProposalStatus.ON_HOLD) {
-      try {
-        const workflow = await this._temporalService.client.getWorkflowHandle(
-          workflowIdOf(proposal.id)
-        );
-        await workflow.signal('adProposalAgain');
-      } catch (err) {
-        this._logger.warn(
-          `Ad proposal ${proposal.id} could not be tried again: ${err}`
-        );
-        throw new ConflictException(
-          'Postiz could not reach the agent, try again in a minute.'
-        );
-      }
-    } else if (proposal?.status === AdProposalStatus.STOPPED) {
+    if (
+      proposal.status === AdProposalStatus.STOPPED ||
+      !(await this._signal(proposal.id))
+    ) {
       const failure = proposal.failure as unknown as AdProposalFailure;
       const runId = randomUUID();
       const steps = stepsOf(proposal).map((step, index) =>
@@ -507,7 +520,7 @@ export class AdsProposalService {
       const again = await this._adsProposalRepository.change(
         proposal.id,
         proposal.runId,
-        [AdProposalStatus.STOPPED],
+        [proposal.status],
         proposal.updatedAt,
         {
           status: AdProposalStatus.WORKING,
@@ -520,12 +533,6 @@ export class AdsProposalService {
         throw new ConflictException('The proposal changed, open it again.');
       }
       await this._run({ ...proposal, runId }, failure.step);
-    } else {
-      throw new ConflictException(
-        proposal
-          ? `The proposal is ${proposal.status}, it cannot be tried again.`
-          : 'No proposal is open.'
-      );
     }
 
     return this.view(userId, campaignId);
@@ -769,6 +776,32 @@ export class AdsProposalService {
         );
       }
       await this._adsSyncService.request(proposal.adCampaignId);
+    }
+  }
+
+  // A workflow on hold is told to try again now. false when none is running
+  // (it ended, or was lost): the caller starts a new run
+  private async _signal(proposalId: string) {
+    try {
+      const workflow = await this._temporalService.client.getWorkflowHandle(
+        workflowIdOf(proposalId)
+      );
+      if ((await workflow.describe()).status.name !== 'RUNNING') {
+        return false;
+      }
+      await workflow.signal('adProposalAgain');
+
+      return true;
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) {
+        return false;
+      }
+      this._logger.warn(
+        `Ad proposal ${proposalId} could not be tried again: ${err}`
+      );
+      throw new ConflictException(
+        'Postiz could not reach the agent, try again in a minute.'
+      );
     }
   }
 

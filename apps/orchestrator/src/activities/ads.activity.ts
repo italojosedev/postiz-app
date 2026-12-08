@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
+import { Context } from '@temporalio/activity';
 import { AdPlatform } from '@prisma/client';
 import {
   AdDraftFailureReason,
@@ -132,13 +133,15 @@ export class AdsActivity {
     return this._adsProposalService.run(proposalId);
   }
 
-  // C5-4: throws a rate limit or an unknown error, so Temporal tries again
+  // C5-4: throws a rate limit or an unknown error, so Temporal tries again;
+  // each attempt is counted as a try of the step
   @ActivityMethod()
   async adProposalTurnOff(proposalId: string, runId: string, platform: string) {
     return this._adsProposalService.turnOff(
       proposalId,
       runId,
-      platform as AdPlatform
+      platform as AdPlatform,
+      Context.current().info.attempt
     );
   }
 

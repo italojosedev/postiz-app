@@ -44,7 +44,7 @@ import {
 
 // No real Temporal: the raw client and the workflow handle are stubs
 const rawClient = { workflow: { start: vi.fn(), signalWithStart: vi.fn() } };
-const handle = { terminate: vi.fn(), signal: vi.fn() };
+const handle = { terminate: vi.fn(), signal: vi.fn(), describe: vi.fn() };
 const temporal = {
   client: { getRawClient: vi.fn(), getWorkflowHandle: vi.fn() },
 };
@@ -159,8 +159,8 @@ describe('AdsProposalService', () => {
       new AdsAuthExpiredError('expired')
     );
     const { id, runId } = await propose(campaignId);
-    expect(await proposals.turnOff(id, runId, AdPlatform.META)).toBe('done');
-    expect(await proposals.turnOff(id, runId, AdPlatform.GOOGLE_ADS)).toBe(
+    expect(await proposals.turnOff(id, runId, AdPlatform.META, 1)).toBe('done');
+    expect(await proposals.turnOff(id, runId, AdPlatform.GOOGLE_ADS, 1)).toBe(
       'failed'
     );
     expect(
@@ -232,6 +232,8 @@ describe('AdsProposalService', () => {
     rawClient.workflow.signalWithStart.mockResolvedValue({});
     handle.terminate.mockResolvedValue(undefined);
     handle.signal.mockResolvedValue(undefined);
+    // the workflow of a proposal is still there
+    handle.describe.mockResolvedValue({ status: { name: 'RUNNING' } });
     for (const provider of Object.values(providers)) {
       provider.sync.mockImplementation(async (input: AdsSyncInput) =>
         synced(input, provider.platform)
@@ -247,6 +249,7 @@ describe('AdsProposalService', () => {
     rawClient.workflow.signalWithStart.mockReset();
     handle.terminate.mockReset();
     handle.signal.mockReset();
+    handle.describe.mockReset();
     for (const provider of Object.values(providers)) {
       provider.sync.mockReset();
     }
@@ -359,9 +362,9 @@ describe('AdsProposalService', () => {
       ],
     });
     for (const platform of [AdPlatform.META, AdPlatform.GOOGLE_ADS]) {
-      expect(await proposals.turnOff(proposal.id, run!.runId, platform)).toBe(
-        'done'
-      );
+      expect(
+        await proposals.turnOff(proposal.id, run!.runId, platform, 1)
+      ).toBe('done');
       expect(providers[platform].sync.mock.calls.at(-1)![0]).toMatchObject({
         campaign: { wanted: 'PAUSED' },
       });
@@ -471,7 +474,7 @@ describe('AdsProposalService', () => {
 
     // the hourly try finds the account expired: still refused, one alert
     expect(
-      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS)
+      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, 1)
     ).toBe('failed');
     expect(
       await proposals.hold(proposalId, runId, AdPlatform.GOOGLE_ADS, 'ERROR', 1)
@@ -488,10 +491,11 @@ describe('AdsProposalService', () => {
     const id = await losing();
     const { id: proposalId, runId } = await onHold(id);
 
-    // "Try again" wakes the workflow up
+    // "Try again" wakes the running workflow up
     expect(await proposals.retry(ctx.a.admin, id)).toMatchObject({
       status: AdProposalStatus.ON_HOLD,
     });
+    expect((await proposalOf(id)).runId).toBe(runId);
     expect(temporal.client.getWorkflowHandle).toHaveBeenCalledWith(
       `ad_proposal_${proposalId}`
     );
@@ -499,7 +503,7 @@ describe('AdsProposalService', () => {
     expect(started()).toHaveLength(1);
 
     // reconnected, but the platform limits the calls: thrown so Temporal
-    // tries again, and after the last try it is still on hold
+    // tries again, and after the last of 3 attempts it is still on hold
     await ctx.prisma.adAccount.updateMany({
       where: { organizationId: ctx.a.id },
       data: { status: AdAccountStatus.CONNECTED },
@@ -507,9 +511,11 @@ describe('AdsProposalService', () => {
     providers[AdPlatform.GOOGLE_ADS].sync.mockRejectedValue(
       new AdsSyncError('RATE_LIMITED', 'Too many calls')
     );
-    await expect(
-      proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS)
-    ).rejects.toBeInstanceOf(AdsSyncError);
+    for (const attempt of [1, 2, 3]) {
+      await expect(
+        proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, attempt)
+      ).rejects.toBeInstanceOf(AdsSyncError);
+    }
     expect(
       await proposals.hold(proposalId, runId, AdPlatform.GOOGLE_ADS, 'ERROR', 3)
     ).toBe('done');
@@ -526,7 +532,7 @@ describe('AdsProposalService', () => {
       async (input: AdsSyncInput) => synced(input, AdPlatform.GOOGLE_ADS)
     );
     expect(
-      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS)
+      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, 1)
     ).toBe('done');
     expect(await proposals.offDone(proposalId, runId)).toBe('done');
 
@@ -535,13 +541,128 @@ describe('AdsProposalService', () => {
     expect(working.failure).toBeNull();
     expect(working.steps).toMatchObject([
       { state: 'DONE' },
-      { state: 'DONE', tries: 4, params: { nativeType: 'Search' } },
+      { state: 'DONE', tries: 5, params: { nativeType: 'Search' } },
       { key: 'READ', state: 'NEXT' },
       { key: 'COPIES', state: 'NEXT' },
       { key: 'CUT', state: 'NEXT' },
       { key: 'LIMITS', state: 'NEXT' },
     ]);
     expect(await alertsOf(id, AdAlertKind.PROPOSAL_V1_OFF)).toHaveLength(1);
+  });
+
+  it('a turn-off counts every attempt as a try', async () => {
+    const id = await losing();
+    const { id: proposalId, runId } = await propose(id);
+    const google = async () => (await proposalOf(id)).steps as unknown[];
+
+    // two attempts throw, so Temporal tries again; the third is refused
+    providers[AdPlatform.GOOGLE_ADS].sync.mockRejectedValue(
+      new AdsSyncError('RATE_LIMITED', 'Too many calls')
+    );
+    for (const attempt of [1, 2]) {
+      await expect(
+        proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, attempt)
+      ).rejects.toBeInstanceOf(AdsSyncError);
+      expect((await google())[1]).toMatchObject({
+        state: 'RUNNING',
+        tries: attempt,
+      });
+    }
+    providers[AdPlatform.GOOGLE_ADS].sync.mockRejectedValue(
+      new AdsAuthExpiredError('expired')
+    );
+    expect(
+      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, 3)
+    ).toBe('failed');
+    // the workflow only knows the last attempt returned
+    expect(
+      await proposals.hold(proposalId, runId, AdPlatform.GOOGLE_ADS, 'ERROR', 1)
+    ).toBe('done');
+    expect((await google())[1]).toMatchObject({
+      state: 'FAILED',
+      tries: 3,
+      params: { reason: 'ACCOUNT_EXPIRED', tries: 3 },
+    });
+
+    // and when every attempt threw, it says 3 as well
+    providers[AdPlatform.GOOGLE_ADS].sync.mockImplementation(
+      async (input: AdsSyncInput) => synced(input, AdPlatform.GOOGLE_ADS)
+    );
+    const other = await losing();
+    const second = await propose(other);
+    providers[AdPlatform.GOOGLE_ADS].sync.mockRejectedValue(
+      new AdsSyncError('RATE_LIMITED', 'Too many calls')
+    );
+    for (const attempt of [1, 2, 3]) {
+      await expect(
+        proposals.turnOff(
+          second.id,
+          second.runId,
+          AdPlatform.GOOGLE_ADS,
+          attempt
+        )
+      ).rejects.toBeInstanceOf(AdsSyncError);
+    }
+    await proposals.hold(
+      second.id,
+      second.runId,
+      AdPlatform.GOOGLE_ADS,
+      'ERROR',
+      3
+    );
+    expect(((await proposalOf(other)).steps as unknown[])[1]).toMatchObject({
+      state: 'FAILED',
+      tries: 3,
+      params: { reason: 'RATE_LIMITED', tries: 3 },
+    });
+  });
+
+  it('try again restarts a proposal on hold whose workflow is gone', async () => {
+    const gone = [
+      () =>
+        handle.describe.mockRejectedValue(
+          new WorkflowNotFoundError('not found', 'ad_proposal_x', undefined)
+        ),
+      () => handle.describe.mockResolvedValue({ status: { name: 'FAILED' } }),
+    ];
+    for (const workflowIsGone of gone) {
+      const id = await losing();
+      const { id: proposalId, runId } = await onHold(id);
+      workflowIsGone();
+      rawClient.workflow.start.mockClear();
+
+      expect(await proposals.retry(ctx.a.admin, id)).toMatchObject({
+        status: AdProposalStatus.WORKING,
+        failure: null,
+      });
+
+      // a new run from the OFF that failed, which waits to be tried again
+      expect(handle.signal).not.toHaveBeenCalled();
+      const restarted = await proposalOf(id);
+      expect(restarted.runId).not.toBe(runId);
+      expect(restarted.steps).toMatchObject([
+        { state: 'DONE' },
+        { state: 'NEXT', tries: 1 },
+        { key: 'READ', state: 'NEXT' },
+        { key: 'COPIES', state: 'NEXT' },
+        { key: 'CUT', state: 'NEXT' },
+        { key: 'LIMITS', state: 'NEXT' },
+      ]);
+      expect(started()).toHaveLength(1);
+      expect(started()[0][1]).toMatchObject({
+        workflowId: `ad_proposal_${proposalId}`,
+        workflowIdConflictPolicy: 'TERMINATE_EXISTING',
+        args: [{ proposalId, from: 2 }],
+      });
+      expect(await proposals.run(proposalId)).toMatchObject({
+        runId: restarted.runId,
+        from: 2,
+      });
+      // a step of the old run changes nothing
+      expect(
+        await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, 1)
+      ).toBe('stopped');
+    }
   });
 
   it('a step finishing after cancel changes nothing', async () => {
@@ -562,7 +683,7 @@ describe('AdsProposalService', () => {
         return synced(input, AdPlatform.META);
       }
     );
-    expect(await proposals.turnOff(proposalId, runId, AdPlatform.META)).toBe(
+    expect(await proposals.turnOff(proposalId, runId, AdPlatform.META, 1)).toBe(
       'stopped'
     );
 
@@ -587,7 +708,7 @@ describe('AdsProposalService', () => {
 
     // whatever finishes later writes nothing
     expect(
-      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS)
+      await proposals.turnOff(proposalId, runId, AdPlatform.GOOGLE_ADS, 1)
     ).toBe('stopped');
     expect(
       await proposals.hold(proposalId, runId, AdPlatform.META, 'ERROR', 1)
@@ -686,8 +807,49 @@ describe('AdsProposalService', () => {
     });
     // a step of the old run changes nothing
     expect(
-      await proposals.turnOff(stopped.id, stopped.runId, AdPlatform.META)
+      await proposals.turnOff(stopped.id, stopped.runId, AdPlatform.META, 1)
     ).toBe('stopped');
+  });
+
+  it('a refused resume keeps the proposal', async () => {
+    const id = await losing();
+    const { id: proposalId } = await propose(id);
+    const { copyIds } = await ctx.seedVersionRows(id, 2, {
+      copies: ['Run further'],
+      mediaIds: [image],
+    });
+    // the limit no longer fits V1
+    await ctx.prisma.organization.update({
+      where: { id: ctx.a.id },
+      data: { adsMonthlyLimitCents: 100 },
+    });
+
+    expect(await ads.resume(ctx.a.admin, id)).toMatchObject({
+      ok: false,
+      reason: 'OVER_LIMIT',
+    });
+
+    expect((await campaignRow(id)).status).toBe(AdCampaignStatus.PAUSED);
+    const proposal = await ctx.prisma.adProposal.findUniqueOrThrow({
+      where: { id: proposalId },
+    });
+    expect(proposal.status).toBe(AdProposalStatus.WORKING);
+    const [copy] = await ctx.prisma.adCopy.findMany({
+      where: { id: { in: copyIds } },
+    });
+    expect(copy.deletedAt).toBeNull();
+    expect((await ads.get(ctx.a.admin, id)).proposal).toMatchObject({
+      id: proposalId,
+    });
+
+    // a resume refused before its decision keeps it too
+    await expect(ads.resume(ctx.a.user, id)).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+    await expect(ads.end(ctx.b.admin, id)).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+    expect((await proposalOf(id)).status).toBe(AdProposalStatus.WORKING);
   });
 
   it('resume discards an open proposal', async () => {
@@ -701,6 +863,8 @@ describe('AdsProposalService', () => {
     const resumed = await ads.resume(ctx.a.admin, id);
 
     expect(resumed.ok).toBe(true);
+    // the answer shows it gone
+    expect(resumed.ok && resumed.campaign.proposal).toBeNull();
     expect((await campaignRow(id)).status).toBe(AdCampaignStatus.APPROVED);
     const proposal = await ctx.prisma.adProposal.findUniqueOrThrow({
       where: { id: proposalId },
@@ -722,7 +886,7 @@ describe('AdsProposalService', () => {
       data: { status: AdCampaignStatus.ACTIVE },
     });
     const second = await propose(id);
-    await ads.end(ctx.a.admin, id);
+    expect((await ads.end(ctx.a.admin, id)).proposal).toBeNull();
     expect(
       (
         await ctx.prisma.adProposal.findUniqueOrThrow({
