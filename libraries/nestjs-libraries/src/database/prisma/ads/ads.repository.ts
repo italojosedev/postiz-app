@@ -1711,20 +1711,80 @@ export class AdsRepository {
     return count > 0;
   }
 
+  // C4-9: the LOSING_MONEY alerts of an organization nobody chose about yet,
+  // with the status of their campaign (null once it was deleted)
+  async openLosingMoney(orgId: string) {
+    const alerts = await this._alert.model.adAlert.findMany({
+      where: {
+        organizationId: orgId,
+        kind: AdAlertKind.LOSING_MONEY,
+        choice: null,
+      },
+      select: { id: true, adCampaignId: true },
+    });
+    const campaigns = await this._campaign.model.adCampaign.findMany({
+      where: {
+        id: { in: alerts.map(({ adCampaignId }) => adCampaignId!) },
+        deletedAt: null,
+      },
+      select: { id: true, status: true },
+    });
+    const statuses = new Map(campaigns.map(({ id, status }) => [id, status]));
+
+    return alerts.map(({ id, adCampaignId }) => ({
+      id,
+      adCampaignId: adCampaignId!,
+      campaignStatus: statuses.get(adCampaignId!) ?? null,
+    }));
+  }
+
+  // C4-9: an open alert takes the numbers of the last check. false once
+  // somebody chose about it
+  async refreshAlert(id: string, data: Prisma.InputJsonValue) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, choice: null },
+      data: { data },
+    });
+
+    return count > 0;
+  }
+
+  // C4-9: the system closes an open alert, with nobody as the chooser.
+  // false once somebody chose about it
+  async closeAlert(id: string, choice: 'RECOVERED' | 'OFF') {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, choice: null },
+      data: { choice, choiceById: null, choiceAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
   // C3-11: the organizations the hourly loss check reads: an ACTIVE Sales
-  // campaign and a connected sales source
+  // campaign and a connected sales source, or an open LOSING_MONEY alert
+  // the check still has to close (C4-9)
   async salesOrgs() {
+    const open = await this._alert.model.adAlert.findMany({
+      where: { kind: AdAlertKind.LOSING_MONEY, choice: null },
+      distinct: ['organizationId'],
+      select: { organizationId: true },
+    });
     const rows = await this._organization.model.organization.findMany({
       where: {
         deletedAt: null,
-        adCampaigns: {
-          some: {
-            deletedAt: null,
-            status: AdCampaignStatus.ACTIVE,
-            objective: AdObjective.SALES,
+        OR: [
+          {
+            adCampaigns: {
+              some: {
+                deletedAt: null,
+                status: AdCampaignStatus.ACTIVE,
+                objective: AdObjective.SALES,
+              },
+            },
+            adSalesSources: { some: { deletedAt: null } },
           },
-        },
-        adSalesSources: { some: { deletedAt: null } },
+          { id: { in: open.map(({ organizationId }) => organizationId) } },
+        ],
       },
       select: { id: true },
     });

@@ -160,6 +160,19 @@ export class AdsAccountsRepository {
     });
   }
 
+  // C4-8: what the CONNECTION_EXPIRED alert says about the account
+  expired(id: string) {
+    return this._account.model.adAccount.findUnique({
+      where: { id },
+      select: {
+        organizationId: true,
+        platform: true,
+        name: true,
+        expiredAt: true,
+      },
+    });
+  }
+
   // Gone for every sync that starts from now on; the tokens stay so the
   // disconnect can still turn its campaigns off
   retire(id: string) {

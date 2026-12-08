@@ -36,8 +36,15 @@ export class AdsRoasService {
   // revenue over the last 48 hours is below what it spent in them
   async check(orgId: string): Promise<{ alerted: string[] }> {
     const alerted: string[] = [];
-    // C3-15: a disconnected source stops the alert
-    if (!(await this._adsSalesRepository.activeSource(orgId))) {
+    // C4-9: an open alert of a campaign no longer ACTIVE is closed, and all
+    // of them once the source is disconnected (C3-15 stops the alert)
+    const source = await this._adsSalesRepository.activeSource(orgId);
+    for (const open of await this._adsRepository.openLosingMoney(orgId)) {
+      if (!source || open.campaignStatus !== AdCampaignStatus.ACTIVE) {
+        await this._adsRepository.closeAlert(open.id, 'OFF');
+      }
+    }
+    if (!source) {
       return { alerted };
     }
 
@@ -59,16 +66,33 @@ export class AdsRoasService {
     const confirmed = await this._adsSalesRepository.confirmed(ids, from, to);
     const alerts = await this._adsRepository.losingMoneyAlerts(ids);
     for (const campaign of campaigns) {
-      // none while the last one waits for a choice or was chosen less than
-      // 48 hours ago
+      const spentCents = spent[campaign.id]?.spendCents ?? 0;
+      const revenueCents = confirmed[campaign.id]?.revenueCents ?? 0;
+      const losing = !!spentCents && revenueCents < spentCents;
+      const data = {
+        roas: adRoas(revenueCents, spentCents),
+        spentCents,
+        revenueCents,
+        currency: campaign.organization.adsCurrency,
+      };
+
+      // C4-9: the alert waiting for a choice shows this window, or closes
+      // once the campaign makes back what it spends
       const last = alerts[campaign.id];
-      if (last && (!last.choiceAt || last.choiceAt > from)) {
+      if (last && !last.choice) {
+        if (losing) {
+          await this._adsRepository.refreshAlert(last.id, data);
+        } else {
+          await this._adsRepository.closeAlert(last.id, 'RECOVERED');
+        }
         continue;
       }
 
-      const spentCents = spent[campaign.id]?.spendCents ?? 0;
-      const revenueCents = confirmed[campaign.id]?.revenueCents ?? 0;
-      if (!spentCents || revenueCents >= spentCents) {
+      // none while the last one was chosen or closed less than 48 hours ago
+      if (last?.choiceAt && last.choiceAt > from) {
+        continue;
+      }
+      if (!losing) {
         continue;
       }
 
@@ -78,12 +102,7 @@ export class AdsRoasService {
         adCampaignId: campaign.id,
         kind: AdAlertKind.LOSING_MONEY,
         key: `losing-money:${campaign.id}:${to.toISOString().slice(0, 13)}`,
-        data: {
-          roas: adRoas(revenueCents, spentCents),
-          spentCents,
-          revenueCents,
-          currency: campaign.organization.adsCurrency,
-        },
+        data,
       });
       if (saved) {
         alerted.push(campaign.id);

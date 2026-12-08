@@ -2,9 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { AdCampaignStatus, AdPlatform } from '@prisma/client';
+import { AdAlertKind, AdCampaignStatus, AdPlatform } from '@prisma/client';
 import { AdsAccountsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
 import type { AdAccountRow } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.accounts.repository';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
@@ -94,6 +95,8 @@ const toView = (row: AdAccountRow): AdAccountView => {
 
 @Injectable()
 export class AdsAccountsService {
+  private readonly _logger = new Logger(AdsAccountsService.name);
+
   constructor(
     private _adsAccountsRepository: AdsAccountsRepository,
     private _adsRepository: AdsRepository,
@@ -377,8 +380,36 @@ export class AdsAccountsService {
     return this._adsAccountsRepository.restore(accountId);
   }
 
-  markExpired(accountId: string) {
-    return this._adsAccountsRepository.markExpired(accountId);
+  // C4-8: only the change from CONNECTED raises the alert, once
+  async markExpired(accountId: string) {
+    const result = await this._adsAccountsRepository.markExpired(accountId);
+    if (result.count > 0) {
+      await this._expiredAlert(accountId);
+    }
+
+    return result;
+  }
+
+  // Called from the sync and the pull: an alert that cannot be written is
+  // logged, the account stays expired
+  private async _expiredAlert(accountId: string) {
+    try {
+      const account = await this._adsAccountsRepository.expired(accountId);
+      if (!account?.expiredAt) {
+        return;
+      }
+
+      await this._adsRepository.saveAlert({
+        organizationId: account.organizationId,
+        kind: AdAlertKind.CONNECTION_EXPIRED,
+        key: `connection-expired:${accountId}:${account.expiredAt.toISOString()}`,
+        data: { platform: account.platform, accountName: account.name },
+      });
+    } catch (err) {
+      this._logger.error(
+        `The expired connection alert of ad account ${accountId} was not written: ${err}`
+      );
+    }
   }
 
   // Decrypted, only for the code that talks to the platform

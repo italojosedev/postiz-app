@@ -11,10 +11,12 @@ import {
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
   AdAccountStatus,
+  AdAlertKind,
   AdCampaignStatus,
   AdCurrency,
   AdPlatform,
@@ -117,6 +119,9 @@ describe('AdsAccountsService', () => {
       },
     });
     await ctx.prisma.adAccount.deleteMany({
+      where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
+    });
+    await ctx.prisma.adAlert.deleteMany({
       where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
     });
   });
@@ -511,5 +516,54 @@ describe('AdsAccountsService', () => {
     const row = await ctx.prisma.adAccount.findUniqueOrThrow({ where: { id } });
     expect(row.status).toBe(AdAccountStatus.EXPIRED);
     expect(row.expiredAt).not.toBeNull();
+  });
+
+  // C4-8: only the CONNECTED -> EXPIRED change raises it
+  it('an expired account raises one alert', async () => {
+    const id = await ctx.seedAccount(ctx.a.id, AdPlatform.META, {
+      name: 'Gamelo Ads',
+    });
+
+    expect(await service.markExpired(id)).toEqual({ count: 1 });
+    expect(await service.markExpired(id)).toEqual({ count: 0 });
+
+    const { expiredAt } = await ctx.prisma.adAccount.findUniqueOrThrow({
+      where: { id },
+      select: { expiredAt: true },
+    });
+    expect(
+      await ctx.prisma.adAlert.findMany({
+        where: { organizationId: ctx.a.id },
+        select: { kind: true, adCampaignId: true, key: true, data: true },
+      })
+    ).toEqual([
+      {
+        kind: AdAlertKind.CONNECTION_EXPIRED,
+        adCampaignId: null,
+        key: `connection-expired:${id}:${expiredAt!.toISOString()}`,
+        data: { platform: AdPlatform.META, accountName: 'Gamelo Ads' },
+      },
+    ]);
+  });
+
+  it('an alert that cannot be written never fails markExpired', async () => {
+    const id = await ctx.seedAccount(ctx.a.id, AdPlatform.META);
+    const error = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    vi.spyOn(ctx.repository, 'saveAlert').mockRejectedValue(
+      new Error('database is down')
+    );
+
+    expect(await service.markExpired(id)).toEqual({ count: 1 });
+    expect(error).toHaveBeenCalled();
+    expect(
+      (
+        await ctx.prisma.adAccount.findUniqueOrThrow({
+          where: { id },
+          select: { status: true },
+        })
+      ).status
+    ).toBe(AdAccountStatus.EXPIRED);
   });
 });

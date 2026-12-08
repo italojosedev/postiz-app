@@ -276,10 +276,35 @@ describe('AdsLimitService', () => {
       {
         key: `limit-warning:${ctx.a.id}:2026-12:10000`,
         adCampaignId: null,
-        data: { limitCents: 10000, spentCents: 8000, warnPercent: 80 },
+        data: {
+          limitCents: 10000,
+          spentCents: 8000,
+          warnPercent: 80,
+          dailyCents: 120,
+        },
       },
     ]);
     expect((await campaign(id)).status).toBe(AdCampaignStatus.ACTIVE);
+  });
+
+  // C4-10: what the ACTIVE campaigns spend a day, when the warning is written
+  it('the limit warning carries the daily spend', async () => {
+    await setLimit(10000);
+    const id = await seed(AdCampaignStatus.ACTIVE, { dailyBudgetCents: 100 });
+    await seed(AdCampaignStatus.ACTIVE, { dailyBudgetCents: 50 });
+    // committed, not spending yet
+    await seed(AdCampaignStatus.APPROVED, {
+      dailyBudgetCents: 3000,
+      deployed: [AdSyncStatus.PENDING],
+    });
+    await seed(AdCampaignStatus.PAUSED, { dailyBudgetCents: 5000 });
+    await spend(id, new Date(2026, 11, 3), 8500);
+
+    expect(await limit.check(ctx.a.id)).toBe('warned');
+
+    expect(await alerts(AdAlertKind.LIMIT_WARNING)).toMatchObject([
+      { data: { spentCents: 8500, dailyCents: 150 } },
+    ]);
   });
 
   it('raising the limit brings campaigns back', async () => {

@@ -370,6 +370,135 @@ describe('AdsRoasService', () => {
     expect((await ads.get(ctx.a.admin, paused)).losingMoney).toBeNull();
   });
 
+  // C4-9: an open alert is refreshed or closed on every check
+  it('an open loss alert takes the new numbers', async () => {
+    await ctx.seedSalesSource(ctx.a.id);
+    const id = await campaign();
+    await spend(id, 10, 1000);
+    // the running hour: counted from the next check on
+    await spend(id, 0, 500);
+    await roas.check(ctx.a.id);
+
+    later(1);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+
+    const rows = await alerts(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      key: `losing-money:${id}:2026-12-15T12`,
+      data: { roas: 0, spentCents: 1500, revenueCents: 0, currency: 'USD' },
+      choice: null,
+    });
+    expect((await ads.get(ctx.a.admin, id)).losingMoney).toMatchObject({
+      at: rows[0].createdAt.toISOString(),
+      spentCents: 1500,
+    });
+  });
+
+  it('a recovered campaign closes its alert', async () => {
+    const source = await ctx.seedSalesSource(ctx.a.id);
+    const id = await campaign();
+    await spend(id, 10, 1000);
+    await roas.check(ctx.a.id);
+    // the sales arrive after the alert
+    await order(source, id, 5, 1000);
+
+    later(1);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+
+    expect(await alerts(id)).toMatchObject([
+      {
+        data: { spentCents: 1000, revenueCents: 0 },
+        choice: 'RECOVERED',
+        choiceById: null,
+        choiceAt: new Date(NOW.getTime() + HOUR),
+      },
+    ]);
+    expect((await ads.get(ctx.a.admin, id)).losingMoney).toBeNull();
+    // nothing left to choose
+    expect(await roas.choose(ctx.a.admin, id, 'KEEP')).toEqual({
+      ok: false,
+      reason: 'NO_ALERT',
+    });
+  });
+
+  it('a paused campaign closes its alert', async () => {
+    await ctx.seedSalesSource(ctx.a.id);
+    const id = await campaign();
+    await spend(id, 10, 1000);
+    await roas.check(ctx.a.id);
+    await ads.pause(ctx.a.admin, id);
+
+    // its only Sales campaign is paused: still checked while the alert is
+    // open
+    expect(await roas.orgs()).toContain(ctx.a.id);
+    later(1);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+
+    expect(await alerts(id)).toMatchObject([
+      {
+        choice: 'OFF',
+        choiceById: null,
+        choiceAt: new Date(NOW.getTime() + HOUR),
+      },
+    ]);
+    expect(await roas.orgs()).not.toContain(ctx.a.id);
+  });
+
+  it('a disconnected source closes every open alert', async () => {
+    await ctx.seedSalesSource(ctx.a.id);
+    const first = await campaign();
+    await spend(first, 10, 1000);
+    const second = await campaign();
+    await spend(second, 10, 1000);
+    expect((await roas.check(ctx.a.id)).alerted.sort()).toEqual(
+      [first, second].sort()
+    );
+    await ctx.prisma.adSalesSource.updateMany({
+      where: { organizationId: ctx.a.id },
+      data: { deletedAt: new Date() },
+    });
+
+    expect(await roas.orgs()).toContain(ctx.a.id);
+    later(1);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+
+    expect(await alerts(first)).toMatchObject([{ choice: 'OFF' }]);
+    expect(await alerts(second)).toMatchObject([{ choice: 'OFF' }]);
+    expect(await roas.orgs()).not.toContain(ctx.a.id);
+  });
+
+  it('a closed alert silences the next one for 48 hours', async () => {
+    const source = await ctx.seedSalesSource(ctx.a.id);
+    const id = await campaign();
+    await spend(id, 10, 1000);
+    await roas.check(ctx.a.id);
+    await order(source, id, 5, 1000);
+    // closed at 13:30
+    later(1);
+    await roas.check(ctx.a.id);
+    // losing again from 17:00
+    await spend(id, -5, 10000);
+
+    later(10);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+    // at 13:30 on the 17th the window opens at 13:00 on the 15th, before the
+    // close
+    later(49);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [] });
+    later(50);
+    expect(await roas.check(ctx.a.id)).toEqual({ alerted: [id] });
+
+    expect(await alerts(id)).toMatchObject([
+      { choice: 'RECOVERED' },
+      {
+        key: `losing-money:${id}:2026-12-17T14`,
+        data: { spentCents: 10000, revenueCents: 0 },
+        choice: null,
+      },
+    ]);
+  });
+
   // At 12:30 the window is the 48 whole hours [10:00 on the 13th, 12:00 on
   // the 15th): the hour still running counts next hour, like the chart
   describe('the window is 48 whole hours', () => {
