@@ -144,6 +144,9 @@ A tela tem três áreas:
 - Listar canais e clientes, e dar o link para conectar um novo canal.
 - Reaproveitar mídias da sua [biblioteca de mídia](/help/midia).
 - Transformar um vídeo do YouTube em cortes curtos, quando o clipping estiver disponível na sua instalação (veja [Clipping](/help/clipping)).
+- Dizer o que falta configurar na organização (marca, canais e contas de ads) e qual é o próximo passo.
+- Escrever na [Central da Marca](/help/marca) a voz, o posicionamento, o público, as cores, as fontes e os produtos, se você tiver o direito de editor da marca. Os logos e os elementos gráficos continuam sendo enviados na Central da Marca.
+- Mostrar a um administrador as contas de ads conectadas e o link para conectar outra; a conexão em si é feita no app, em **Ads > Ad accounts**.
 
 O agente usa a [Central da Marca](/help/marca) como referência para escrever no tom da organização. Se a Central estiver vazia, ele escreve sem esse contexto.
 
@@ -156,7 +159,7 @@ O agente usa a [Central da Marca](/help/marca) como referência para escrever no
 
 ## Aprovar ações na conversa
 
-Algumas ações, as que criam ou alteram dados (agendar um post, alterar configurações ou anexos de um post, excluir um post e buscar dados de uma plataforma para preencher configurações), só rodam depois da sua autorização. Quando isso acontece, aparece um cartão na conversa:
+Algumas ações, as que criam ou alteram dados (agendar um post, alterar configurações ou anexos de um post, excluir um post, buscar dados de uma plataforma para preencher configurações e salvar a voz, o posicionamento, o público, as cores, as fontes ou os produtos da marca), só rodam depois da sua autorização. Ver o que falta configurar e ver as contas de ads não alteram nada e rodam sem pedir. Quando isso acontece, aparece um cartão na conversa:
 
 - Título **Aprovar esta ação?** e o nome da ação.
 - **Detalhes**, para ver os dados exatos que o agente vai usar.
@@ -175,7 +178,7 @@ Por padrão o agente usa a chave e o modelo da instalação. Administradores pod
 
 ## Agente do app ou Claude
 
-O agente do Postiz e o Claude conectado pelo MCP compartilham em grande parte as mesmas ferramentas de posts, canais, mídia e análises. A diferença é onde você conversa. Veja [O que o MCP pode fazer](/help/mcp-acoes).
+O agente do Postiz e o Claude conectado pelo MCP compartilham em grande parte as mesmas ferramentas de posts, canais, mídia, análises, marca e configuração. A diferença é onde você conversa. Veja [O que o MCP pode fazer](/help/mcp-acoes).
 `,
 };
 
