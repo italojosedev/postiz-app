@@ -13,6 +13,7 @@ import {
   AdCurrency,
   AdObjective,
   AdPlatform,
+  AdProposalStatus,
   AdSyncStatus,
   Prisma,
 } from '@prisma/client';
@@ -33,6 +34,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AD_DRAFT_LINES } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.lines';
 import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
+import { AdsSalesRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sales.repository';
 import {
   AdDraftDto,
   AdDraftStartDto,
@@ -145,6 +147,18 @@ export interface AdCampaignView {
   deployments: AdDeploymentView[];
   // The platforms the organization has a CONNECTED account on
   connectedPlatforms: AdPlatform[];
+  // C3-12: the newest LOSING_MONEY alert while it waits for a choice and the
+  // campaign is ACTIVE
+  losingMoney: AdLosingMoneyView | null;
+  // C5-10: the proposal of the next version while it is open
+  proposal: { id: string; status: AdProposalStatus; version: number } | null;
+}
+
+export interface AdLosingMoneyView {
+  at: string;
+  roas: number;
+  spentCents: number;
+  revenueCents: number;
 }
 
 export interface AdCheck {
@@ -156,7 +170,9 @@ export interface AdCheck {
     | 'landing'
     | 'variants'
     | 'google_length'
-    | 'platform_connected';
+    | 'platform_connected'
+    | 'sales_source'
+    | 'lead_source';
   ok: boolean;
   blocking: boolean;
   params?: Record<string, string | number>;
@@ -287,7 +303,8 @@ export class AdsService {
     private _adsRepository: AdsRepository,
     private _mediaService: MediaService,
     private _adsSyncService: AdsSyncService,
-    private _adsMetricsRepository: AdsMetricsRepository
+    private _adsMetricsRepository: AdsMetricsRepository,
+    private _adsSalesRepository: AdsSalesRepository
   ) {}
 
   organizations(userId: string) {
@@ -307,11 +324,20 @@ export class AdsService {
     });
 
     const { from, to } = adRange(query.range ?? '7d');
+    const ids = rows.map(({ id }) => id);
     const totals = await this._adsMetricsRepository.campaignTotals(
-      rows.map(({ id }) => id),
+      ids,
       from,
       to
     );
+    // C3-10: confirmed numbers where the objective has them and the
+    // organization ever had a source to confirm them
+    const selling = await this._adsSalesRepository.everHadSource(allowed);
+    const collecting = await this._adsSalesRepository.everHadLeadSource(
+      allowed
+    );
+    const confirmed = await this._adsSalesRepository.confirmed(ids, from, to);
+    const leads = await this._adsSalesRepository.leads(ids, from, to);
     const views = await this._toViews(
       [...rows].sort(
         (a, b) =>
@@ -324,7 +350,15 @@ export class AdsService {
       ...view,
       metrics: view.deployments.length
         ? adMetricsNumbers(
-            totals[view.id] ?? { spendCents: 0, impressions: 0, clicks: 0 }
+            totals[view.id] ?? { spendCents: 0, impressions: 0, clicks: 0 },
+            view.objective === AdObjective.SALES &&
+              selling.has(view.organization.id)
+              ? confirmed[view.id] ?? { purchases: 0, revenueCents: 0 }
+              : null,
+            view.objective === AdObjective.LEAD_GENERATION &&
+              collecting.has(view.organization.id)
+              ? leads[view.id] ?? 0
+              : null
           )
         : null,
     }));
@@ -471,7 +505,9 @@ export class AdsService {
 
   // Resumed is APPROVED: a campaign that was started is ACTIVE again only
   // once its sync reports a platform runs it (C1-11). When the sync cannot be
-  // asked for, its platforms are FAILED again, so Start shows
+  // asked for, its platforms are FAILED again, so Start shows. C5-10: once
+  // V1 is back on, its open proposal is discarded, like Cancel without
+  // ending the workflow: its next step sees DISCARDED and stops
   async resume(userId: string, id: string) {
     const decision = await this._decide(
       userId,
@@ -479,13 +515,20 @@ export class AdsService {
       [AdCampaignStatus.PAUSED],
       'resume'
     );
-    if (decision.ok && !(await this._adsSyncService.request(id))) {
+    if (!decision.ok) {
+      return decision;
+    }
+
+    const discarded = await this._adsRepository.discardOpenProposal(id);
+    if (!(await this._adsSyncService.request(id))) {
       await this._adsRepository.failPending(id);
 
       return { ok: true as const, campaign: await this.get(userId, id) };
     }
 
-    return decision;
+    return discarded
+      ? { ok: true as const, campaign: await this.get(userId, id) }
+      : decision;
   }
 
   // C1-11: the campaign goes out to the platforms it has a connected account
@@ -572,7 +615,8 @@ export class AdsService {
     return view;
   }
 
-  // Ended is paused on the platforms: nothing is deleted, the results stay
+  // Ended is paused on the platforms: nothing is deleted, the results stay.
+  // C5-10: once it ended, its open proposal is discarded
   async end(userId: string, id: string) {
     const view = await this._move(
       userId,
@@ -582,9 +626,10 @@ export class AdsService {
       'ended',
       true
     );
+    const discarded = await this._adsRepository.discardOpenProposal(id);
     await this._adsSyncService.request(id);
 
-    return view;
+    return discarded ? this.get(userId, id) : view;
   }
 
   // Toggles, the audience and a lower budget apply right away. A higher budget
@@ -597,6 +642,13 @@ export class AdsService {
     const orgIds = await this._allowedOrgIds(userId);
     const campaign = await this._find(orgIds, id);
     this._assertRunning(campaign.status, 'edited');
+    // C5-10: V1 is not edited under its proposal
+    const proposal = await this._adsRepository.openProposal(id);
+    if (proposal) {
+      throw new ConflictException(
+        `A V${proposal.version} proposal is open. Discard it first.`
+      );
+    }
 
     const [view] = await this._toViews([campaign]);
     const minimum =
@@ -1014,6 +1066,28 @@ export class AdsService {
         blocking: true,
       },
     ];
+
+    // C3-13: what confirms the results must be connected before it goes out
+    if (view.objective === AdObjective.SALES) {
+      checks.push({
+        key: 'sales_source',
+        ok: !!(await this._adsSalesRepository.activeSource(
+          view.organization.id
+        )),
+        blocking: true,
+        params: { org: view.organization.name },
+      });
+    }
+    if (view.objective === AdObjective.LEAD_GENERATION) {
+      checks.push({
+        key: 'lead_source',
+        ok: !!(await this._adsSalesRepository.activeLeadSource(
+          view.organization.id
+        )),
+        blocking: true,
+        params: { org: view.organization.name },
+      });
+    }
 
     if (view.platforms.includes(AdPlatform.GOOGLE_ADS)) {
       checks.push({
@@ -1455,9 +1529,22 @@ export class AdsService {
       ? await this._adsRepository.userNames(userIds)
       : [];
     const names = new Map(users.map(({ id, name }) => [id, name ?? '']));
+    const losing = rows.length
+      ? await this._adsRepository.losingMoneyAlerts(rows.map(({ id }) => id))
+      : {};
+    const proposals = rows.length
+      ? await this._adsRepository.openProposals(rows.map(({ id }) => id))
+      : {};
 
     return rows.map((row) => {
-      const locked = new Set(row.variants.map(({ copyId }) => copyId));
+      // C5-2: the campaign's own rows are the ones of its version; the rows
+      // of a higher version belong to its open proposal
+      const ofVersion = <T extends { version: number }>(items: T[]) =>
+        items.filter(({ version }) => version === row.version);
+      const copies = ofVersion(row.copies);
+      const assets = ofVersion(row.assets);
+      const variants = ofVersion(row.variants);
+      const locked = new Set(variants.map(({ copyId }) => copyId));
 
       return {
         id: row.id,
@@ -1487,7 +1574,7 @@ export class AdsService {
         startedAt: row.startedAt,
         endedAt: row.endedAt,
         createdAt: row.createdAt,
-        copies: row.copies.map((copy) => ({
+        copies: copies.map((copy) => ({
           id: copy.id,
           name: copy.name,
           text: copy.text,
@@ -1498,7 +1585,7 @@ export class AdsService {
           pending: copy.pending,
           locked: locked.has(copy.id),
         })),
-        assets: row.assets.map((asset) => ({
+        assets: assets.map((asset) => ({
           id: asset.id,
           label: asset.label,
           mediaId: asset.mediaId,
@@ -1509,7 +1596,7 @@ export class AdsService {
           enabled: asset.enabled,
           pending: asset.pending,
         })),
-        variants: row.variants.map(({ id, code, copyId, assetId }) => ({
+        variants: variants.map(({ id, code, copyId, assetId }) => ({
           id,
           code,
           copyId,
@@ -1517,8 +1604,8 @@ export class AdsService {
         })),
         hasPendingChanges:
           row.pendingDailyBudgetCents !== null ||
-          row.copies.some(({ pending }) => pending) ||
-          row.assets.some(({ pending }) => pending),
+          copies.some(({ pending }) => pending) ||
+          assets.some(({ pending }) => pending),
         metrics: null,
         brief: row.brief,
         draft: this._draftView(row, names),
@@ -1543,8 +1630,27 @@ export class AdsService {
         connectedPlatforms: row.organization.adAccounts
           .filter(({ currency }) => currency === row.organization.adsCurrency)
           .map(({ platform }) => platform),
+        losingMoney: this._losingMoneyView(row.status, losing[row.id]),
+        proposal: proposals[row.id] ?? null,
       };
     });
+  }
+
+  private _losingMoneyView(
+    status: AdCampaignStatus,
+    alert?: { createdAt: Date; data: Prisma.JsonValue; choice: string | null }
+  ): AdLosingMoneyView | null {
+    if (status !== AdCampaignStatus.ACTIVE || !alert || alert.choice) {
+      return null;
+    }
+    const data = alert.data as unknown as AdLosingMoneyView;
+
+    return {
+      at: alert.createdAt.toISOString(),
+      roas: data.roas,
+      spentCents: data.spentCents,
+      revenueCents: data.revenueCents,
+    };
   }
 
   // A copy line takes its text and author from the copy row: that is where a

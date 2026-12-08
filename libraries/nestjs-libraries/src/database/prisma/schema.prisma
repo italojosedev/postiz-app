@@ -55,6 +55,8 @@ model Organization {
   adsCurrency         AdCurrency           @default(USD)
   adCampaigns         AdCampaign[]
   adAccounts          AdAccount[]
+  adSalesSources      AdSalesSource[]
+  adLeadSources       AdLeadSource[]
   campaigns           Campaign[]
   campaignRenderWorker CampaignRenderWorker?
   salesEnabled        Boolean              @default(false)
@@ -157,6 +159,9 @@ model User {
   adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
   adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
   adAccounts            AdAccount[]
+  adSalesSources        AdSalesSource[]
+  adLeadSources         AdLeadSource[]
+  adTelegramLink        AdTelegramLink?
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -2196,6 +2201,9 @@ model AdCampaign {
   variants                AdVariant[]
   deployments             AdDeployment[]
   metrics                 AdMetricHour[]
+  orders                  AdOrder[]
+  leads                   AdLead[]
+  proposals               AdProposal[]
 
   @@index([organizationId])
   @@index([status])
@@ -2206,6 +2214,11 @@ enum AdAlertKind {
   LIMIT_WARNING
   LIMIT_REACHED
   TURN_OFF_FAILED
+  LOSING_MONEY
+  CONNECTION_EXPIRED
+  PROPOSAL_V1_OFF
+  PROPOSAL_READY
+  PROPOSAL_FAILED
 }
 
 model AdMetricHour {
@@ -2235,9 +2248,133 @@ model AdAlert {
   kind           AdAlertKind
   key            String      @unique
   data           Json        @default("{}")
+  choice         String?
+  choiceById     String?
+  choiceAt       DateTime?
+  deliveredAt    DateTime?
   createdAt      DateTime    @default(now())
 
   @@index([organizationId, kind, createdAt])
+  @@index([deliveredAt, createdAt])
+}
+
+model AdTelegramLink {
+  id            String    @id @default(uuid())
+  userId        String    @unique
+  chatId        String?   @unique
+  chatName      String?
+  code          String?   @unique
+  codeExpiresAt DateTime?
+  linkedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum AdSalesGateway {
+  STRIPE
+  PAGARME
+  MERCADOPAGO
+}
+
+enum AdMatch {
+  MATCHED
+  NO_TRACKING
+  NOT_FROM_POSTIZ
+  VARIANT_MISSING
+  OTHER_CURRENCY
+}
+
+model AdSalesSource {
+  id             String         @id @default(uuid())
+  organizationId String
+  gateway        AdSalesGateway
+  // account label shown on screen
+  name           String
+  externalId     String         @default("")
+  hookToken      String         @unique
+  // encrypted (Stripe restricted key, Mercado Pago token)
+  apiKey         String?
+  // encrypted (Stripe whsec, Mercado Pago signature secret)
+  hookSecret     String?
+  // Stripe webhook endpoint id
+  remoteHookId   String?
+  connectedById  String?
+  connectedAt    DateTime       @default(now())
+  lastOrderAt    DateTime?
+  deletedAt      DateTime?
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  connectedBy    User?          @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  orders         AdOrder[]
+
+  @@index([organizationId])
+}
+
+model AdOrder {
+  id             String        @id @default(uuid())
+  organizationId String
+  salesSourceId  String
+  externalId     String
+  paidAt         DateTime
+  amountCents    Int
+  // ISO upper case, as the gateway sent it
+  currency       String
+  refundedCents  Int           @default(0)
+  utmSource      String?
+  utmCampaign    String?
+  utmContent     String?
+  referrer       String?
+  match          AdMatch
+  adCampaignId   String?
+  platform       AdPlatform?
+  // '' = the campaign on a platform that does not track variants
+  variantCode    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  salesSource    AdSalesSource @relation(fields: [salesSourceId], references: [id])
+  adCampaign     AdCampaign?   @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@unique([salesSourceId, externalId])
+  @@index([organizationId, paidAt])
+  @@index([adCampaignId, paidAt])
+}
+
+model AdLeadSource {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  hookToken      String       @unique
+  connectedById  String?
+  connectedAt    DateTime     @default(now())
+  lastLeadAt     DateTime?
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  connectedBy    User?        @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  leads          AdLead[]
+
+  @@index([organizationId])
+}
+
+model AdLead {
+  id             String       @id @default(uuid())
+  organizationId String
+  leadSourceId   String
+  leadId         String
+  createdAt      DateTime
+  utmSource      String?
+  utmCampaign    String?
+  utmContent     String?
+  match          AdMatch
+  adCampaignId   String?
+  platform       AdPlatform?
+  variantCode    String?
+  receivedAt     DateTime     @default(now())
+  leadSource     AdLeadSource @relation(fields: [leadSourceId], references: [id])
+  adCampaign     AdCampaign?  @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@unique([leadSourceId, leadId])
+  @@index([organizationId, createdAt])
+  @@index([adCampaignId, createdAt])
 }
 
 model AdCopy {
@@ -2294,6 +2431,56 @@ model AdVariant {
   @@unique([adCampaignId, code])
   @@index([copyId])
   @@index([assetId])
+}
+
+enum AdProposalStatus {
+  WORKING
+  ON_HOLD
+  STOPPED
+  READY
+  DISCARDED
+  APPROVED
+}
+
+// C5: the next version of a campaign the agent proposes. Open while WORKING,
+// ON_HOLD, STOPPED or READY; a campaign has at most one open proposal
+model AdProposal {
+  id                    String           @id @default(uuid())
+  organizationId        String
+  adCampaignId          String
+  // the version it proposes: campaign.version + 1
+  version               Int
+  status                AdProposalStatus @default(WORKING)
+  // new per run; activities of an older run change nothing
+  runId                 String
+  // AdProposalStep[]
+  steps                 Json             @default("[]")
+  // AdProposalFailure
+  failure               Json?
+  // AdProposalResults
+  results               Json?
+  // AdProposalFinding[]
+  findings              Json             @default("[]")
+  // AdProposalPlan
+  plan                  Json?
+  // AdProposalPart[]
+  parts                 Json             @default("[]")
+  // AdProposalCut
+  cut                   Json?
+  // the last "tell the agent what to change"
+  note                  String?
+  dailyBudgetCents      Int
+  agentDailyBudgetCents Int?
+  startedById           String?
+  editedByIds           String[]
+  decidedById           String?
+  decidedAt             DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  adCampaign            AdCampaign       @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@index([adCampaignId, status])
+  @@index([organizationId, status])
 }
 
 enum SalesStage {

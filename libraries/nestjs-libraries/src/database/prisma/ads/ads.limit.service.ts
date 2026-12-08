@@ -188,6 +188,8 @@ export class AdsLimitService {
           limitCents: view.limitCents,
           spentCents: view.spentCents,
           warnPercent: view.warnPercent,
+          // C4-10: what the ACTIVE campaigns spend a day
+          dailyCents: view.activeDailyCents,
         },
       });
 

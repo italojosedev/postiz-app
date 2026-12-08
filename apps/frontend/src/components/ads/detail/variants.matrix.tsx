@@ -7,13 +7,21 @@ import type {
   AdCampaignView,
   AdMetricsView,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  formatAdCount,
+  formatAdMoney,
+  formatAdRoas,
+} from '@gitroom/frontend/components/ads/ads.format';
+import { RoasFlag } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
 
 type Copy = AdCampaignView['copies'][number];
 type Asset = AdCampaignView['assets'][number];
+type Mark = 'BEST' | 'WORST' | 'ABOVE' | 'BELOW';
 
-// What a variant spent: the sum of its rows (one per platform that runs it as
-// its own ad), CPC over their clicks; null when nothing was measured
+// What a variant did: the sum of its rows (one per platform that runs it as
+// its own ad), CPC over their clicks, ROAS their revenue over their spend
+// (not rounded, so a ROAS just under 1 stays below it); null when nothing
+// was measured. Purchases not confirmed stay null, never 0
 const variantResults = (metrics: AdMetricsView | undefined, code: string) => {
   const rows = (metrics?.byVariant || []).filter((row) => row.code === code);
   if (!metrics || !rows.length) {
@@ -21,32 +29,97 @@ const variantResults = (metrics: AdMetricsView | undefined, code: string) => {
   }
   const spendCents = rows.reduce((sum, row) => sum + row.spendCents, 0);
   const clicks = rows.reduce((sum, row) => sum + row.clicks, 0);
+  const confirmed = rows.every(
+    (row) => row.purchases !== null && row.revenueCents !== null
+  );
+  const revenueCents = rows.reduce(
+    (sum, row) => sum + (row.revenueCents ?? 0),
+    0
+  );
   return {
     spend: formatAdMoney(spendCents, metrics.currency),
     cpc: clicks
       ? formatAdMoney(Math.round(spendCents / clicks), metrics.currency)
       : null,
+    purchases: confirmed
+      ? rows.reduce((sum, row) => sum + (row.purchases ?? 0), 0)
+      : null,
+    roas: confirmed && spendCents ? revenueCents / spendCents : null,
   };
 };
 
 // Codes are only shown once the campaign is approved; before that the pairing is
-// display-only, like in the form. Purchases and ROAS wait for a sales source
+// display-only, like in the form. ROAS is n/a outside Sales (C3-10), and the
+// best and the worst ROAS are marked when they differ (C3-20)
 const useVariantCell = (campaign: AdCampaignView, metrics?: AdMetricsView) => {
   const t = useT();
   const none = t('ads_none', '—');
   const approved = !['DRAFT', 'AWAITING_APPROVAL'].includes(campaign.status);
+  const sells = campaign.objective === 'SALES';
+  const resultsOf = (code?: string) =>
+    approved && code ? variantResults(metrics, code) : null;
+  const known = campaign.variants.flatMap(({ code }) => {
+    const roas = resultsOf(code)?.roas;
+    return roas === null || roas === undefined ? [] : [roas];
+  });
+  const best = Math.max(...known);
+  const worst = Math.min(...known);
+  const ranked = sells && known.length > 1 && best !== worst;
+
   return (copy: Copy, asset: Asset) => {
     const code = campaign.variants.find(
       (variant) => variant.copyId === copy.id && variant.assetId === asset.id
     )?.code;
-    const results = approved && code ? variantResults(metrics, code) : null;
+    const results = resultsOf(code);
+    const roas =
+      results?.roas === null || results?.roas === undefined
+        ? null
+        : formatAdRoas(results.roas);
+    const mark: Mark | null =
+      !sells || !results || !roas
+        ? null
+        : ranked && results.roas === best && !roas.below
+        ? 'BEST'
+        : ranked && results.roas === worst
+        ? 'WORST'
+        : roas.below
+        ? 'BELOW'
+        : 'ABOVE';
     return {
       code: approved && code ? code : none,
       off: !copy.enabled || !asset.enabled,
-      results: results && { ...results, cpc: results.cpc || none },
+      mark,
+      results: results && {
+        ...results,
+        cpc: results.cpc || none,
+        purchases:
+          results.purchases === null
+            ? null
+            : formatAdCount(results.purchases, campaign.currency),
+        onePurchase: results.purchases === 1,
+        roas: sells ? roas?.text ?? none : t('ads_na', 'n/a'),
+      },
     };
   };
 };
+
+const MarkFlag: FC<{ mark: Mark }> = ({ mark }) => {
+  const t = useT();
+  return mark === 'BEST' ? (
+    <RoasFlag below={false} label={t('ads_roas_best', 'Best, above 1.0')} />
+  ) : mark === 'WORST' ? (
+    <RoasFlag below label={t('ads_roas_worst', 'Worst')} />
+  ) : (
+    <RoasFlag below={mark === 'BELOW'} />
+  );
+};
+
+const markBorder = (mark: Mark | null) =>
+  mark === 'BEST'
+    ? 'border-[#32d583]'
+    : mark === 'WORST'
+    ? 'border-[#f97066]'
+    : 'border-newTableBorder';
 
 const PendingMarker: FC = () => {
   const t = useT();
@@ -118,30 +191,34 @@ export const VariantsMatrix: FC<{
             {copy.pending && <PendingMarker />}
           </div>
           {campaign.assets.map((asset) => {
-            const { code, off, results } = cell(copy, asset);
+            const { code, off, mark, results } = cell(copy, asset);
             return (
               <div
                 key={asset.id}
                 data-testid="variant-cell"
                 data-off={off}
-                className={`flex flex-col gap-[6px] rounded-[12px] border border-newTableBorder bg-newBgColorInner p-[14px] ${
-                  off ? 'opacity-50' : ''
-                }`}
+                className={`flex flex-col gap-[6px] rounded-[12px] border bg-newBgColorInner p-[14px] ${markBorder(
+                  mark
+                )} ${off ? 'opacity-50' : ''}`}
               >
-                <span className="flex items-center justify-between">
+                <span className="flex items-center justify-between gap-[8px]">
                   <code className="font-mono text-[12px] text-textItemBlur">
                     {code}
                   </code>
-                  {off && (
+                  {off ? (
                     <span className="text-[12px] text-textItemBlur">
                       {t('ads_paused', 'Paused')}
                     </span>
+                  ) : (
+                    mark && <MarkFlag mark={mark} />
                   )}
                 </span>
                 {results ? (
                   <>
                     <span className="flex items-baseline gap-[6px]">
-                      <b className="text-[26px] font-semibold">{none}</b>
+                      <b className="text-[26px] font-semibold">
+                        {results.roas}
+                      </b>
                       <span className="text-[13px] text-textItemBlur">
                         {t('ads_column_roas', 'ROAS')}
                       </span>
@@ -162,7 +239,7 @@ export const VariantsMatrix: FC<{
                       <span>
                         {t('ads_column_purchases', 'Purchases')}{' '}
                         <b className="font-semibold text-newTextColor">
-                          {none}
+                          {results.purchases ?? none}
                         </b>
                       </span>
                     </span>
@@ -187,7 +264,6 @@ export const VariantsByCopy: FC<{
   metrics?: AdMetricsView;
 }> = ({ campaign, metrics }) => {
   const t = useT();
-  const none = t('ads_none', '—');
   const cell = useVariantCell(campaign, metrics);
 
   return (
@@ -207,7 +283,7 @@ export const VariantsByCopy: FC<{
             {copy.pending && <PendingMarker />}
           </div>
           {campaign.assets.map((asset) => {
-            const { code, off, results } = cell(copy, asset);
+            const { code, off, mark, results } = cell(copy, asset);
             return (
               <div
                 key={asset.id}
@@ -225,13 +301,27 @@ export const VariantsByCopy: FC<{
                   <small className="text-[12px] text-textItemBlur">
                     {off
                       ? t('ads_paused', 'Paused')
-                      : results
+                      : !results
+                      ? t('ads_no_results', 'No results yet')
+                      : results.purchases === null
                       ? t('ads_cell_spend_cpc', '{{spend}} · CPC {{cpc}}', {
                           spend: results.spend,
                           cpc: results.cpc,
                         })
-                      : t('ads_no_results', 'No results yet')}
+                      : results.onePurchase
+                      ? t('ads_cell_spend_purchase', '{{spend}} · 1 purchase', {
+                          spend: results.spend,
+                        })
+                      : t(
+                          'ads_cell_spend_purchases',
+                          '{{spend}} · {{n}} purchases',
+                          { spend: results.spend, n: results.purchases }
+                        )}
                   </small>
+                  {/* #28 marks only the best and the worst */}
+                  {!off && (mark === 'BEST' || mark === 'WORST') && (
+                    <MarkFlag mark={mark} />
+                  )}
                   {asset.pending && <PendingMarker />}
                 </span>
                 <code className="font-mono text-[12px] text-textItemBlur">
@@ -242,7 +332,7 @@ export const VariantsByCopy: FC<{
                     title={t('ads_column_roas', 'ROAS')}
                     className="text-[20px] font-semibold"
                   >
-                    {none}
+                    {results.roas}
                   </b>
                 )}
               </div>
@@ -250,6 +340,14 @@ export const VariantsByCopy: FC<{
           })}
         </div>
       ))}
+      {campaign.objective === 'SALES' && !!metrics && (
+        <small className="self-end text-[11px] text-textItemBlur">
+          {t(
+            'ads_variants_roas_note',
+            'The number on the right is ROAS, last 7 days.'
+          )}
+        </small>
+      )}
     </div>
   );
 };

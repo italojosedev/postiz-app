@@ -94,6 +94,9 @@ export class GoogleAdsProvider implements AdsProvider {
   platform: AdPlatform = AdPlatform.GOOGLE_ADS;
   name = 'Google Ads';
   needsPage = false;
+  utmSource = 'google';
+  // One ad per campaign: the variant code is not told apart
+  variantTracked = false;
 
   constructor(private _openaiService: OpenaiService) {}
 
@@ -546,7 +549,7 @@ export class GoogleAdsProvider implements AdsProvider {
               finalUrls: [
                 adTrackingUrl(
                   campaign.landingUrl,
-                  'google',
+                  this.utmSource,
                   campaign.trackingKey,
                   input.variants[0].code
                 ),

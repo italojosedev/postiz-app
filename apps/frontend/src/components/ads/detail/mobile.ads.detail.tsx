@@ -2,19 +2,22 @@
 
 import { FC, ReactNode } from 'react';
 
-// #28's layout: stacked cards and a footer that stays on screen
+// #28's layout: stacked cards and a footer that stays on screen. alert is
+// the open proposal (C5-12) and the loss alert of #18, under the header
 export const MobileAdsDetail: FC<{
   header: ReactNode;
+  alert: ReactNode;
   banner: ReactNode;
   summary: ReactNode;
   limit: ReactNode;
   variants: ReactNode;
   actions: ReactNode;
-}> = ({ header, banner, summary, limit, variants, actions }) => {
+}> = ({ header, alert, banner, summary, limit, variants, actions }) => {
   return (
     <div className="flex flex-1 flex-col text-newTextColor">
       <div className="flex flex-col gap-[16px] px-[16px] pb-[24px] pt-[12px]">
         {header}
+        {alert}
         {banner}
         {summary}
         {limit}

@@ -41,10 +41,13 @@ describe('AdsService', () => {
       ctx.repository,
       media as unknown as MediaService,
       { request: async () => undefined } as unknown as AdsSyncService,
-      ctx.metrics
+      ctx.metrics,
+      ctx.sales
     );
     imageA = await ctx.seedMedia(ctx.a.id, 'image');
     imageB = await ctx.seedMedia(ctx.b.id, 'image');
+    // org A sells through a gateway, so its Sales drafts can go out
+    await ctx.seedSalesSource(ctx.a.id);
   });
 
   afterEach(() => {
@@ -398,6 +401,105 @@ describe('AdsService', () => {
     expect((await service.get(ctx.a.admin, id)).status).toBe(
       AdCampaignStatus.DRAFT
     );
+  });
+
+  describe('sources before it goes out (C3-13)', () => {
+    const sendAs = async (userId: string, overrides: Partial<AdDraftDto>) => {
+      const { id } = await service.create(userId, valid(overrides));
+      landing();
+
+      return service.send(userId, id);
+    };
+    const sourceChecks = (checks: { key: string }[]) =>
+      checks.filter(
+        ({ key }) => key === 'sales_source' || key === 'lead_source'
+      );
+
+    afterEach(async () => {
+      await ctx.prisma.adSalesSource.deleteMany({
+        where: { organizationId: ctx.b.id },
+      });
+      await ctx.prisma.adLeadSource.deleteMany({
+        where: { organizationId: { in: [ctx.a.id, ctx.b.id] } },
+      });
+    });
+
+    it('a Sales campaign needs a sales source to go out', async () => {
+      const draftB = () => ({
+        organizationId: ctx.b.id,
+        assets: [{ mediaId: imageB }],
+      });
+      const blocked = await sendAs(ctx.b.admin, draftB());
+      expect(blocked.ok).toBe(false);
+      if (blocked.ok || !('checks' in blocked)) return;
+      expect(sourceChecks(blocked.checks)).toEqual([
+        {
+          key: 'sales_source',
+          ok: false,
+          blocking: true,
+          params: { org: blocked.campaign.organization.name },
+        },
+      ]);
+      expect(blocked.campaign.status).toBe(AdCampaignStatus.DRAFT);
+
+      // a disconnected one does not count; a lead source does not either
+      await ctx.seedSalesSource(ctx.b.id, { deleted: true });
+      await ctx.seedLeadSource(ctx.b.id);
+      const stillBlocked = await sendAs(ctx.b.admin, draftB());
+      expect(stillBlocked.ok).toBe(false);
+
+      await ctx.seedSalesSource(ctx.b.id);
+      const sent = await sendAs(ctx.b.admin, draftB());
+      expect(sent.ok).toBe(true);
+      if (!sent.ok) return;
+      expect(
+        sourceChecks(await service.checks(sent.campaign, false))
+      ).toMatchObject([{ key: 'sales_source', ok: true, blocking: true }]);
+    });
+
+    it('a Lead generation campaign needs a lead source', async () => {
+      // org A has a sales source and no lead source
+      const blocked = await sendAs(ctx.a.admin, {
+        objective: AdObjective.LEAD_GENERATION,
+      });
+      expect(blocked.ok).toBe(false);
+      if (blocked.ok || !('checks' in blocked)) return;
+      expect(sourceChecks(blocked.checks)).toEqual([
+        {
+          key: 'lead_source',
+          ok: false,
+          blocking: true,
+          params: { org: blocked.campaign.organization.name },
+        },
+      ]);
+
+      await ctx.seedLeadSource(ctx.a.id, { deleted: true });
+      expect(
+        (await sendAs(ctx.a.admin, { objective: AdObjective.LEAD_GENERATION }))
+          .ok
+      ).toBe(false);
+
+      await ctx.seedLeadSource(ctx.a.id);
+      expect(
+        (await sendAs(ctx.a.admin, { objective: AdObjective.LEAD_GENERATION }))
+          .ok
+      ).toBe(true);
+    });
+
+    it('Awareness needs neither', async () => {
+      // org B has no source of any kind
+      const sent = await sendAs(ctx.b.admin, {
+        organizationId: ctx.b.id,
+        assets: [{ mediaId: imageB }],
+        objective: AdObjective.AWARENESS,
+      });
+
+      expect(sent.ok).toBe(true);
+      if (!sent.ok) return;
+      expect(sourceChecks(await service.checks(sent.campaign, false))).toEqual(
+        []
+      );
+    });
   });
 
   describe('landing', () => {

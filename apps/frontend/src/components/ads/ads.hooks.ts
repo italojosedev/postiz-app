@@ -192,6 +192,155 @@ export interface AdCampaignView {
   connectedPlatforms: AdPlatform[];
   // The results of the range (in the list only); null without a deployment
   metrics: AdMetricsNumbers | null;
+  // C3-12: the loss alert waiting for a choice, while the campaign is active
+  losingMoney: AdLosingMoneyView | null;
+  // C5-10: the proposal of the next version while it is open
+  proposal: { id: string; status: AdProposalStatus; version: number } | null;
+}
+
+// Mirrors AdLosingMoneyView of the backend AdsService: what the newest
+// LOSING_MONEY alert measured over its 48 hours
+export interface AdLosingMoneyView {
+  at: string;
+  roas: number;
+  spentCents: number;
+  revenueCents: number;
+}
+
+// Mirrors AD_LOSING_MONEY_CHOICES of the backend ad.campaign.dto; V2 turns
+// the campaign off and starts the proposal of the next version (C5-3)
+export type AdLosingMoneyChoice = 'KEEP' | 'TURN_OFF' | 'V2';
+
+// Mirrors AdLosingMoneyResult of the backend AdsRoasService: NO_ALERT when
+// the alert was already answered or the campaign is no longer active
+export type AdLosingMoneyResult =
+  | { ok: true }
+  | { ok: false; reason: 'NO_ALERT' };
+
+// Mirrors AdProposalStatus of the backend schema; WORKING, ON_HOLD, STOPPED
+// and READY are open
+export type AdProposalStatus =
+  | 'WORKING'
+  | 'ON_HOLD'
+  | 'STOPPED'
+  | 'READY'
+  | 'DISCARDED'
+  | 'APPROVED';
+
+// Mirrors AdProposalStep and AdProposalFailure of the backend
+// ads.proposal.repository. at (ISO) is when the step last changed; params are
+// what its line says (nativeType, reason, tries, written, total, over).
+// failure.step is 1-based
+export type AdProposalStepKey = 'OFF' | 'READ' | 'COPIES' | 'CUT' | 'LIMITS';
+
+export type AdProposalFailReason =
+  | AdSyncErrorReason
+  | 'WORKER_OFFLINE'
+  | 'WORKER_FAILED'
+  | 'TIMEOUT'
+  | 'UNAVAILABLE';
+
+export interface AdProposalStep {
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  state: 'NEXT' | 'RUNNING' | 'DONE' | 'FAILED' | 'SKIPPED';
+  at: string | null;
+  tries: number;
+  params: Record<string, string | number>;
+}
+
+export interface AdProposalFailure {
+  step: number;
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  reason: AdProposalFailReason;
+  at: string;
+}
+
+// Mirrors AdProposalView of the backend AdsProposalService (C5-10): the open
+// proposal, its rows against the version it replaces. notOff: the platforms
+// where the version it replaces may still run
+export interface AdProposalView {
+  id: string;
+  campaignId: string;
+  version: number;
+  fromVersion: number;
+  status: AdProposalStatus;
+  startedAt: string;
+  startedBy: { id: string; name: string } | null;
+  updatedAt: string;
+  steps: AdProposalStep[];
+  failure: AdProposalFailure | null;
+  results: {
+    from: string;
+    to: string;
+    days: number;
+    variants: number;
+    platforms: number;
+    spentCents: number;
+    revenueCents: number;
+    purchases: number;
+    roas: number | null;
+  } | null;
+  findings: { title: string; body: string; evidence: string }[];
+  copies: {
+    id: string;
+    name: string;
+    text: string;
+    author: AdAuthor;
+    authorName: string | null;
+    originalAiText: string | null;
+    change: 'KEPT' | 'REWRITTEN' | 'REPLACED' | 'NEW';
+    from: { id: string; name: string; text: string } | null;
+  }[];
+  assets: {
+    id: string;
+    label: string;
+    mediaId: string;
+    name: string;
+    path: string;
+    thumbnail: string | null;
+    kind: AdAssetKind;
+    change: 'KEPT' | 'REPLACED' | 'NEW';
+    from: {
+      id: string;
+      label: string;
+      name: string;
+      path: string;
+      thumbnail: string | null;
+    } | null;
+    cutSeconds: number | null;
+  }[];
+  removed: { kind: 'COPY' | 'ASSET'; id: string; name: string }[];
+  dailyBudgetCents: number;
+  agentDailyBudgetCents: number | null;
+  fromDailyBudgetCents: number;
+  budgetChange: 'KEPT' | 'LOWERED' | 'RAISED';
+  cut: {
+    fromLabel: string;
+    label: string;
+    seconds: number;
+    state: 'WAITING' | 'DONE' | 'FAILED';
+  } | null;
+  editedBy: { id: string; name: string }[];
+  variants: {
+    code: string;
+    copyId: string;
+    assetId: string;
+    carried: boolean;
+  }[];
+  turnedOffBy: { id: string; name: string } | null;
+  turnedOffAt: string | null;
+  notOff: AdPlatform[];
+}
+
+// The body of PUT /ads/:id/proposal (C5-10): an omitted row is removed, a row
+// without an id is new
+export interface AdProposalEditBody {
+  expectedUpdatedAt: string;
+  dailyBudgetCents: number;
+  copies: { id?: string; name: string; text: string }[];
+  assets: { id?: string; mediaId: string }[];
 }
 
 export interface AdCheck {
@@ -203,7 +352,9 @@ export interface AdCheck {
     | 'landing'
     | 'variants'
     | 'google_length'
-    | 'platform_connected';
+    | 'platform_connected'
+    | 'sales_source'
+    | 'lead_source';
   ok: boolean;
   blocking: boolean;
   params?: Record<string, string | number>;
@@ -238,12 +389,20 @@ export interface AdLimitView {
 export type AdRange = 'today' | '7d' | '30d' | 'month';
 
 // Mirrors AdMetricsNumbers of the backend AdsMetricsService: money in minor
-// units; clicks are link clicks, CPC is null without clicks
+// units; clicks are link clicks, CPC is null without clicks. C3-10:
+// purchases, revenue and ROAS are null outside Sales campaigns, leads and
+// cost per lead outside Lead generation ones, and both when the organization
+// never had a source to confirm them; ROAS is null without spend
 export interface AdMetricsNumbers {
   spendCents: number;
   impressions: number;
   clicks: number;
   cpcCents: number | null;
+  purchases: number | null;
+  revenueCents: number | null;
+  roas: number | null;
+  leads: number | null;
+  cplCents: number | null;
 }
 
 // Mirrors AdMetricsView of the backend AdsMetricsService. pulledAt is null
@@ -253,6 +412,9 @@ export interface AdMetricsView {
   currency: AdCurrency;
   range: { from: string; to: string };
   pulledAt: string | null;
+  objective: AdObjective | null;
+  // The name of the gateway that confirms the purchases
+  gateway: string | null;
   platforms: AdPlatform[];
   totals: AdMetricsNumbers;
   byPlatform: (AdMetricsNumbers & {
@@ -265,12 +427,20 @@ export interface AdMetricsView {
     copyName: string | null;
     assetLabel: string | null;
   })[];
+  // What each platform says it sold: never a purchase (Sales only)
+  claims: { platform: AdPlatform; claimedPurchases: number }[];
+  // C3-19: per UTC hour of the range, the ROAS of the 48 hours ending there;
+  // empty unless a Sales campaign with a sales source
+  roasHours: { hour: string; roas: number | null }[];
 }
 
 // Mirrors the summary of the backend AdsMetricsService (C2-12): one amount
-// per currency of the organizations asked for
+// per currency of the organizations asked for. C3-20: purchases and ROAS of
+// the Sales campaigns, null when no organization ever had a sales source
 export interface AdSummary {
   spend: { currency: AdCurrency; cents: number }[];
+  purchases: number | null;
+  roas: { currency: AdCurrency; roas: number | null }[];
 }
 
 export type AdDecision =
@@ -424,6 +594,102 @@ export interface AdAccountConnectBody {
   pageId?: string;
 }
 
+// Mirrors AdSalesGateway and AdMatch of the backend schema
+export type AdSalesGateway = 'STRIPE' | 'PAGARME' | 'MERCADOPAGO';
+export type AdMatch =
+  | 'MATCHED'
+  | 'NO_TRACKING'
+  | 'NOT_FROM_POSTIZ'
+  | 'VARIANT_MISSING'
+  | 'OTHER_CURRENCY';
+
+// Mirrors AdSalesGatewayView of the backend AdsSourcesService: fields is what
+// the person pastes; pastesUrl, that they add the hook address themselves
+export interface AdSalesGatewayView {
+  gateway: AdSalesGateway;
+  name: string;
+  fields: ('apiKey' | 'hookSecret')[];
+  pastesUrl: boolean;
+}
+
+// Mirrors AdSalesSourceView of the backend AdsSourcesService; externalLabel
+// comes masked, hookUrl only for the gateways where the person pastes it
+export interface AdSalesSourceView {
+  id: string;
+  organization: { id: string; name: string };
+  gateway: AdSalesGateway;
+  name: string;
+  externalLabel: string;
+  currency: AdCurrency;
+  connectedBy: string | null;
+  connectedAt: string;
+  lastOrderAt: string | null;
+  orders30: number;
+  matched30: number;
+  recent: { total: number; tracked: number };
+  hookUrl: string | null;
+}
+
+// Mirrors AdLeadSourceView of the backend AdsSourcesService
+export interface AdLeadSourceView {
+  id: string;
+  organization: { id: string; name: string };
+  name: string;
+  connectedBy: string | null;
+  connectedAt: string;
+  lastLeadAt: string | null;
+  leads30: number;
+  matched30: number;
+  hookUrl: string;
+}
+
+export interface AdSalesSourceConnectBody {
+  organizationId: string;
+  gateway: AdSalesGateway;
+  apiKey?: string;
+  hookSecret?: string;
+}
+
+export type AdSalesSourceConnectResult =
+  | { ok: true; source: AdSalesSourceView }
+  | {
+      ok: false;
+      reason: 'ALREADY_CONNECTED' | 'KEY_REFUSED' | 'NOT_RESTRICTED';
+      message?: string;
+    };
+
+export type AdLeadSourceConnectResult =
+  | { ok: true; source: AdLeadSourceView }
+  | { ok: false; reason: 'ALREADY_CONNECTED' };
+
+// Mirrors AdOrdersView of the backend AdsSourcesService (C3-18): the counts
+// of the range, and its orders that are not MATCHED, newest first
+export interface AdOrdersView {
+  source: {
+    id: string;
+    name: string;
+    gateway: AdSalesGateway;
+    organization: { id: string; name: string };
+  };
+  currency: AdCurrency;
+  range: { from: string; to: string };
+  paid: number;
+  matched: number;
+  without: number;
+  notCreditedCents: number;
+  variantMissing: number;
+  orders: {
+    externalId: string;
+    paidAt: string;
+    amountCents: number;
+    currency: string;
+    match: AdMatch;
+    campaignName: string | null;
+    utmCampaign: string | null;
+    referrer: string | null;
+  }[];
+}
+
 // How the /ads/accounts/:platform routes and the OAuth redirect name each
 // platform
 export const adPlatformSlugs: Record<AdPlatform, string> = {
@@ -541,6 +807,32 @@ export const useAdCampaign = (id: string | null) => {
   });
 };
 
+// C5-12: the open proposal of a campaign, null when there is none (an empty
+// answer). Read again every 2 seconds while the agent works, every 10 while it
+// waits on hold or stopped
+export const useAdProposal = (id: string | null) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    const response = await fetch(`/ads/${id}/proposal`);
+    if (!response.ok) {
+      throw new Error(`The proposal answered ${response.status}`);
+    }
+    return response.json().catch((): null => null);
+  }, [id]);
+  return useSWR<AdProposalView | null>(
+    id ? `ads-/ads/${id}/proposal` : null,
+    load,
+    {
+      refreshInterval: (data) =>
+        data?.status === 'WORKING'
+          ? 2000
+          : data?.status === 'ON_HOLD' || data?.status === 'STOPPED'
+          ? 10000
+          : 0,
+    }
+  );
+};
+
 // The results of one campaign in a range; null for a campaign that never ran
 export const useAdMetrics = (id: string | null, range: AdRange) => {
   const fetch = useFetch();
@@ -607,6 +899,59 @@ export const useAdPlatforms = () => {
   return useSWR<AdPlatformAvailability[]>('ads-platforms', load);
 };
 
+// The gateways the server can connect, and what each one needs
+export const useAdSalesGateways = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/sales-gateways'));
+  }, []);
+  return useSWR<AdSalesGatewayView[]>('ads-sales-gateways', load);
+};
+
+// Connections, #10 and the form checks all read these; a connect dialog
+// revalidates them with SWR `mutate`
+export const AD_SALES_SOURCES_KEY = 'ads-sales-sources';
+export const AD_LEAD_SOURCES_KEY = 'ads-lead-sources';
+
+// refresh: read again every that many ms, while a connect dialog waits for
+// the first order
+export const useAdSalesSources = (refresh?: number) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/sales-sources'));
+  }, []);
+  return useSWR<AdSalesSourceView[]>(AD_SALES_SOURCES_KEY, load, {
+    refreshInterval: refresh || 0,
+  });
+};
+
+export const useAdLeadSources = (refresh?: number) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return adsAccountsList(await fetch('/ads/lead-sources'));
+  }, []);
+  return useSWR<AdLeadSourceView[]>(AD_LEAD_SOURCES_KEY, load, {
+    refreshInterval: refresh || 0,
+  });
+};
+
+// #24: the paid orders of one sales source that no ad is credited with
+export const useAdOrdersWithoutTracking = (
+  id: string | null,
+  range: AdRange
+) => {
+  const fetch = useFetch();
+  const url = `/ads/sales-sources/${id}/orders?range=${range}`;
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The orders answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<AdOrdersView>(id ? `ads-${url}` : null, load);
+};
+
 // A network failure resolves like any other failure, status 0
 const adsCall = async <T>(
   fetch: ReturnType<typeof useFetch>,
@@ -652,12 +997,35 @@ export const useAdActions = () => {
     pause: (id: string) => call<AdCampaignView>(`/ads/${id}/pause`, 'POST'),
     resume: (id: string) => call<AdDecision>(`/ads/${id}/resume`, 'POST'),
     end: (id: string) => call<AdCampaignView>(`/ads/${id}/end`, 'POST'),
+    losingMoney: (id: string, choice: AdLosingMoneyChoice) =>
+      call<AdLosingMoneyResult>(`/ads/${id}/losing-money`, 'POST', { choice }),
     saveRunning: (id: string, body: AdRunningBody) =>
       call<AdRunningResult>(`/ads/${id}/running`, 'PUT', body),
     approveChanges: (id: string) =>
       call<AdDecision>(`/ads/${id}/changes/approve`, 'POST'),
     discardChanges: (id: string) =>
       call<AdCampaignView>(`/ads/${id}/changes/discard`, 'POST'),
+    // C5-10: the V2 proposal. Cancel (WORKING, ON_HOLD, STOPPED) and discard
+    // (READY) answer the campaign; the others the proposal
+    cancelProposal: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/proposal/cancel`, 'POST'),
+    discardProposal: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/proposal/discard`, 'POST'),
+    retryProposal: (id: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/retry`, 'POST'),
+    skipCut: (id: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/skip-cut`, 'POST'),
+    finishProposal: (id: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/finish`, 'POST'),
+    editProposal: (id: string, body: AdProposalEditBody) =>
+      call<AdProposalView>(`/ads/${id}/proposal`, 'PUT', body),
+    rewriteProposal: (id: string, note: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/rewrite`, 'POST', { note }),
+    // the proposal as the admin reviewed it: 409 when it changed since
+    approveProposal: (id: string, expectedUpdatedAt: string) =>
+      call<AdDecision>(`/ads/${id}/proposal/approve`, 'POST', {
+        expectedUpdatedAt,
+      }),
     saveLimits: (body: AdLimitsBody) =>
       call<AdLimitView[]>('/ads/limits', 'PUT', body),
     draft: (body: { organizationId: string; brief: string }) =>
@@ -702,4 +1070,27 @@ export const adAccountActions = (fetch: ReturnType<typeof useFetch>) => ({
     adsCall<AdAccountView>(fetch, '/ads/accounts', 'POST', body),
   disconnect: (id: string) =>
     adsCall<AdAccountView[]>(fetch, `/ads/accounts/${id}`, 'DELETE'),
+});
+
+// Same contract as useAdActions; the caller passes its useFetch. A refused
+// connect is a 2xx with ok false and its reason
+export const adSourceActions = (fetch: ReturnType<typeof useFetch>) => ({
+  connect: (body: AdSalesSourceConnectBody) =>
+    adsCall<AdSalesSourceConnectResult>(
+      fetch,
+      '/ads/sales-sources',
+      'POST',
+      body
+    ),
+  disconnect: (id: string) =>
+    adsCall<{ ok: true }>(fetch, `/ads/sales-sources/${id}`, 'DELETE'),
+  connectLead: (body: { organizationId: string; name: string }) =>
+    adsCall<AdLeadSourceConnectResult>(
+      fetch,
+      '/ads/lead-sources',
+      'POST',
+      body
+    ),
+  disconnectLead: (id: string) =>
+    adsCall<{ ok: true }>(fetch, `/ads/lead-sources/${id}`, 'DELETE'),
 });

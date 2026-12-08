@@ -38,7 +38,11 @@ import { SignatureController } from '@gitroom/backend/api/routes/signature.contr
 import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.controller';
 import { CampaignsController } from '@gitroom/backend/api/routes/campaigns.controller';
 import { AdsAccountsController } from '@gitroom/backend/api/routes/ads.accounts.controller';
+import { AdsSourcesController } from '@gitroom/backend/api/routes/ads.sources.controller';
+import { AdsTelegramController } from '@gitroom/backend/api/routes/ads.telegram.controller';
+import { AdsTelegramRegister } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.register';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
+import { AdsProposalController } from '@gitroom/backend/api/routes/ads.proposal.controller';
 import { SalesController } from '@gitroom/backend/api/routes/sales.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
 import { AutopostController } from '@gitroom/backend/api/routes/autopost.controller';
@@ -63,6 +67,7 @@ import { FarcasterProvider } from '@gitroom/backend/services/auth/providers/farc
 import { WalletProvider } from '@gitroom/backend/services/auth/providers/wallet.provider';
 import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.provider';
 import { StripeController } from '@gitroom/backend/api/routes/stripe.controller';
+import { AdsHooksController } from '@gitroom/backend/api/routes/ads.hooks.controller';
 
 const authenticatedController = [
   UsersController,
@@ -79,9 +84,13 @@ const authenticatedController = [
   SignatureController,
   BrandHubController,
   CampaignsController,
-  // before AdsController: its /ads/:id would capture /ads/accounts
+  // before AdsController: its /ads/:id would capture /ads/accounts,
+  // /ads/sales-sources and /ads/telegram
   AdsAccountsController,
+  AdsSourcesController,
+  AdsTelegramController,
   AdsController,
+  AdsProposalController,
   SalesController,
   AutopostController,
   SetsController,
@@ -106,6 +115,7 @@ const authenticatedController = [
         RootController,
         PaymentController,
         StripeController,
+        AdsHooksController,
         AuthController,
         PublicController,
         SalesPublicController,
@@ -141,6 +151,7 @@ const authenticatedController = [
     FarcasterProvider,
     WalletProvider,
     OauthProvider,
+    AdsTelegramRegister,
   ],
   get exports() {
     return [...this.imports, ...this.providers];

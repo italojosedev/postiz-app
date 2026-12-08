@@ -138,6 +138,16 @@ export class CampaignsService {
     await this._campaignsRepository.touchWorker(orgId, new Date());
   }
 
+  // The render worker of the organization checked in within
+  // WORKER_OFFLINE_MS (C5-8: an Ads cut waits only for an online one)
+  async workerOnline(orgId: string) {
+    const lastSeen = (await this._campaignsRepository.workersLastSeen([orgId]))[
+      orgId
+    ];
+
+    return !!lastSeen && Date.now() - lastSeen.getTime() <= WORKER_OFFLINE_MS;
+  }
+
   async renderQueue(orgId: string): Promise<RenderQueueItem[]> {
     const queue = await this._campaignsRepository.renderQueue(orgId);
 

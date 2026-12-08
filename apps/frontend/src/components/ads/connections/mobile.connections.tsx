@@ -13,8 +13,11 @@ import {
   StatusDot,
   useStartConnect,
 } from '@gitroom/frontend/components/ads/connections/connect.menu';
+import { SalesSources } from '@gitroom/frontend/components/ads/connections/sales.sources';
+import { LeadSources } from '@gitroom/frontend/components/ads/connections/lead.sources';
 
-// #32: one card per account, the "+" opens the same menu as the desktop
+// #32: one card per account, then the sources; the "+" opens the platforms
+// of the desktop menu, the gateways and the lead source
 export const MobileAdsConnections: FC<{
   accounts: AdAccountView[];
   failed: boolean;
@@ -50,6 +53,7 @@ export const MobileAdsConnections: FC<{
           {t('ads_connections', 'Connections')}
         </h1>
         <ConnectMenu
+          withSources
           trigger={(open) => (
             <button
               type="button"
@@ -118,6 +122,8 @@ export const MobileAdsConnections: FC<{
           </div>
         );
       })}
+      <SalesSources mobile />
+      <LeadSources mobile />
     </div>
   );
 };

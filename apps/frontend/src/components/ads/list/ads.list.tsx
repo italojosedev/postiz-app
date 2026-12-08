@@ -8,14 +8,19 @@ import {
   AdFilterStatus,
   AdMadeBy,
   AdRange,
+  useAdAccounts,
   useAdCampaigns,
   useAdCounts,
   useAdLimits,
   useAdOrganizations,
+  useAdSalesSources,
   useAdSummary,
   useIsMobile,
 } from '@gitroom/frontend/components/ads/ads.hooks';
-import { summarySpend } from '@gitroom/frontend/components/ads/ads.format';
+import {
+  summaryRoas,
+  summarySpend,
+} from '@gitroom/frontend/components/ads/ads.format';
 import {
   AdsRail,
   adTabCount,
@@ -31,6 +36,10 @@ import {
   LimitReachedFooter,
 } from '@gitroom/frontend/components/ads/list/limit.banner';
 import { AdRangeSelect } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
+import {
+  ConnectSteps,
+  missingConnection,
+} from '@gitroom/frontend/components/ads/list/connect.steps';
 
 // Active variants are the variants of the APPROVED and ACTIVE campaigns
 const countApprovedVariants = (...lists: (AdCampaignView[] | undefined)[]) =>
@@ -100,6 +109,10 @@ const DesktopAdsList: FC = () => {
   const { data } = useAdCampaigns({ status: tab, orgIds, madeBy, range });
   const rows = nothing ? [] : data || [];
   const empty = !!total && adTabCount(total, 'ALL') === 0;
+  // C3-14: #10 instead of "No campaigns yet" while a connection is missing
+  const { data: accounts } = useAdAccounts();
+  const { data: salesSources } = useAdSalesSources();
+  const steps = empty && missingConnection(checked, accounts, salesSources);
   const none = t('ads_none', '—');
 
   const toggleOrganization = (id: string) =>
@@ -160,7 +173,9 @@ const DesktopAdsList: FC = () => {
             onRaise={() => router.push('/ads/limits')}
           />
         ))}
-        {empty ? (
+        {steps ? (
+          <ConnectSteps orgIds={checked} />
+        ) : empty ? (
           <div className="flex flex-col items-start gap-[12px] py-[24px]">
             <b className="text-[16px] font-semibold">
               {t('ads_no_campaigns', 'No campaigns yet')}
@@ -181,20 +196,30 @@ const DesktopAdsList: FC = () => {
                 label={t('ads_tile_spend', 'Spend')}
                 value={nothing ? none : summarySpend(summary) ?? none}
               />
-              <Tile label={t('ads_tile_purchases', 'Purchases')} value={none} />
-              <Tile label={t('ads_tile_roas', 'ROAS')} value={none} />
+              <Tile
+                testId="tile-purchases"
+                label={t('ads_tile_purchases', 'Purchases')}
+                value={nothing ? none : summary?.purchases ?? none}
+              />
+              <Tile
+                testId="tile-roas"
+                label={t('ads_tile_roas', 'ROAS')}
+                value={nothing ? none : summaryRoas(summary) ?? none}
+              />
               <Tile
                 testId="tile-variants"
                 label={t('ads_tile_variants', 'Active variants')}
                 value={nothing ? 0 : countApprovedVariants(approved, active)}
               />
             </div>
-            <span className="text-[12px] text-textItemBlur">
-              {t(
-                'ads_metrics_purchases_wait',
-                'Purchases appear once a sales source is connected'
-              )}
-            </span>
+            {summary?.purchases === null && (
+              <span className="text-[12px] text-textItemBlur">
+                {t(
+                  'ads_metrics_purchases_wait',
+                  'Purchases appear once a sales source is connected'
+                )}
+              </span>
+            )}
             {rows.length ? (
               <AdsTable
                 rows={rows}

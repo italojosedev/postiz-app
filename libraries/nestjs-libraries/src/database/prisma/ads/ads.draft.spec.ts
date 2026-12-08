@@ -152,7 +152,8 @@ describe('AdsDraftService', () => {
       ctx.repository,
       {} as MediaService,
       { request: async () => undefined } as unknown as AdsSyncService,
-      ctx.metrics
+      ctx.metrics,
+      ctx.sales
     );
     draft = new AdsDraftService(
       ctx.repository,

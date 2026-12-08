@@ -1,21 +1,30 @@
 import {
   continueAsNew,
+  patched,
   proxyActivities,
   sleep,
   workflowInfo,
 } from '@temporalio/workflow';
 import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 
-// Reads, and a limit check whose writes are guarded and whose alerts are
-// written once, so running them again is harmless
-const { adMetricsTargets, adLimitOrgs, adLimitCheck } =
-  proxyActivities<AdsActivity>({
-    startToCloseTimeout: '1 minute',
-    taskQueue: 'main',
-    retry: {
-      maximumAttempts: 3,
-    },
-  });
+// Reads, a limit check whose writes are guarded and whose alerts are
+// written once, the C3-11 loss check whose alerts are written once, and the
+// C4-5 delivery that claims each alert before sending it, so running them
+// again is harmless
+const {
+  adMetricsTargets,
+  adLimitOrgs,
+  adLimitCheck,
+  adSalesOrgs,
+  adLosingMoneyCheck,
+  adDeliverAlerts,
+} = proxyActivities<AdsActivity>({
+  startToCloseTimeout: '1 minute',
+  taskQueue: 'main',
+  retry: {
+    maximumAttempts: 3,
+  },
+});
 
 // Asking for a sync again is harmless: a running one only runs once more
 const { adReconcile } = proxyActivities<AdsActivity>({
@@ -75,6 +84,28 @@ const hour = async () => {
     await adReconcile();
   } catch (err) {
     // asked again next hour
+  }
+
+  // C3-11: the ROAS of the Sales campaigns, against what was just pulled.
+  // Patched, so the runs already going replay their history
+  if (patched('ads-losing-money')) {
+    let sales: string[] = [];
+    try {
+      sales = await adSalesOrgs();
+    } catch (err) {
+      // checked next hour
+    }
+    await Promise.allSettled(sales.map((orgId) => adLosingMoneyCheck(orgId)));
+  }
+
+  // C4-5: the alerts the checks above wrote reach the app and Telegram.
+  // Patched like the loss check
+  if (patched('ads-alert-delivery')) {
+    try {
+      await adDeliverAlerts();
+    } catch (err) {
+      // delivered next hour
+    }
   }
 };
 

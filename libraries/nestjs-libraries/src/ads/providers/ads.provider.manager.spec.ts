@@ -24,6 +24,11 @@ describe('AdsProviderManager', () => {
     expect([meta.name, google.name]).toEqual(['Meta', 'Google Ads']);
   });
 
+  it('each provider names its utm_source and whether it tracks variants', () => {
+    expect([meta.utmSource, google.utmSource]).toEqual(['meta', 'google']);
+    expect([meta.variantTracked, google.variantTracked]).toEqual([true, false]);
+  });
+
   it('adTrackingUrl adds the three utm params', () => {
     expect(
       adTrackingUrl('https://gamelo.dev/engine', 'meta', 'uc_8f3a21', 'v-01')

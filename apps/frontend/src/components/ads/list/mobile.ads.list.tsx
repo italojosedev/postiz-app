@@ -6,14 +6,17 @@ import { useRouter } from 'next/navigation';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   AdFilterStatus,
+  useAdAccounts,
   useAdCampaigns,
   useAdCounts,
   useAdLimits,
   useAdOrganizations,
+  useAdSalesSources,
   useAdSummary,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 import {
   formatAdMoney,
+  summaryRoas,
   summarySpend,
 } from '@gitroom/frontend/components/ads/ads.format';
 import { AdStatus } from '@gitroom/frontend/components/ads/ads.status';
@@ -23,8 +26,10 @@ import {
   useAdTabLabels,
 } from '@gitroom/frontend/components/ads/list/ads.rail';
 import {
+  alarmed,
   CampaignMadeBy,
   campaignHref,
+  CampaignRoas,
   PlatformIcons,
   VersionChip,
 } from '@gitroom/frontend/components/ads/list/ads.table';
@@ -33,6 +38,10 @@ import {
   LimitReachedFooter,
 } from '@gitroom/frontend/components/ads/list/limit.banner';
 import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
+import {
+  ConnectSteps,
+  missingConnection,
+} from '@gitroom/frontend/components/ads/list/connect.steps';
 
 const OrganizationFilter: FC<{
   orgIds: string[] | null;
@@ -150,6 +159,13 @@ export const MobileAdsList: FC = () => {
   });
   const rows = data || [];
   const none = t('ads_none', '—');
+  const empty = !!total && adTabCount(total, 'ALL') === 0;
+  // C3-14: #10 instead of "No campaigns yet" while a connection is missing
+  const { data: organizations } = useAdOrganizations();
+  const { data: accounts } = useAdAccounts();
+  const { data: salesSources } = useAdSalesSources();
+  const selected = orgIds || (organizations || []).map(({ id }) => id);
+  const steps = empty && missingConnection(selected, accounts, salesSources);
   const variants = [...(approved || []), ...(active || [])].reduce(
     (sum, c) => sum + c.variants.length,
     0
@@ -162,8 +178,11 @@ export const MobileAdsList: FC = () => {
       }),
       value: summarySpend(summary) ?? none,
     },
-    { label: t('ads_tile_roas', 'ROAS'), value: none },
-    { label: t('ads_tile_purchases', 'Purchases'), value: none },
+    { label: t('ads_tile_roas', 'ROAS'), value: summaryRoas(summary) ?? none },
+    {
+      label: t('ads_tile_purchases', 'Purchases'),
+      value: summary?.purchases ?? none,
+    },
     { label: t('ads_tile_variants', 'Active variants'), value: variants },
   ];
 
@@ -208,12 +227,14 @@ export const MobileAdsList: FC = () => {
           </div>
         ))}
       </div>
-      <span className="text-[12px] text-textItemBlur">
-        {t(
-          'ads_metrics_purchases_wait',
-          'Purchases appear once a sales source is connected'
-        )}
-      </span>
+      {summary?.purchases === null && (
+        <span className="text-[12px] text-textItemBlur">
+          {t(
+            'ads_metrics_purchases_wait',
+            'Purchases appear once a sales source is connected'
+          )}
+        </span>
+      )}
       <div className="flex gap-[4px] overflow-x-auto rounded-full border border-newTableBorder bg-newBgColorInner p-[4px]">
         {adTabs.map((status) => (
           <button
@@ -231,7 +252,9 @@ export const MobileAdsList: FC = () => {
           </button>
         ))}
       </div>
-      {total && adTabCount(total, 'ALL') === 0 ? (
+      {steps ? (
+        <ConnectSteps orgIds={selected} mobile />
+      ) : empty ? (
         <div className="flex flex-col items-start gap-[12px] py-[16px]">
           <b className="text-[16px] font-semibold">
             {t('ads_no_campaigns', 'No campaigns yet')}
@@ -251,9 +274,7 @@ export const MobileAdsList: FC = () => {
             onClick={() => router.push(campaignHref(campaign))}
             className={clsx(
               'rounded-[14px] border bg-newBgColorInner p-[14px] flex flex-col gap-[10px] text-start',
-              campaign.status === 'OFF_LIMIT'
-                ? 'border-[#f97066]'
-                : 'border-newTableBorder'
+              alarmed(campaign) ? 'border-[#f97066]' : 'border-newTableBorder'
             )}
           >
             <span className="flex items-center justify-between gap-[8px]">
@@ -266,6 +287,7 @@ export const MobileAdsList: FC = () => {
               <AdStatus
                 status={campaign.status}
                 hasPendingChanges={campaign.hasPendingChanges}
+                losingMoney={!!campaign.losingMoney}
               />
             </span>
             <span className="flex items-center justify-between gap-[8px]">
@@ -297,7 +319,7 @@ export const MobileAdsList: FC = () => {
               </span>
               <span className="flex flex-col">
                 {t('ads_column_roas', 'ROAS')}
-                <b className="text-[15px] text-newTextColor">{none}</b>
+                <CampaignRoas campaign={campaign} className="text-[15px]" />
               </span>
             </span>
           </button>

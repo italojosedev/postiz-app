@@ -6,6 +6,7 @@ import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.se
 import { AdsDraftService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.draft.service';
 import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.service';
 import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
+import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import {
   AdCopyWriteDto,
   AdDraftDto,
@@ -13,6 +14,7 @@ import {
   AdLandingDto,
   AdLimitsDto,
   AdListQueryDto,
+  AdLosingMoneyChoiceDto,
   AdMediaQueryDto,
   AdRangeQueryDto,
   AdRedraftDto,
@@ -29,7 +31,8 @@ export class AdsController {
     private _adsService: AdsService,
     private _adsDraftService: AdsDraftService,
     private _adsLimitService: AdsLimitService,
-    private _adsMetricsService: AdsMetricsService
+    private _adsMetricsService: AdsMetricsService,
+    private _adsRoasService: AdsRoasService
   ) {}
 
   @Get('/organizations')
@@ -185,6 +188,16 @@ export class AdsController {
   @Post('/:id/end')
   async end(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsService.end(user.id, id);
+  }
+
+  // C3-12: "Keep running" or "Turn off only" on the loss alert
+  @Post('/:id/losing-money')
+  async losingMoney(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdLosingMoneyChoiceDto
+  ) {
+    return this._adsRoasService.choose(user.id, id, body.choice);
   }
 
   @Post('/:id/changes/approve')

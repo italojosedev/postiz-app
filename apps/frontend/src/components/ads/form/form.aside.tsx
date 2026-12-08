@@ -1,6 +1,7 @@
 'use client';
 
 import { FC, ReactNode } from 'react';
+import Link from 'next/link';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type {
   AdCheck,
@@ -30,6 +31,8 @@ export const draftChecks = (draft: {
   copies: { text: string }[];
   assets: unknown[];
   connectedPlatforms: AdPlatform[];
+  // C3-13: whether the campaign's organization has an active source
+  sources: { org: string; sales: boolean; lead: boolean };
 }): AdCheck[] => {
   const minimum =
     MIN_DAILY_PER_PLATFORM_CENTS * Math.max(draft.platforms.length, 1);
@@ -66,6 +69,24 @@ export const draftChecks = (draft: {
     },
   ];
 
+  // C3-13: what confirms the results must be connected before it goes out
+  if (draft.objective === 'SALES') {
+    checks.push({
+      key: 'sales_source',
+      ok: draft.sources.sales,
+      blocking: true,
+      params: { org: draft.sources.org },
+    });
+  }
+  if (draft.objective === 'LEAD_GENERATION') {
+    checks.push({
+      key: 'lead_source',
+      ok: draft.sources.lead,
+      blocking: true,
+      params: { org: draft.sources.org },
+    });
+  }
+
   if (draft.platforms.includes('GOOGLE_ADS')) {
     checks.push({
       key: 'google_length',
@@ -89,6 +110,23 @@ export const draftChecks = (draft: {
 
 export const platformName = (platform: string) =>
   platform === 'GOOGLE_ADS' ? 'Google Ads' : 'Meta';
+
+const noSalesSource = (t: Translate, { params }: AdCheck) =>
+  t(
+    'ads_line_no_sales_source',
+    '{{org}} has no sales source. Connect the gateway your store uses.',
+    { org: params?.org }
+  );
+
+const noLeadSource = (t: Translate, { params }: AdCheck) =>
+  t(
+    'ads_line_no_lead_source',
+    '{{org}} has no lead source. Connect your form or CRM.',
+    { org: params?.org }
+  );
+
+// The checks a missing connection fails; their line links to Connections
+const CONNECT_CHECKS: AdCheck['key'][] = ['sales_source', 'lead_source'];
 
 // The message under a field, only for what a check says is wrong
 export const checkFieldMessage = (
@@ -140,6 +178,10 @@ export const checkFieldMessage = (
       return hasAssets
         ? t('ads_field_copies', 'Add at least one copy.')
         : t('ads_field_assets', 'Add at least one image or video.');
+    case 'sales_source':
+      return noSalesSource(t, check);
+    case 'lead_source':
+      return noLeadSource(t, check);
     default:
       return '';
   }
@@ -206,6 +248,18 @@ const checkLine = (t: Translate, check: AdCheck, variants: number) => {
         : t('ads_line_not_connected', '{{platform}} is not connected yet.', {
             platform: platformName(String(params?.platform)),
           });
+    case 'sales_source':
+      return check.ok
+        ? t('ads_line_sales_source_ok', '{{org}} has a sales source.', {
+            org: params?.org,
+          })
+        : noSalesSource(t, check);
+    case 'lead_source':
+      return check.ok
+        ? t('ads_line_lead_source_ok', '{{org}} has a lead source.', {
+            org: params?.org,
+          })
+        : noLeadSource(t, check);
   }
 };
 
@@ -468,7 +522,17 @@ export const FormAside: FC<{
           {checks.map((check, index) => (
             <li key={`${check.key}-${index}`} className="flex gap-[8px]">
               <Mark check={check} />
-              <span>{checkLine(t, check, variants)}</span>
+              <span>
+                {checkLine(t, check, variants)}
+                {!check.ok && CONNECT_CHECKS.includes(check.key) && (
+                  <>
+                    {' '}
+                    <Link href="/ads/connections" className="underline">
+                      {t('ads_connect', 'Connect')}
+                    </Link>
+                  </>
+                )}
+              </span>
             </li>
           ))}
         </ul>

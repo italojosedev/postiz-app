@@ -1,7 +1,7 @@
 'use client';
 
 import { AdAssetThumb } from '@gitroom/frontend/components/ads/ads.asset.thumb';
-import { FC } from 'react';
+import { FC, ReactNode } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type {
   AdAssetKind,
@@ -97,6 +97,16 @@ export const VariantsCard: FC<{
     writing: AdCopyWrite | null;
     onWrite: (write: AdCopyWrite) => void;
   };
+  // The V2 editor (C5-12 #9): a tag beside a copy's name and a line under its
+  // text; a line under an asset's name and an action beside it
+  copyExtra?: (
+    copy: AdFormCopy,
+    index: number
+  ) => { tag?: ReactNode; note?: ReactNode };
+  assetExtra?: (
+    asset: AdFormAsset,
+    index: number
+  ) => { note?: ReactNode; action?: ReactNode };
   onCopies: (copies: AdFormCopy[]) => void;
   onAssets: (assets: AdFormAsset[]) => void;
   onPickAssets: () => void;
@@ -113,6 +123,8 @@ export const VariantsCard: FC<{
   note,
   copyFieldIds = {},
   ai,
+  copyExtra,
+  assetExtra,
   onCopies,
   onAssets,
   onPickAssets,
@@ -178,118 +190,124 @@ export const VariantsCard: FC<{
       <div className="grid gap-[20px] p-[20px] md:grid-cols-2">
         <div className="flex flex-col gap-[10px]">
           <span className="text-[14px]">{t('ads_copies', 'Copies')}</span>
-          {copies.map((copy, index) => (
-            <div
-              key={copy.id || index}
-              data-copy={index}
-              className={`flex flex-col gap-[8px] rounded-[10px] border p-[12px] ${
-                copy.author === 'AI' && !running
-                  ? 'border-ai/50'
-                  : 'border-newTableBorder'
-              } ${copy.enabled === false ? 'opacity-60' : ''}`}
-            >
-              <div className="flex items-center gap-[8px]">
-                <input
-                  aria-label={t('ads_copy_name', 'Copy name')}
-                  className={inputClass}
-                  maxLength={COPY_NAME_MAX}
-                  readOnly={writing?.index === index && !writing.another}
-                  value={copy.name}
-                  placeholder={t('ads_copy_name_ph', 'Name, like Short')}
-                  onChange={(e) => change(index, { name: e.target.value })}
-                />
-                <MadeBy
-                  by={copy.author === 'AI' ? 'ai' : 'human'}
-                  name={
-                    copy.author === 'AI'
-                      ? t('ads_ai_agent', 'AI agent')
-                      : copy.authorName || ''
-                  }
-                />
-                {running && (
-                  <Toggle
-                    checked={copy.enabled !== false}
-                    label={
-                      copy.name ||
-                      t('ads_copy_default_name', 'Copy {{n}}', {
-                        n: index + 1,
-                      })
-                    }
-                    onChange={(enabled) => change(index, { enabled })}
+          {copies.map((copy, index) => {
+            const extra = copyExtra?.(copy, index);
+            return (
+              <div
+                key={copy.id || index}
+                data-copy={index}
+                className={`flex flex-col gap-[8px] rounded-[10px] border p-[12px] ${
+                  copy.author === 'AI' && !running
+                    ? 'border-ai/50'
+                    : 'border-newTableBorder'
+                } ${copy.enabled === false ? 'opacity-60' : ''}`}
+              >
+                <div className="flex items-center gap-[8px]">
+                  <input
+                    aria-label={t('ads_copy_name', 'Copy name')}
+                    className={inputClass}
+                    maxLength={COPY_NAME_MAX}
+                    readOnly={writing?.index === index && !writing.another}
+                    value={copy.name}
+                    placeholder={t('ads_copy_name_ph', 'Name, like Short')}
+                    onChange={(e) => change(index, { name: e.target.value })}
                   />
-                )}
-              </div>
-              <textarea
-                id={copy.id ? copyFieldIds[copy.id] : undefined}
-                aria-label={t('ads_copy_text', 'Copy text')}
-                className={`${inputClass} min-h-[72px]`}
-                maxLength={COPY_TEXT_MAX}
-                readOnly={
-                  copy.locked || (writing?.index === index && !writing.another)
-                }
-                value={copy.text}
-                onChange={(e) => change(index, { text: e.target.value })}
-              />
-              {copyTextErrors.includes(index) && (
-                <span className="text-[12px] text-[#f97066]">
-                  {t(
-                    'ads_copy_text_required',
-                    'Write the text or remove this copy.'
+                  {extra?.tag}
+                  <MadeBy
+                    by={copy.author === 'AI' ? 'ai' : 'human'}
+                    name={
+                      copy.author === 'AI'
+                        ? t('ads_ai_agent', 'AI agent')
+                        : copy.authorName || ''
+                    }
+                  />
+                  {running && (
+                    <Toggle
+                      checked={copy.enabled !== false}
+                      label={
+                        copy.name ||
+                        t('ads_copy_default_name', 'Copy {{n}}', {
+                          n: index + 1,
+                        })
+                      }
+                      onChange={(enabled) => change(index, { enabled })}
+                    />
                   )}
-                </span>
-              )}
-              <div className="flex items-center justify-between text-[12px] text-textItemBlur">
-                <span
-                  className={
-                    googleMax && copy.text.length > googleMax
-                      ? 'text-[#ffac30]'
-                      : ''
+                </div>
+                <textarea
+                  id={copy.id ? copyFieldIds[copy.id] : undefined}
+                  aria-label={t('ads_copy_text', 'Copy text')}
+                  className={`${inputClass} min-h-[72px]`}
+                  maxLength={COPY_TEXT_MAX}
+                  readOnly={
+                    copy.locked ||
+                    (writing?.index === index && !writing.another)
                   }
-                >
-                  {t('ads_characters', '{{n}} characters', {
-                    n: copy.text.length,
-                  })}
-                </span>
-                {running && (
-                  <span className="flex items-center gap-[8px]">
-                    {copy.codes}
-                    {copy.pending && pendingMarker}
+                  value={copy.text}
+                  onChange={(e) => change(index, { text: e.target.value })}
+                />
+                {copyTextErrors.includes(index) && (
+                  <span className="text-[12px] text-[#f97066]">
+                    {t(
+                      'ads_copy_text_required',
+                      'Write the text or remove this copy.'
+                    )}
                   </span>
                 )}
-                <span className="flex items-center gap-[12px]">
-                  {ai &&
-                    !running &&
-                    (copy.author === 'AI'
-                      ? copies.length < MAX_COPIES &&
-                        aiButton(
-                          index,
-                          true,
-                          t('ads_copy_write_another', 'Write another')
-                        )
-                      : aiButton(
-                          index,
-                          false,
-                          copy.text.trim()
-                            ? t('ads_copy_rewrite_ai', 'Rewrite with AI')
-                            : t('ads_copy_write_ai', 'Write with AI'),
-                          copy.text.trim().length > COPY_REWRITE_MAX
-                        ))}
-                  {removable(copy) && (
-                    <button
-                      type="button"
-                      disabled={!!writing}
-                      onClick={() =>
-                        onCopies(copies.filter((_, i) => i !== index))
-                      }
-                      className="disabled:opacity-50"
-                    >
-                      {t('ads_remove', 'Remove')}
-                    </button>
+                {extra?.note}
+                <div className="flex items-center justify-between text-[12px] text-textItemBlur">
+                  <span
+                    className={
+                      googleMax && copy.text.length > googleMax
+                        ? 'text-[#ffac30]'
+                        : ''
+                    }
+                  >
+                    {t('ads_characters', '{{n}} characters', {
+                      n: copy.text.length,
+                    })}
+                  </span>
+                  {running && (
+                    <span className="flex items-center gap-[8px]">
+                      {copy.codes}
+                      {copy.pending && pendingMarker}
+                    </span>
                   )}
-                </span>
+                  <span className="flex items-center gap-[12px]">
+                    {ai &&
+                      !running &&
+                      (copy.author === 'AI'
+                        ? copies.length < MAX_COPIES &&
+                          aiButton(
+                            index,
+                            true,
+                            t('ads_copy_write_another', 'Write another')
+                          )
+                        : aiButton(
+                            index,
+                            false,
+                            copy.text.trim()
+                              ? t('ads_copy_rewrite_ai', 'Rewrite with AI')
+                              : t('ads_copy_write_ai', 'Write with AI'),
+                            copy.text.trim().length > COPY_REWRITE_MAX
+                          ))}
+                    {removable(copy) && (
+                      <button
+                        type="button"
+                        disabled={!!writing}
+                        onClick={() =>
+                          onCopies(copies.filter((_, i) => i !== index))
+                        }
+                        className="disabled:opacity-50"
+                      >
+                        {t('ads_remove', 'Remove')}
+                      </button>
+                    )}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {copiesError && (
             <span className="text-[12px] text-[#f97066]">{copiesError}</span>
           )}
@@ -322,44 +340,52 @@ export const VariantsCard: FC<{
           className="flex flex-col gap-[10px] outline-none"
         >
           <span className="text-[14px]">{t('ads_assets', 'Assets')}</span>
-          {assets.map((asset, index) => (
-            <div
-              key={asset.mediaId}
-              className={`flex items-center gap-[12px] rounded-[10px] border border-newTableBorder p-[8px] ${
-                asset.enabled === false ? 'opacity-60' : ''
-              }`}
-            >
-              <div className="h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[6px] bg-btnSimple">
-                <AdAssetThumb asset={asset} />
-              </div>
-              <div className="min-w-0 flex-1 text-[13px]">
-                <b className="block truncate">{asset.name}</b>
-                {running && asset.pending ? (
-                  pendingMarker
-                ) : (
-                  <span className="text-[12px] text-textItemBlur">
-                    {t('ads_from_media', 'From Media')}
-                  </span>
+          {assets.map((asset, index) => {
+            const extra = assetExtra?.(asset, index);
+            return (
+              <div
+                key={asset.mediaId}
+                className={`flex items-center gap-[12px] rounded-[10px] border border-newTableBorder p-[8px] ${
+                  asset.enabled === false ? 'opacity-60' : ''
+                }`}
+              >
+                <div className="h-[44px] w-[44px] shrink-0 overflow-hidden rounded-[6px] bg-btnSimple">
+                  <AdAssetThumb asset={asset} />
+                </div>
+                <div className="min-w-0 flex-1 text-[13px]">
+                  <b className="block truncate">{asset.name}</b>
+                  {running && asset.pending ? (
+                    pendingMarker
+                  ) : extra?.note ? (
+                    extra.note
+                  ) : (
+                    <span className="text-[12px] text-textItemBlur">
+                      {t('ads_from_media', 'From Media')}
+                    </span>
+                  )}
+                </div>
+                {extra?.action}
+                {removable(asset) && (
+                  <button
+                    type="button"
+                    className="text-[12px] text-textItemBlur"
+                    onClick={() =>
+                      onAssets(assets.filter((_, i) => i !== index))
+                    }
+                  >
+                    {t('ads_remove', 'Remove')}
+                  </button>
+                )}
+                {running && (
+                  <Toggle
+                    checked={asset.enabled !== false}
+                    label={asset.name}
+                    onChange={(enabled) => changeAsset(index, { enabled })}
+                  />
                 )}
               </div>
-              {removable(asset) && (
-                <button
-                  type="button"
-                  className="text-[12px] text-textItemBlur"
-                  onClick={() => onAssets(assets.filter((_, i) => i !== index))}
-                >
-                  {t('ads_remove', 'Remove')}
-                </button>
-              )}
-              {running && (
-                <Toggle
-                  checked={asset.enabled !== false}
-                  label={asset.name}
-                  onChange={(enabled) => changeAsset(index, { enabled })}
-                />
-              )}
-            </div>
-          ))}
+            );
+          })}
           {assetsError && (
             <span className="text-[12px] text-[#f97066]">{assetsError}</span>
           )}

@@ -12,6 +12,7 @@ import {
   AdCurrency,
   AdObjective,
   AdPlatform,
+  AdProposalStatus,
   AdSyncStatus,
   Prisma,
   Role,
@@ -289,6 +290,15 @@ export const AD_SPENDING_STATUSES: AdCampaignStatus[] = [
   AdCampaignStatus.ACTIVE,
 ];
 
+// C5-1: the statuses of a proposal that is still open; a campaign has at most
+// one
+export const AD_PROPOSAL_OPEN_STATUSES: AdProposalStatus[] = [
+  AdProposalStatus.WORKING,
+  AdProposalStatus.ON_HOLD,
+  AdProposalStatus.STOPPED,
+  AdProposalStatus.READY,
+];
+
 // C2-9: the statuses a campaign is turned off in on its platforms
 const OFF_STATUSES: AdCampaignStatus[] = [
   AdCampaignStatus.PAUSED,
@@ -305,6 +315,9 @@ export interface AdAlertInput {
 }
 
 const newTrackingKey = () => `uc_${randomBytes(3).toString('hex')}`;
+
+// Thrown inside a transaction to roll back what it already wrote
+class CampaignChanged extends Error {}
 
 // A tracking key that is already taken aborts the write, so it is tried again
 // with a new key
@@ -332,7 +345,7 @@ const withDrafting = (statuses: AdCampaignStatus[]) =>
     : statuses;
 
 // "Image A", "Video B": the letter comes from the position
-const assetLabel = (kind: AdAssetKind, position: number) =>
+export const assetLabel = (kind: AdAssetKind, position: number) =>
   `${kind === AdAssetKind.VIDEO ? 'Video' : 'Image'} ${String.fromCharCode(
     65 + (position % 26)
   )}`;
@@ -366,6 +379,7 @@ export class AdsRepository {
     private _account: PrismaRepository<'adAccount'>,
     private _deployment: PrismaRepository<'adDeployment'>,
     private _alert: PrismaRepository<'adAlert'>,
+    private _proposal: PrismaRepository<'adProposal'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -706,7 +720,8 @@ export class AdsRepository {
     });
   }
 
-  // One variant per enabled, non-pending copy x asset that has none yet. Codes
+  // One variant per enabled, non-pending copy x asset of the version that has
+  // none yet (C5-2: the rows of another version are never paired). Codes
   // continue the sequence of the version: v-07 after v-06, v2-01 for version 2
   private async _variants(
     tx: Prisma.TransactionClient,
@@ -717,6 +732,7 @@ export class AdsRepository {
       tx.adCopy.findMany({
         where: {
           adCampaignId: id,
+          version,
           enabled: true,
           pending: false,
           deletedAt: null,
@@ -727,6 +743,7 @@ export class AdsRepository {
       tx.adAsset.findMany({
         where: {
           adCampaignId: id,
+          version,
           enabled: true,
           pending: false,
           deletedAt: null,
@@ -795,27 +812,32 @@ export class AdsRepository {
         return false;
       }
 
-      await this._promote(tx, id);
+      await this._promote(tx, id, version);
       await this._variants(tx, id, version);
 
       return true;
     });
   }
 
-  private async _promote(tx: Prisma.TransactionClient, id: string) {
+  private async _promote(
+    tx: Prisma.TransactionClient,
+    id: string,
+    version: number
+  ) {
     await tx.adCopy.updateMany({
-      where: { adCampaignId: id, pending: true, deletedAt: null },
+      where: { adCampaignId: id, version, pending: true, deletedAt: null },
       data: { pending: false },
     });
     await tx.adAsset.updateMany({
-      where: { adCampaignId: id, pending: true, deletedAt: null },
+      where: { adCampaignId: id, version, pending: true, deletedAt: null },
       data: { pending: false },
     });
   }
 
   // The edit of a running campaign: toggles, texts, budget, audience, removed
   // pending items and new pending items, and the variants of what was switched
-  // on, all or nothing. Guarded on the status
+  // on, all or nothing. Only the rows of the campaign's version (C5-2): the
+  // ones of a proposal are never touched. Guarded on the status
   // and on the snapshot that was validated: false means somebody changed it
   // first and nothing was written, otherwise the ids of the new rows
   saveRunning(
@@ -846,13 +868,13 @@ export class AdsRepository {
 
       for (const copy of data.copies) {
         await tx.adCopy.updateMany({
-          where: { id: copy.id, adCampaignId: id },
+          where: { id: copy.id, adCampaignId: id, version },
           data: { name: copy.name, text: copy.text, enabled: copy.enabled },
         });
       }
       for (const asset of data.assets) {
         await tx.adAsset.updateMany({
-          where: { id: asset.id, adCampaignId: id },
+          where: { id: asset.id, adCampaignId: id, version },
           data: { enabled: asset.enabled },
         });
       }
@@ -862,6 +884,7 @@ export class AdsRepository {
         where: {
           id: { in: data.removedCopyIds },
           adCampaignId: id,
+          version,
           pending: true,
         },
         data: { deletedAt: new Date() },
@@ -870,6 +893,7 @@ export class AdsRepository {
         where: {
           id: { in: data.removedAssetIds },
           adCampaignId: id,
+          version,
           pending: true,
         },
         data: { deletedAt: new Date() },
@@ -882,7 +906,7 @@ export class AdsRepository {
       const media = await this.mediaKinds(tx, organizationId, data.newAssets);
 
       const lastCopy = await tx.adCopy.aggregate({
-        where: { adCampaignId: id, deletedAt: null },
+        where: { adCampaignId: id, version, deletedAt: null },
         _max: { position: true },
       });
       const copyIds: string[] = [];
@@ -890,6 +914,7 @@ export class AdsRepository {
         const { id: copyId } = await tx.adCopy.create({
           data: {
             adCampaignId: id,
+            version,
             position: (lastCopy._max.position ?? -1) + 1 + index,
             name: copy.name,
             text: copy.text,
@@ -904,7 +929,7 @@ export class AdsRepository {
       }
 
       const lastAsset = await tx.adAsset.aggregate({
-        where: { adCampaignId: id, deletedAt: null },
+        where: { adCampaignId: id, version, deletedAt: null },
         _max: { position: true },
       });
       const assetIds: string[] = [];
@@ -913,6 +938,7 @@ export class AdsRepository {
         const { id: assetId } = await tx.adAsset.create({
           data: {
             adCampaignId: id,
+            version,
             position,
             mediaId: asset.mediaId,
             kind: media[asset.mediaId],
@@ -932,9 +958,9 @@ export class AdsRepository {
     });
   }
 
-  // The running edit was discarded: what waited is dropped, only while the
-  // status is one of guard.from and the campaign is as it was read: false
-  // means somebody changed it first and nothing was written
+  // The running edit was discarded: what waited in the campaign's version is
+  // dropped, only while the status is one of guard.from and the campaign is as
+  // it was read: false means somebody changed it first and nothing was written
   discardPending(
     id: string,
     guard: { from: AdCampaignStatus[]; expectedUpdatedAt: Date }
@@ -953,17 +979,179 @@ export class AdsRepository {
         return false;
       }
 
+      const { version } = await tx.adCampaign.findUniqueOrThrow({
+        where: { id },
+        select: { version: true },
+      });
       await tx.adCopy.updateMany({
-        where: { adCampaignId: id, pending: true, deletedAt: null },
+        where: { adCampaignId: id, version, pending: true, deletedAt: null },
         data: { deletedAt: new Date() },
       });
       await tx.adAsset.updateMany({
-        where: { adCampaignId: id, pending: true, deletedAt: null },
+        where: { adCampaignId: id, version, pending: true, deletedAt: null },
         data: { deletedAt: new Date() },
       });
 
       return true;
     });
+  }
+
+  // C5-1: the proposal of the next version while it is open
+  openProposal(campaignId: string) {
+    return this._proposal.model.adProposal.findFirst({
+      where: {
+        adCampaignId: campaignId,
+        status: { in: AD_PROPOSAL_OPEN_STATUSES },
+      },
+      select: { id: true, status: true, version: true },
+    });
+  }
+
+  // C5-10: the open proposal of each campaign, for the campaign view
+  async openProposals(campaignIds: string[]) {
+    const rows = await this._proposal.model.adProposal.findMany({
+      where: {
+        adCampaignId: { in: campaignIds },
+        status: { in: AD_PROPOSAL_OPEN_STATUSES },
+      },
+      select: { id: true, adCampaignId: true, status: true, version: true },
+    });
+
+    const open: Record<
+      string,
+      { id: string; status: AdProposalStatus; version: number }
+    > = {};
+    for (const { adCampaignId, ...proposal } of rows) {
+      open[adCampaignId] = proposal;
+    }
+
+    return open;
+  }
+
+  // C5-10: the open proposal is DISCARDED and the rows it wrote are
+  // soft-deleted, in one transaction. false when none was open in one of
+  // these statuses (or somebody closed it first). Ending its workflow is the
+  // caller's
+  discardOpenProposal(
+    campaignId: string,
+    from: AdProposalStatus[] = AD_PROPOSAL_OPEN_STATUSES
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const proposal = await tx.adProposal.findFirst({
+        where: {
+          adCampaignId: campaignId,
+          status: { in: from },
+        },
+        select: { id: true, version: true },
+      });
+      if (!proposal) {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({
+        where: { id: proposal.id, status: { in: from } },
+        data: { status: AdProposalStatus.DISCARDED },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.adCopy.updateMany({
+        where: {
+          adCampaignId: campaignId,
+          version: proposal.version,
+          deletedAt: null,
+        },
+        data: { deletedAt: new Date() },
+      });
+      await tx.adAsset.updateMany({
+        where: {
+          adCampaignId: campaignId,
+          version: proposal.version,
+          deletedAt: null,
+        },
+        data: { deletedAt: new Date() },
+      });
+
+      return true;
+    });
+  }
+
+  // C5-10: the campaign runs the version of its READY proposal (as it was
+  // read), in one transaction: the proposal is APPROVED, the PAUSED campaign
+  // takes its version and budget and is APPROVED again, started now (so the
+  // loss check gives the version its own 48 hours), the rows of the older
+  // versions are off and the variants of the version are written. false
+  // means somebody changed the proposal or the campaign first, and nothing
+  // was written
+  async approveProposal(
+    campaignId: string,
+    proposal: {
+      id: string;
+      version: number;
+      dailyBudgetCents: number;
+      updatedAt: Date;
+    },
+    userId: string
+  ) {
+    try {
+      return await this._transaction.model.$transaction(async (tx) => {
+        const now = new Date();
+        const { count } = await tx.adProposal.updateMany({
+          where: {
+            id: proposal.id,
+            adCampaignId: campaignId,
+            status: AdProposalStatus.READY,
+            updatedAt: proposal.updatedAt,
+          },
+          data: {
+            status: AdProposalStatus.APPROVED,
+            decidedById: userId,
+            decidedAt: now,
+          },
+        });
+        if (count === 0) {
+          return false;
+        }
+
+        const { count: moved } = await tx.adCampaign.updateMany({
+          where: {
+            id: campaignId,
+            status: AdCampaignStatus.PAUSED,
+            version: proposal.version - 1,
+            deletedAt: null,
+          },
+          data: {
+            version: proposal.version,
+            dailyBudgetCents: proposal.dailyBudgetCents,
+            pendingDailyBudgetCents: null,
+            status: AdCampaignStatus.APPROVED,
+            approvedAt: now,
+            approvedById: userId,
+            startedAt: now,
+          },
+        });
+        // the proposal stays READY
+        if (moved === 0) {
+          throw new CampaignChanged();
+        }
+
+        const older = {
+          adCampaignId: campaignId,
+          version: { lt: proposal.version },
+        };
+        await tx.adCopy.updateMany({ where: older, data: { enabled: false } });
+        await tx.adAsset.updateMany({ where: older, data: { enabled: false } });
+        await this._variants(tx, campaignId, proposal.version);
+
+        return true;
+      });
+    } catch (err) {
+      if (err instanceof CampaignChanged) {
+        return false;
+      }
+      throw err;
+    }
   }
 
   // What the APPROVED and ACTIVE campaigns of each organization commit per day
@@ -1045,6 +1233,23 @@ export class AdsRepository {
     });
 
     return count > 0;
+  }
+
+  // C3-7: the campaign an order or a lead names in utm_campaign, only in this
+  // organization
+  campaignByTrackingKey(orgId: string, trackingKey: string) {
+    return this._campaign.model.adCampaign.findFirst({
+      where: { organizationId: orgId, trackingKey, deletedAt: null },
+      select: { id: true, variants: { select: { code: true } } },
+    });
+  }
+
+  // The names of the campaigns an order or a lead was credited to
+  campaignNames(ids: string[]) {
+    return this._campaign.model.adCampaign.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
   }
 
   // The names behind authorId and editedByIds
@@ -1655,6 +1860,292 @@ export class AdsRepository {
     }
 
     return newest;
+  }
+
+  // The newest LOSING_MONEY alert of each campaign
+  async losingMoneyAlerts(campaignIds: string[]) {
+    const rows = await this._alert.model.adAlert.findMany({
+      where: {
+        adCampaignId: { in: campaignIds },
+        kind: AdAlertKind.LOSING_MONEY,
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        adCampaignId: true,
+        createdAt: true,
+        data: true,
+        choice: true,
+        choiceAt: true,
+      },
+    });
+    const newest: Record<string, (typeof rows)[number]> = {};
+    for (const row of rows) {
+      if (!newest[row.adCampaignId!]) {
+        newest[row.adCampaignId!] = row;
+      }
+    }
+
+    return newest;
+  }
+
+  // C3-12: a choice is written once. false when somebody chose first
+  async chooseAlert(id: string, choice: string, userId: string) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, choice: null },
+      data: { choice, choiceById: userId, choiceAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  // C4-7: what a button of a Telegram alert needs, with the name of whoever
+  // chose about it (null when nobody did, or the system closed it)
+  async alertForButton(id: string) {
+    const alert = await this._alert.model.adAlert.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        kind: true,
+        adCampaignId: true,
+        data: true,
+        choice: true,
+        choiceById: true,
+      },
+    });
+    if (!alert) {
+      return null;
+    }
+
+    const { choiceById, ...rest } = alert;
+    const chooser = choiceById
+      ? await this._user.model.user.findUnique({
+          where: { id: choiceById },
+          select: { name: true },
+        })
+      : null;
+
+    return { ...rest, chooser };
+  }
+
+  // C4-9: the LOSING_MONEY alerts of an organization nobody chose about yet,
+  // with the status of their campaign (null once it was deleted)
+  async openLosingMoney(orgId: string) {
+    const alerts = await this._alert.model.adAlert.findMany({
+      where: {
+        organizationId: orgId,
+        kind: AdAlertKind.LOSING_MONEY,
+        choice: null,
+      },
+      select: { id: true, adCampaignId: true },
+    });
+    const campaigns = await this._campaign.model.adCampaign.findMany({
+      where: {
+        id: { in: alerts.map(({ adCampaignId }) => adCampaignId!) },
+        deletedAt: null,
+      },
+      select: { id: true, status: true },
+    });
+    const statuses = new Map(campaigns.map(({ id, status }) => [id, status]));
+
+    return alerts.map(({ id, adCampaignId }) => ({
+      id,
+      adCampaignId: adCampaignId!,
+      campaignStatus: statuses.get(adCampaignId!) ?? null,
+    }));
+  }
+
+  // C4-9: an open alert takes the numbers of the last check. false once
+  // somebody chose about it
+  async refreshAlert(id: string, data: Prisma.InputJsonValue) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, choice: null },
+      data: { data },
+    });
+
+    return count > 0;
+  }
+
+  // C4-9: the system closes an open alert, with nobody as the chooser.
+  // false once somebody chose about it
+  async closeAlert(id: string, choice: 'RECOVERED' | 'OFF') {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, choice: null },
+      data: { choice, choiceById: null, choiceAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  // C4-5: the alerts still to send, created since a date and not chosen or
+  // closed, oldest first, with what their message names (C4-6). An alert of
+  // a deleted organization is left out
+  async undeliveredAlerts(since: Date) {
+    const alerts = await this._alert.model.adAlert.findMany({
+      where: { deliveredAt: null, choice: null, createdAt: { gte: since } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        organizationId: true,
+        adCampaignId: true,
+        kind: true,
+        data: true,
+        createdAt: true,
+      },
+    });
+    const orgs = await this._organization.model.organization.findMany({
+      where: {
+        id: { in: [...new Set(alerts.map((a) => a.organizationId))] },
+        deletedAt: null,
+      },
+      select: { id: true, name: true, adsCurrency: true },
+    });
+    const campaigns = await this._campaign.model.adCampaign.findMany({
+      where: {
+        id: {
+          in: alerts.flatMap(({ adCampaignId }) =>
+            adCampaignId ? [adCampaignId] : []
+          ),
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        version: true,
+        createdByAi: true,
+        createdBy: { select: { name: true } },
+        deployments: {
+          select: { platform: true },
+          orderBy: { platform: 'asc' },
+        },
+      },
+    });
+    const orgById = new Map(
+      orgs.map(({ id, name, adsCurrency }) => [id, { name, adsCurrency }])
+    );
+    const campaignById = new Map(
+      campaigns.map((campaign) => [
+        campaign.id,
+        {
+          name: campaign.name,
+          version: campaign.version,
+          createdByAi: campaign.createdByAi,
+          creatorName: campaign.createdBy?.name ?? null,
+          platforms: campaign.deployments.map(({ platform }) => platform),
+        },
+      ])
+    );
+
+    return alerts.flatMap((alert) => {
+      const organization = orgById.get(alert.organizationId);
+      if (!organization) {
+        return [];
+      }
+
+      return [
+        {
+          ...alert,
+          organization,
+          campaign: alert.adCampaignId
+            ? campaignById.get(alert.adCampaignId) ?? null
+            : null,
+        },
+      ];
+    });
+  }
+
+  // C4-5: an alert is sent by whoever marks it first. false when it was
+  // already sent, or chosen meanwhile
+  async claimAlert(id: string) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { id, deliveredAt: null, choice: null },
+      data: { deliveredAt: new Date() },
+    });
+
+    return count > 0;
+  }
+
+  // C4-5: alerts never sent by a date are marked without sending, so a
+  // deploy never floods the chats. The number marked
+  async staleAlerts(before: Date) {
+    const { count } = await this._alert.model.adAlert.updateMany({
+      where: { deliveredAt: null, createdAt: { lt: before } },
+      data: { deliveredAt: new Date() },
+    });
+
+    return count;
+  }
+
+  // C4-3: the admins of an organization who linked a Telegram chat, by the
+  // rule of adminOrgs
+  async linkedAdmins(orgId: string) {
+    const memberships =
+      await this._userOrganization.model.userOrganization.findMany({
+        where: {
+          organizationId: orgId,
+          disabled: false,
+          role: { in: [Role.ADMIN, Role.SUPERADMIN] },
+          organization: { deletedAt: null },
+          user: { adTelegramLink: { is: { chatId: { not: null } } } },
+        },
+        select: {
+          userId: true,
+          user: { select: { adTelegramLink: { select: { chatId: true } } } },
+        },
+      });
+
+    return memberships.flatMap(({ userId, user }) =>
+      user.adTelegramLink?.chatId
+        ? [{ userId, chatId: user.adTelegramLink.chatId }]
+        : []
+    );
+  }
+
+  // C3-11: the organizations the hourly loss check reads: an ACTIVE Sales
+  // campaign and a connected sales source, or an open LOSING_MONEY alert
+  // the check still has to close (C4-9)
+  async salesOrgs() {
+    const open = await this._alert.model.adAlert.findMany({
+      where: { kind: AdAlertKind.LOSING_MONEY, choice: null },
+      distinct: ['organizationId'],
+      select: { organizationId: true },
+    });
+    const rows = await this._organization.model.organization.findMany({
+      where: {
+        deletedAt: null,
+        OR: [
+          {
+            adCampaigns: {
+              some: {
+                deletedAt: null,
+                status: AdCampaignStatus.ACTIVE,
+                objective: AdObjective.SALES,
+              },
+            },
+            adSalesSources: { some: { deletedAt: null } },
+          },
+          { id: { in: open.map(({ organizationId }) => organizationId) } },
+        ],
+      },
+      select: { id: true },
+    });
+
+    return rows.map(({ id }) => id);
+  }
+
+  // C3-11: the ACTIVE Sales campaigns of an organization started by a date
+  salesCampaigns(orgId: string, startedBy: Date) {
+    return this._campaign.model.adCampaign.findMany({
+      where: {
+        organizationId: orgId,
+        deletedAt: null,
+        status: AdCampaignStatus.ACTIVE,
+        objective: AdObjective.SALES,
+        startedAt: { lte: startedBy },
+      },
+      orderBy: { startedAt: 'asc' },
+      select: { id: true, organization: { select: { adsCurrency: true } } },
+    });
   }
 
   // The organizations the hourly limit check reads: a limit and a campaign

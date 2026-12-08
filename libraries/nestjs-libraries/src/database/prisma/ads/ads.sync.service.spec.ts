@@ -163,8 +163,16 @@ describe('AdsSyncService', () => {
       manager,
       temporal as unknown as TemporalService
     );
-    ads = new AdsService(ctx.repository, {} as MediaService, sync, ctx.metrics);
+    ads = new AdsService(
+      ctx.repository,
+      {} as MediaService,
+      sync,
+      ctx.metrics,
+      ctx.sales
+    );
     image = await ctx.seedMedia(ctx.a.id, 'image');
+    // org A sells through a gateway, so its Sales campaigns can go out
+    await ctx.seedSalesSource(ctx.a.id);
   });
 
   beforeEach(async () => {
@@ -652,6 +660,39 @@ describe('AdsSyncService', () => {
     await sync.syncPlatform(id, AdPlatform.META);
     expect(lastInput(AdPlatform.META).dailyBudgetCents).toBe(5000);
     expect((await deployment(id, AdPlatform.META)).dailyBudgetCents).toBe(5000);
+  });
+
+  it('version scoping: sync sends only the current version', async () => {
+    await connect(AdPlatform.META);
+    const id = await running([AdPlatform.META]);
+    const v2 = await ctx.seedVersionRows(id, 2, {
+      copies: ['Run smarter'],
+      mediaIds: [image],
+    });
+    await ctx.prisma.adVariant.create({
+      data: {
+        adCampaignId: id,
+        version: 2,
+        code: 'v2-01',
+        copyId: v2.copyIds[0],
+        assetId: v2.assetIds[0],
+      },
+    });
+
+    await sync.syncPlatform(id, AdPlatform.META);
+    expect(lastInput(AdPlatform.META).variants.map(({ code }) => code)).toEqual(
+      ['v-01', 'v-02']
+    );
+
+    // once the campaign is on version 2, only its variants run
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { version: 2 },
+    });
+    await sync.syncPlatform(id, AdPlatform.META);
+    expect(lastInput(AdPlatform.META).variants).toMatchObject([
+      { code: 'v2-01', copyText: 'Run smarter' },
+    ]);
   });
 
   it('start deploys only the platforms the campaign chose', async () => {

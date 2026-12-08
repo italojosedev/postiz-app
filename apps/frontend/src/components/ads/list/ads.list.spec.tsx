@@ -23,9 +23,23 @@ const state = vi.hoisted(() => ({
   summary: undefined as any,
   limits: [] as any[],
   mobile: false,
+  accounts: [] as any[],
+  sales: [] as any[],
+  leads: [] as any[],
 }));
+const openModal = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show: vi.fn() }),
+}));
+vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
+  useFetch: () => vi.fn(),
+}));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => ({ openModal, closeCurrent: vi.fn() }),
+}));
 vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
   useAdOrganizations: () => ({
@@ -38,6 +52,27 @@ vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useAdCounts,
   useAdSummary,
   useAdLimits,
+  useAdAccounts: () => ({ data: state.accounts }),
+  useAdSalesSources: () => ({ data: state.sales }),
+  useAdLeadSources: () => ({ data: state.leads }),
+  useAdPlatforms: () => ({
+    data: [
+      { platform: 'META', available: true },
+      { platform: 'GOOGLE_ADS', available: true },
+    ],
+  }),
+  useAdSalesGateways: () => ({
+    data: [
+      {
+        gateway: 'STRIPE',
+        name: 'Stripe',
+        fields: ['apiKey'],
+        pastesUrl: false,
+      },
+      { gateway: 'PAGARME', name: 'Pagar.me', fields: [], pastesUrl: true },
+    ],
+  }),
+  adAccountActions: () => ({ auth }),
 }));
 
 import dayjs from 'dayjs';
@@ -80,8 +115,33 @@ const counts = (over: any = {}) => ({
   madeBy: { AI: 1, HUMAN: 6 },
 });
 
+// Both organizations have an ad account and a sales source
+const account = (id: string, org: string, name: string) => ({
+  id,
+  platform: 'META',
+  name,
+  organization: { id: org, name },
+  status: 'CONNECTED',
+});
+const salesSource = (id: string, org: string, name: string) => ({
+  id,
+  gateway: 'STRIPE',
+  name,
+  organization: { id: org, name },
+});
+
 beforeEach(() => {
   state.mobile = false;
+  state.accounts = [
+    account('a1', 'o1', 'ALYA Store'),
+    account('a2', 'o2', 'Gamelo Ads'),
+  ];
+  state.sales = [
+    salesSource('s1', 'o1', 'ALYA Inc.'),
+    salesSource('s2', 'o2', 'Gamelo Inc.'),
+  ];
+  state.leads = [];
+  auth.mockResolvedValue({ ok: false, status: 0 });
   state.rows = [
     campaign(),
     campaign({
@@ -97,7 +157,11 @@ beforeEach(() => {
   ];
   state.counts = counts();
   state.off = [];
-  state.summary = { spend: [{ currency: 'USD', cents: 0 }] };
+  state.summary = {
+    spend: [{ currency: 'USD', cents: 0 }],
+    purchases: null,
+    roas: [{ currency: 'USD', roas: null }],
+  };
   state.limits = [];
   useAdCampaigns.mockImplementation((filter: any) => ({
     data:
@@ -248,6 +312,66 @@ describe('AdsList desktop', () => {
 });
 
 describe('AdsList empty states', () => {
+  const none = () =>
+    counts({ DRAFT: 0, AWAITING_APPROVAL: 0, APPROVED: 0, PAUSED: 0 });
+
+  it('the empty list shows the connection steps', () => {
+    state.rows = [];
+    state.total = none();
+    state.counts = state.total;
+    state.accounts = [account('a1', 'o1', 'ALYA Store')];
+    state.sales = [];
+    render(<AdsList />);
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+    expect(
+      screen.getByText('Two connections before the first campaign')
+    ).toBeTruthy();
+    // Step 1: Meta is done with the account name, Google Ads is not
+    const meta = screen.getByTestId('step-META');
+    expect(meta.textContent).toContain('Connected');
+    expect(meta.textContent).toContain('ALYA Store');
+    fireEvent.click(screen.getByText('Connect Google Ads'));
+    expect(auth).toHaveBeenCalledWith('GOOGLE_ADS', undefined);
+    // Step 2: every gateway can be connected
+    fireEvent.click(screen.getByText('Connect Stripe'));
+    expect(openModal.mock.calls[0][0].title).toBe('Connect Stripe');
+    expect(screen.getByText('Connect Pagar.me')).toBeTruthy();
+    // Step 3
+    fireEvent.click(screen.getByText('Connect a lead source'));
+    expect(openModal.mock.calls[1][0].title).toBe('Connect a lead source');
+    expect(
+      screen.getByText('Nothing is spent until a person approves a campaign.')
+    ).toBeTruthy();
+    // New campaign is not locked (C3-14)
+    fireEvent.click(screen.getByText('New campaign'));
+    expect(push).toHaveBeenCalledWith('/ads/new');
+  });
+
+  it('a done step reads Connected with the source name', () => {
+    state.rows = [];
+    state.total = none();
+    state.counts = state.total;
+    state.sales = [salesSource('s1', 'o1', 'ALYA Inc.')];
+    render(<AdsList />);
+    const stripe = screen.getByTestId('step-STRIPE');
+    expect(stripe.textContent).toContain('Connected');
+    expect(stripe.textContent).toContain('ALYA Inc.');
+    expect(screen.getByText('Connect Pagar.me')).toBeTruthy();
+  });
+
+  it('the phone shows the connection steps too', () => {
+    state.mobile = true;
+    state.rows = [];
+    state.total = none();
+    state.counts = state.total;
+    state.accounts = [];
+    render(<AdsList />);
+    expect(
+      screen.getByText('Two connections before the first campaign')
+    ).toBeTruthy();
+    expect(screen.queryByText('No campaigns yet')).toBeNull();
+  });
+
   const zero = () =>
     counts({ DRAFT: 0, AWAITING_APPROVAL: 0, APPROVED: 0, PAUSED: 0 });
 
@@ -377,6 +501,118 @@ describe('AdsList results and the spending limit', () => {
       range: '30d',
     });
     expect(useAdSummary).toHaveBeenLastCalledWith(null, '30d');
+  });
+
+  const results = (over: any = {}) => ({
+    spendCents: 21240,
+    impressions: 9000,
+    clicks: 30,
+    cpcCents: 708,
+    purchases: null,
+    revenueCents: null,
+    roas: null,
+    leads: null,
+    cplCents: null,
+    ...over,
+  });
+  const losing = () => ({
+    at: '2026-12-07T15:00:00.000Z',
+    roas: 0.7,
+    spentCents: 21240,
+    revenueCents: 14870,
+  });
+
+  it('the list shows purchases, ROAS and losing money', () => {
+    state.summary = {
+      spend: [{ currency: 'USD', cents: 128460 }],
+      purchases: 212,
+      roas: [{ currency: 'USD', roas: 2.3 }],
+    };
+    state.rows = [
+      campaign({
+        status: 'ACTIVE',
+        name: 'Engine 2.0 launch',
+        metrics: results({ purchases: 6, revenueCents: 14870, roas: 0.7 }),
+        losingMoney: losing(),
+      }),
+      campaign({
+        id: 'c2',
+        status: 'ACTIVE',
+        metrics: results({ purchases: 9, revenueCents: 72215, roas: 3.4 }),
+        losingMoney: null,
+      }),
+    ];
+    const { unmount } = render(<AdsList />);
+    expect(text(screen.getByTestId('tile-purchases'))).toContain('212');
+    expect(text(screen.getByTestId('tile-roas'))).toContain('2.3');
+    expect(
+      screen.queryByText('Purchases appear once a sales source is connected')
+    ).toBeNull();
+    const engine = screen.getByText('Engine 2.0 launch').closest('button')!;
+    expect(text(engine)).toContain('0.7');
+    expect(text(engine)).toContain('Losing money');
+    const holiday = screen.getByText('Holiday Drop').closest('button')!;
+    expect(text(holiday)).toContain('3.4');
+    expect(text(holiday)).not.toContain('Losing money');
+    unmount();
+
+    // #17
+    state.mobile = true;
+    render(<AdsList />);
+    expect(screen.getByText('212')).toBeTruthy();
+    expect(screen.getByText('2.3')).toBeTruthy();
+    const card = screen.getByText('Engine 2.0 launch').closest('button')!;
+    expect(text(card)).toContain('0.7');
+    expect(text(card)).toContain('Losing money');
+  });
+
+  it('ROAS is n/a outside Sales', () => {
+    state.rows = [
+      campaign({
+        status: 'ACTIVE',
+        objective: 'AWARENESS',
+        metrics: results(),
+      }),
+      campaign({
+        id: 'c2',
+        name: 'Spring teaser',
+        status: 'ACTIVE',
+        metrics: results(),
+      }),
+    ];
+    const { unmount } = render(<AdsList />);
+    expect(text(screen.getByText('Holiday Drop').closest('button')!)).toContain(
+      'n/a'
+    );
+    // a Sales campaign without a confirmed ROAS is a dash
+    const sales = text(screen.getByText('Spring teaser').closest('button')!);
+    expect(sales).not.toContain('n/a');
+    expect(sales).toContain('—');
+    unmount();
+
+    state.mobile = true;
+    render(<AdsList />);
+    expect(text(screen.getByText('Holiday Drop').closest('button')!)).toContain(
+      'n/a'
+    );
+  });
+
+  it('the ROAS tile names the currency of each ROAS', () => {
+    state.summary = {
+      spend: [
+        { currency: 'USD', cents: 4000 },
+        { currency: 'BRL', cents: 12000 },
+      ],
+      purchases: 3,
+      roas: [
+        { currency: 'USD', roas: 2.36 },
+        { currency: 'BRL', roas: 0.8 },
+      ],
+    };
+    render(<AdsList />);
+    expect(text(screen.getByTestId('tile-roas'))).toContain(
+      '2.3 USD · 0.8 BRL'
+    );
   });
 
   it('the spend tile splits currencies', () => {

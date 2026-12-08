@@ -381,10 +381,13 @@ export class AdsSyncService {
     });
   }
 
-  // The variants that run: the ones of an enabled copy and an enabled asset
-  // that both ran through an approval
+  // The variants that run: the ones of the campaign's version (C5-2) of an
+  // enabled copy and an enabled asset that both ran through an approval
   private _variants(campaign: AdSyncCampaign): AdsSyncInput['variants'] {
-    return campaign.variants.flatMap(({ code, copyId, assetId }) => {
+    return campaign.variants.flatMap(({ code, copyId, assetId, version }) => {
+      if (version !== campaign.version) {
+        return [];
+      }
       const copy = campaign.copies.find(
         ({ id, enabled, pending }) => id === copyId && enabled && !pending
       );

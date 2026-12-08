@@ -43,11 +43,14 @@ describe('AdsService running edit', () => {
       ctx.repository,
       {} as MediaService,
       { request: async () => undefined } as unknown as AdsSyncService,
-      ctx.metrics
+      ctx.metrics,
+      ctx.sales
     );
     imageA1 = await ctx.seedMedia(ctx.a.id, 'image');
     imageA2 = await ctx.seedMedia(ctx.a.id, 'image');
     imageB = await ctx.seedMedia(ctx.b.id, 'image');
+    // org A sells through a gateway, so its Sales campaigns can go out
+    await ctx.seedSalesSource(ctx.a.id);
   });
 
   beforeEach(async () => {
@@ -633,5 +636,137 @@ describe('AdsService running edit', () => {
       select: { deletedAt: true },
     });
     expect(row.deletedAt).not.toBeNull();
+  });
+
+  it('version scoping: proposal rows are not in the campaign view', async () => {
+    const id = await approved();
+    const before = await service.get(ctx.a.admin, id);
+    await ctx.seedVersionRows(id, 2, {
+      copies: ['Run smarter'],
+      mediaIds: [imageA1],
+    });
+    // a version-2 variant, as an approved proposal would have written it
+    const v2 = await ctx.prisma.adCopy.findFirstOrThrow({
+      where: { adCampaignId: id, version: 2 },
+      select: { id: true },
+    });
+    const v2Asset = await ctx.prisma.adAsset.findFirstOrThrow({
+      where: { adCampaignId: id, version: 2 },
+      select: { id: true },
+    });
+    await ctx.prisma.adVariant.create({
+      data: {
+        adCampaignId: id,
+        version: 2,
+        code: 'v2-01',
+        copyId: v2.id,
+        assetId: v2Asset.id,
+      },
+    });
+
+    const campaign = await service.get(ctx.a.admin, id);
+    const [listed] = (await service.list(ctx.a.admin, {})).filter(
+      ({ id: listedId }) => listedId === id
+    );
+
+    for (const view of [campaign, listed]) {
+      expect(view.copies.map(({ id: copy }) => copy)).toEqual(
+        before.copies.map(({ id: copy }) => copy)
+      );
+      expect(view.assets.map(({ id: asset }) => asset)).toEqual(
+        before.assets.map(({ id: asset }) => asset)
+      );
+      expect(view.variants.map(({ code }) => code)).toEqual([
+        'v-01',
+        'v-02',
+        'v-03',
+        'v-04',
+      ]);
+      expect(view.hasPendingChanges).toBe(false);
+    }
+  });
+
+  it('version scoping: a running edit ignores proposal rows', async () => {
+    const id = await approved();
+    // the screen was opened before the proposal wrote its rows
+    const campaign = await service.get(ctx.a.admin, id);
+    const v2 = await ctx.seedVersionRows(id, 2, {
+      copies: ['Run smarter'],
+      mediaIds: [imageA2],
+    });
+
+    // the proposal's copy is not one the edit has to send
+    const result = await service.saveRunning(
+      ctx.a.admin,
+      id,
+      same(campaign, { copies: withNewCopy(campaign) })
+    );
+    const added = result.campaign.copies.find(({ pending }) => pending)!;
+    expect(result.pending).toEqual([`copy_new:${added.id}`]);
+    expect(
+      await ctx.prisma.adCopy.findUniqueOrThrow({
+        where: { id: added.id },
+        select: { version: true, position: true },
+      })
+    ).toEqual({ version: 1, position: 2 });
+
+    expect((await service.approveChanges(ctx.a.admin, id)).ok).toBe(true);
+
+    const variants = await ctx.prisma.adVariant.findMany({
+      where: { adCampaignId: id },
+      orderBy: { code: 'asc' },
+      select: { code: true, copyId: true, assetId: true, version: true },
+    });
+    expect(variants.map(({ code }) => code)).toEqual([
+      'v-01',
+      'v-02',
+      'v-03',
+      'v-04',
+      'v-05',
+      'v-06',
+    ]);
+    expect(variants.every(({ version }) => version === 1)).toBe(true);
+    expect(
+      variants.some(
+        ({ copyId, assetId }) =>
+          v2.copyIds.includes(copyId) || v2.assetIds.includes(assetId)
+      )
+    ).toBe(false);
+    // the proposal rows are untouched
+    expect(
+      await ctx.prisma.adCopy.findMany({
+        where: { id: { in: v2.copyIds } },
+        select: { enabled: true, pending: true, deletedAt: true },
+      })
+    ).toEqual([{ enabled: true, pending: false, deletedAt: null }]);
+  });
+
+  it('version scoping: discarding a running edit leaves the proposal rows', async () => {
+    const id = await approved();
+    const campaign = await service.get(ctx.a.admin, id);
+    await service.saveRunning(
+      ctx.a.admin,
+      id,
+      same(campaign, { copies: withNewCopy(campaign) })
+    );
+    const v2 = await ctx.seedVersionRows(id, 2, {
+      copies: ['Run smarter'],
+      mediaIds: [imageA2],
+    });
+    // a pending row of version 2 is the proposal's, not the edit's
+    await ctx.prisma.adCopy.update({
+      where: { id: v2.copyIds[0] },
+      data: { pending: true },
+    });
+
+    const after = await service.discardChanges(ctx.a.admin, id);
+
+    expect(after.copies.map(({ name }) => name)).toEqual(['One', 'Two']);
+    expect(
+      await ctx.prisma.adCopy.findUniqueOrThrow({
+        where: { id: v2.copyIds[0] },
+        select: { deletedAt: true },
+      })
+    ).toEqual({ deletedAt: null });
   });
 });
