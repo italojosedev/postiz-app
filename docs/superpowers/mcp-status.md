@@ -11,7 +11,7 @@ Last update: 2026-12-08
 |---|---|---|
 | 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). In `dev` (`781406bf`, 2026-12-08); in-browser QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
 | 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Done on `feat/mcp-assistant`: 5 tasks, final review fixes applied; in `dev` (`781406bf`, 2026-12-08); QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
-| 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Done on `feat/mcp-assistant`: 5 tasks (below); QA pending. Plan: `docs/superpowers/plans/2026-12-08-mcp-stage-3-posts-approval.md` |
+| 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Done on `feat/mcp-assistant`: 5 tasks (below), final review fixes applied and re-reviewed clean; full suite 2221/2221; not yet in `dev`; QA pending. Plan: `docs/superpowers/plans/2026-12-08-mcp-stage-3-posts-approval.md` |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Next; needs its own plan |
 | 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
 
@@ -30,14 +30,17 @@ Last update: 2026-12-08
 | 2 | `integrationSchedulePostTool` gated on MCP (preview, second confirmation, `Post.approvedById`) | Done | `124ef375`, fix `ef43942d` |
 | 3 | `postToApprovalQueueTool` (send a post to the Approvals queue) | Done | `1f37b195` |
 | 4 | `approvalsListTool` and `approvalApproveTool` | Done | `7d8e7e4e`, fix `136d061a` |
-| 5 | Server instructions, help pages, status | Done | see the commit `feat: tell Claude how posts are approved and document it` |
-| — | Final review fixes (`postAttachmentsTool`/`postSettingsTool` gated on MCP for posts that are not drafts: admin by OAuth + preview + token `editPost`; approval token bound to the campaign version and publish date; tokens redeemed with `MULTI` get+del instead of `GETDEL`; instructions never queue a cancelled post; help docs) | Done | see the commit `fix: gate edits of scheduled posts and bind approvals to the campaign version` |
+| 5 | Server instructions, help pages, status | Done | `aa73f87e` |
+| — | Final review fixes (`postAttachmentsTool`/`postSettingsTool` gated on MCP for posts that are not drafts: admin by OAuth + preview + token `editPost`; approval token bound to the campaign version and publish date; tokens redeemed with `MULTI` get+del instead of `GETDEL`; instructions never queue a cancelled post; help docs) | Done, re-reviewed clean | `e0313a42`, `bf7c7f7d` (queue tool never queues a cancelled post) |
 
 Stage 3 decisions:
 - `Post.approvedById` is a plain nullable column (no relation), applied with `db push`.
 - Channels whose provider has required settings (X, Instagram, Reddit, YouTube, TikTok, Pinterest and similar) are refused for the Approvals queue; an admin approves them on the spot or creates the post in the calendar.
 - Approval is admin-only on OAuth (active ADMIN/SUPERADMIN of the connected org); API keys and other members send posts to the queue. Approve and list only touch campaigns of the connected organization.
 - Confirmation token: 10 minutes, single use, bound to the exact payload. `draft` stays free; in-app chat is unchanged.
+- Changing a scheduled (non-draft) post through Claude (`postAttachmentsTool`, `postSettingsTool`) needs an OAuth admin and the same double confirmation; `approvedById` keeps the original approver after such an edit.
+- Self-hosted instances reached through the relay (`psh_`) arrive with the instance API key, so there Claude only drafts or sends to the queue.
+- Known small gaps left as they are: the refusal for non-admins also names published/failed posts as "scheduled"; the media edit preview lists paths only; FAILED campaigns can be approved but are not listed; campaign approvals through Claude are recorded as `WEB` (the approver is in `Campaign.decidedById`).
 
 ## Stage 2 tasks (branch `feat/mcp-assistant`)
 
