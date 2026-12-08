@@ -215,7 +215,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: `AdsProposalRepository.create` checks for an open proposal inside its transaction, but at the default isolation two creates at the same moment can both pass; the alert claim (`chooseAlert`, Task 2) is what makes two presses create one proposal.
 - C5: when the agent drops every asset, the server keeps the first one of V1 (not the best performing one).
 - C5: a proposal whose campaign is deleted while the agent works ends its run and stays WORKING (Cancel is not reachable from a deleted campaign).
-- C5: a cut upload goes through the Media library's own file check, which takes only .mp4 among videos: a .mov cut is refused with 400 (C5-8 names .mov too). Taking .mov would change what every Media upload accepts.
+- C5: a cut upload goes through the Media library's own file check, which takes only .mp4 among videos: a .mov cut is refused with 400. Ruling: the worker uploads .mp4 only (plan C5-8 amended); taking .mov would change what every Media upload accepts.
 - C5: a cut upload that is refused (not a video, or no cut waiting) is already in storage when it is refused, and stays there without a Media row (like any upload the public API refuses after streaming).
 - C5: the reason a render worker gives for a failed cut is only logged; the screen and the alert say "could not cut {{label}}".
 - C5: an offline render worker gets its second try an hour later (C5-8 leaves the wait open; same hourly wait as a refused turn-off), so a cut whose worker is off stops about an hour after the copies.
