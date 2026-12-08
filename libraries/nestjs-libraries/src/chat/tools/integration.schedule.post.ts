@@ -7,7 +7,12 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AllProvidersSettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
 import { Integration } from '@prisma/client';
-import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
+import {
+  checkAuth,
+  toolSession,
+} from '@gitroom/nestjs-libraries/chat/auth.context';
+import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
+import { McpConfirmationService } from '@gitroom/nestjs-libraries/chat/mcp.confirmation.service';
 import {
   ValidUrlExtension,
   ValidUrlPath,
@@ -62,10 +67,24 @@ export const toMedia = (
 export class IntegrationSchedulePostTool implements AgentToolInterface {
   constructor(
     private _postsService: PostsService,
-    private _integrationService: IntegrationService
+    private _integrationService: IntegrationService,
+    private _campaignsService: CampaignsService,
+    private _mcpConfirmationService: McpConfirmationService
   ) {}
   name = 'integrationSchedulePostTool';
   destructive = true;
+
+  // Same rule as approving a campaign: an active ADMIN or SUPERADMIN of the
+  // organization. An API key has no user, so it never approves
+  private async isApprover(organizationId: string, userId?: string) {
+    if (!userId) {
+      return false;
+    }
+
+    return (await this._campaignsService.organizations(userId)).some(
+      ({ id }) => id === organizationId
+    );
+  }
 
   run() {
     return createTool({
@@ -94,6 +113,12 @@ A single LinkedIn post with one comment
 Do not use this to update or delete existing posts.
 On success, each item in output contains a previewUrl the user can open to see the post.
 If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
+
+Approval on MCP connections (this changed: scheduling or publishing used to happen on the first call):
+- "draft" posts need no confirmation and are created on the first call, on any connection.
+- "schedule" and "now" need the approval of an admin of this organization connected with OAuth. An API-key connection or a member who is not an admin cannot approve: send the post to the Approvals queue with postToApprovalQueueTool, or save it as a draft.
+- Call this tool once without confirmationToken: nothing is created, the result is output.confirmation with a token and a preview of every post. Show the preview to the client and ask them to confirm again explicitly ("Confirm this post is approved and can be scheduled?"), even if they already said it was approved.
+- Only after they confirm, call this tool again with the same socialPost and confirmationToken set to the token. The token is used once and expires in 10 minutes; any change to socialPost needs a new preview and a new token.
 `,
       inputSchema: z.object({
         socialPost: z
@@ -155,6 +180,12 @@ If validation fails, the result contains output.errors describing what to fix; t
             })
           )
           .describe('Individual post'),
+        confirmationToken: z
+          .string()
+          .optional()
+          .describe(
+            'The token from output.confirmation of the previous call, sent only after the client confirmed the preview. Leave it out to get the preview'
+          ),
       }),
       outputSchema: z.object({
         output: z
@@ -169,14 +200,46 @@ If validation fails, the result contains output.errors describing what to fix; t
                 ),
             })
           )
-          .or(z.object({ errors: z.string() })),
+          .or(z.object({ errors: z.string() }))
+          .or(
+            z.object({
+              confirmation: z.object({
+                token: z.string(),
+                expiresInSeconds: z.number(),
+                preview: z.array(
+                  z.object({
+                    channel: z.string(),
+                    platform: z.string(),
+                    type: z.string(),
+                    date: z.string().describe('UTC'),
+                    texts: z.array(z.string()),
+                    media: z.array(z.string()),
+                    settings: z.array(z.string()),
+                  })
+                ),
+              }),
+            })
+          ),
       }),
       execute: async (inputData, context) => {
         checkAuth(inputData, context);
-        const organizationId = JSON.parse(
-          (context?.requestContext as any)?.get('organization') as string
-        ).id;
+        const { organizationId, userId } = toolSession(context);
         const finalOutput = [];
+
+        // On the MCP, scheduling or publishing needs an approver who confirms
+        // it twice. Drafts and the in-app chat keep working as before
+        const needsApproval =
+          (context?.requestContext as any)?.get('ui') !== 'true' &&
+          inputData.socialPost.some((p: any) => p.type !== 'draft');
+
+        if (needsApproval && !(await this.isApprover(organizationId, userId))) {
+          return {
+            output: {
+              errors:
+                'Only an admin of this organization connected with OAuth can approve a post in the conversation. Send it to the Approvals queue with postToApprovalQueueTool, or save it as a draft.',
+            },
+          };
+        }
 
         const integrations = {} as Record<string, Integration>;
         for (const platform of inputData.socialPost) {
@@ -247,12 +310,68 @@ If validation fails, the result contains output.errors describing what to fix; t
           }
         }
 
+        if (needsApproval) {
+          const scope = { organizationId, userId, action: 'schedulePost' };
+
+          if (!inputData.confirmationToken) {
+            const { token, expiresInSeconds } =
+              await this._mcpConfirmationService.issue(
+                scope,
+                inputData.socialPost
+              );
+
+            return {
+              output: {
+                confirmation: {
+                  token,
+                  expiresInSeconds,
+                  preview: inputData.socialPost.map((post: any) => {
+                    const integration = integrations[post.integrationId];
+                    return {
+                      channel: integration.customName || integration.name,
+                      platform: integration.providerIdentifier,
+                      type: post.type,
+                      date: post.date,
+                      texts: post.postsAndComments.map((p: any) => p.content),
+                      media: post.postsAndComments.flatMap((p: any) =>
+                        (p.attachments || []).map((a: any) => toMedia(a).path)
+                      ),
+                      settings: post.settings.map(
+                        (s: { key: string }) => s.key
+                      ),
+                    };
+                  }),
+                },
+              },
+            };
+          }
+
+          if (
+            !(await this._mcpConfirmationService.redeem(
+              scope,
+              inputData.socialPost,
+              inputData.confirmationToken
+            ))
+          ) {
+            return {
+              output: {
+                errors:
+                  'The confirmation token is invalid, expired, already used, or the posts changed since the preview. Call integrationSchedulePostTool again without confirmationToken to get a new preview, and ask the client to confirm it.',
+              },
+            };
+          }
+        }
+
         for (const post of inputData.socialPost) {
           const integration = integrations[post.integrationId];
 
           if (!integration) {
             throw new Error('Integration not found');
           }
+
+          // only what was confirmed is approved, never a draft of the batch
+          const approvedById =
+            needsApproval && post.type !== 'draft' ? userId : undefined;
 
           const output = await this._postsService.createPost(organizationId, {
             date: post.date,
@@ -283,7 +402,7 @@ If validation fails, the result contains output.errors describing what to fix; t
                 })),
               },
             ],
-          }, 'MCP');
+          }, 'MCP', false, approvedById);
           // Same public preview page the calendar "Preview Post" button opens.
           finalOutput.push(
             ...output.map((p) => ({

@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => ({
     include: [
       'libraries/nestjs-libraries/src/database/prisma/brand-hub/**/*.spec.ts',
       'libraries/nestjs-libraries/src/database/prisma/campaigns/**/*.spec.ts',
+      'libraries/nestjs-libraries/src/database/prisma/posts/**/*.spec.ts',
       'libraries/nestjs-libraries/src/database/prisma/ads/**/*.spec.ts',
       'libraries/nestjs-libraries/src/ads/**/*.spec.ts',
       'apps/orchestrator/src/workflows/ads.proposal.workflow.spec.ts',

@@ -1137,7 +1137,8 @@ export class PostsService {
     orgId: string,
     body: CreatePostDto,
     creationMethod: CreationMethod,
-    keepGroup = false
+    keepGroup = false,
+    approvedById?: string
   ): Promise<any[]> {
     const postList = [];
     const batchId = uuidv4();
@@ -1187,7 +1188,8 @@ export class PostsService {
         creationMethod,
         body.inter,
         keepGroup,
-        batchId
+        batchId,
+        approvedById
       );
 
       if (!posts?.length) {
