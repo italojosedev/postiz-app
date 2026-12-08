@@ -15,22 +15,22 @@ Last update: 2026-12-08
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
-| C5 | V2 proposals | In progress on `feat/ads-c5-v2`. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
+| C5 | V2 proposals | Done on `feat/ads-c5-v2`, final review and its fix wave reviewed clean; not merged into `dev` yet. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
 | C6 | Approvals reads ad campaigns | Not started |
 
 ## C5 tasks (branch `feat/ads-c5-v2`)
 
 | # | Task | Status | Commits |
 |---|---|---|---|
-| 1 | Data model, version scoping and the proposal repository | Done, review pending | |
-| 2 | Starting a proposal and turning V1 off | Done, review pending | |
-| 3 | Proposal alerts in the app and on Telegram | Done, review pending | |
-| 4 | Reading V1, the agent's plan, the copies and the limits | Done, review pending | |
-| 5 | Cutting a video on the local render worker | Done, review pending | |
-| 6 | The proposal view, editing and approving | Done, review pending | |
-| 7 | Starting V2 and following the agent (frontend) | Done, review pending | |
-| 8 | Reviewing and editing V2 (frontend) | Done, review pending | |
-| — | Final whole-branch review fixes (I-1 to I-7 and four minors) | Done, scoped re-review pending | |
+| 1 | Data model, version scoping and the proposal repository | Done, review clean | `ab5832fb` |
+| 2 | Starting a proposal and turning V1 off | Done, review clean | `081ab92d`, `d4fd14e2`, `7614f97d` |
+| 3 | Proposal alerts in the app and on Telegram | Done, review clean | `d14ea915` |
+| 4 | Reading V1, the agent's plan, the copies and the limits | Done, review clean | `6c842c72`, `f505745b` |
+| 5 | Cutting a video on the local render worker | Done, review clean | `bce0f061` |
+| 6 | The proposal view, editing and approving | Done, review clean | `048846ff` |
+| 7 | Starting V2 and following the agent (frontend) | Done, review clean | `e86500e2` |
+| 8 | Reviewing and editing V2 (frontend) | Done, review clean | `0b0b2710`, `6e33d6f4` |
+| — | Final whole-branch review fixes (I-1 to I-7 and four minors) | Done, re-review clean | `842f5002`, `c8acb7a2` |
 
 ### C5 final review rulings (changes to the approved plan)
 
@@ -245,4 +245,5 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: #9's "Your edits" shows a changed copy as the whole old and new text ("“…” became “…”"), not only the words that changed as the frame does.
 - C5: a V1 row an admin turned off before the proposal is listed as "Removed" in #6 and counted in the ready alert's "removed" (it is not in V2); the plan does not carry it (final review ruling I-3).
 - C5: on a campaign without a LIMITS step, "Propose without {{label}}" with Temporal down stops the proposal at the CUT step (UNAVAILABLE); its "Try again" then asks for the cut again, so the admin presses "Propose without" once more.
-- C5: on an OFF failure #26 reads "{{platform}} refused the request: it refused the request." for ERROR (final review ruling I-7 copy).
+- C5: on an OFF failure #26 reads "{{platform}} refused the request: it refused the request." for ERROR, and the STOPPED alert reads "{{campaign}} of {{org}}: it refused the request." (final review ruling I-7 copy) — needs a wording pass.
+- C5: the agent may still cut Video C from a V1 video an admin turned off (the disabled row itself is not carried; the cut is a new V2 asset shown on #6 before approval).
