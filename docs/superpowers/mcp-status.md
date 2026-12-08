@@ -10,7 +10,7 @@ Last update: 2026-12-08
 | Stage | What | Status |
 |---|---|---|
 | 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). Waiting for the merge decision and the in-browser QA. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
-| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Implemented on `feat/mcp-assistant`; final review pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
+| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Done on `feat/mcp-assistant`: 5 tasks, final review fixes applied; waiting for the merge decision and the QA. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
 | 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Not started |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
 | 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
@@ -18,6 +18,7 @@ Last update: 2026-12-08
 ## Waiting on the user
 
 - Stage 1: in-browser QA of `/help` and the merge decision for `feat/mcp-assistant`.
+- Stage 2: QA of the onboarding through Claude and the in-app agent, and the merge decision.
 
 ## Stage 2 tasks (branch `feat/mcp-assistant`)
 
@@ -27,7 +28,8 @@ Last update: 2026-12-08
 | 2 | `setupStatusTool` (+ brand completeness, org ad accounts summary) | Done, review clean | `602e7d71` |
 | 3 | Brand writing tools (voice, positioning, audience, colors/fonts, products) | Done, review clean | `cd0c0506`, fix `75e07b7a` |
 | 4 | `adAccountsTool` (admins) | Done, review clean | `217f906f` |
-| 5 | Server instructions, docs, status | Done | this commit |
+| 5 | Server instructions, docs, status | Done | `a9a43ebb`, fix `a04a41c2` |
+| — | Final review fixes (`needs_admin` never blocks `nextStep`; colors, fonts and audience merged inside the write lock; shared validation messages and ad accounts summary; store user always wins; neutral brand write refusal; in-app agent help) | Done | `747b8a27`, `b543ac05`, `3fe894d1`, `c18b7e24`, `5beaa4e4`, `5107ffac` |
 
 ## Stage 1 tasks (branch `feat/mcp-assistant`)
 
@@ -50,6 +52,7 @@ Last update: 2026-12-08
 - Stage 1: no separate "Public API" page; the public API is covered inside Configurações.
 - Final review: the one-click Claude directory connector is documented as going through Postiz Cloud with the API key (API-key limits), not as an equivalent of OAuth.
 - Stage 1: per-task browser checks replaced by specs + tsc (no DB/env for subagents); browser checks move to the QA steps.
+- Stage 2 final review: `nextStep` is brand, channels, then ad accounts only for an admin who sees them (`state: 'ok'`) with no connected account; `needs_admin` and `not_available` never block. Claude mentions a step that needs an admin once and does not push ads on an organization that does not want them.
 
 ## Findings that matter for later stages
 
