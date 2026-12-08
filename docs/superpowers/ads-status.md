@@ -30,6 +30,17 @@ Last update: 2026-12-08
 | 6 | The proposal view, editing and approving | Done, review pending | |
 | 7 | Starting V2 and following the agent (frontend) | Done, review pending | |
 | 8 | Reviewing and editing V2 (frontend) | Done, review pending | |
+| — | Final whole-branch review fixes (I-1 to I-7 and four minors) | Done, scoped re-review pending | |
+
+### C5 final review rulings (changes to the approved plan)
+
+- I-3: a V1 copy or asset an admin turned off (`enabled: false`) stays in the results table the agent reads, but V2 does not carry it: it is not planned, not KEEP by default, and the "at least one copy and one asset" rule picks from the running rows.
+- I-4: "Write V2 yourself" marks a CUT step that is not DONE as SKIPPED and clears the cut, like "Propose without"; both drop a V2 video a late upload wrote for the cut.
+- I-5: after every OFF is DONE the proposal asks `adSyncWorkflow` for one more pass (`AdsSyncService.request`), and so does a turn-off whose run was lost while it pushed, so a pass already in flight cannot leave V1 ACTIVE on a platform. It never throws.
+- I-6: `POST /ads/:id/proposal/approve` takes `{ expectedUpdatedAt }`; a proposal changed since it was opened answers 409 "The proposal changed, open it again." #6 sends what it shows, #9 the saved proposal after saving.
+- I-7: a turn-off that fails is the platform's doing: on an OFF step ERROR reads "it refused the request" and TIMEOUT "it did not answer" (alert and #26/#34); other steps keep "the agent could not finish".
+- Minors: the cut upload takes only `.mp4` (the endpoint checks the extension and the public docs say so); Telegram R on an older proposal's alert answers "This alert is closed."; a run that cannot start after the last step stops at the last step (never WORKING with nothing running); one fallback for unknown reasons on #15/#26/#34.
+- I-1 and I-2 are bug fixes with no plan change: "Try again" pressed while a turn-off round runs ends the hour's wait at once; a failed refresh keeps the proposal screen and the editor (and its unsaved edits) on screen.
 
 ## C4 tasks (branch `feat/ads-c4-alerts`)
 
@@ -232,3 +243,6 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: "Rewrite proposal" and "Approve and launch V2" in #9 save the unsaved edits first, so "keeps the lines you edited by hand" holds for what was just typed; Save changes goes back to #6.
 - C5: "Open V1 telemetry" opens `/ads/[id]?tab=telemetry`; the campaign page reads `tab=telemetry` once, as its first tab.
 - C5: #9's "Your edits" shows a changed copy as the whole old and new text ("“…” became “…”"), not only the words that changed as the frame does.
+- C5: a V1 row an admin turned off before the proposal is listed as "Removed" in #6 and counted in the ready alert's "removed" (it is not in V2); the plan does not carry it (final review ruling I-3).
+- C5: on a campaign without a LIMITS step, "Propose without {{label}}" with Temporal down stops the proposal at the CUT step (UNAVAILABLE); its "Try again" then asks for the cut again, so the admin presses "Propose without" once more.
+- C5: on an OFF failure #26 reads "{{platform}} refused the request: it refused the request." for ERROR (final review ruling I-7 copy).
