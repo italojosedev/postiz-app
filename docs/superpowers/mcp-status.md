@@ -9,15 +9,15 @@ Last update: 2026-12-08
 
 | Stage | What | Status |
 |---|---|---|
-| 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). Going into `dev` (user chose merge, 2026-12-08); in-browser QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
-| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Done on `feat/mcp-assistant`: 5 tasks, final review fixes applied; going into `dev` (user chose merge, 2026-12-08); QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
-| 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Not started |
+| 1 | In-app documentation (`/help`, pt-BR) and the MCP guide | Done on `feat/mcp-assistant`: 6 tasks, final review fixes applied and re-reviewed clean (help specs 18/18). In `dev` (`781406bf`, 2026-12-08); in-browser QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-1-docs.md` |
+| 2 | Setup status and onboarding (brand, channels, ad accounts); pass the OAuth user to tools | Done on `feat/mcp-assistant`: 5 tasks, final review fixes applied; in `dev` (`781406bf`, 2026-12-08); QA pending. Plan: `docs/superpowers/plans/2026-12-07-mcp-stage-2-onboarding.md` |
+| 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Plan written, waiting for the user's review: `docs/superpowers/plans/2026-12-08-mcp-stage-3-posts-approval.md` |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Not started |
 | 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
 
 ## Waiting on the user
 
-- Run `git merge --ff-only feat/mcp-assistant` on `dev` in the main checkout (`dev` already merged into the branch: `f0bf9d59`, full suite 137 files / 2164 tests).
+- Stage 3: review of the plan, including the new nullable column `Post.approvedById`.
 - Stage 1: in-browser QA of `/help`.
 - Stage 2: QA of the onboarding through Claude and the in-app agent.
 
