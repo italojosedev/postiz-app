@@ -13,7 +13,7 @@ Last update: 2026-12-07
 | B | The AI agent drafts a campaign; Brand Hub audience; product landing page | Done, merged into `dev` (`837ac29c`) |
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
-| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | In progress (tasks 1-8 done, task 9 in review), on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
+| C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Tasks 1-9 done; final review fix wave in progress, on `feat/ads-c3-sales`. Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (same Postiz bot, /start link) and in-app notifications | Not started |
 | C5 | V2 proposals | Not started |
 | C6 | Approvals reads ad campaigns | Not started |
@@ -30,7 +30,7 @@ Last update: 2026-12-07
 | 6 | Confirmed purchases, revenue, ROAS, leads in the metrics; checks before going out | Done, review clean | `1c43b61f` |
 | 7 | LOSING_MONEY alert (ROAS below 1.0 for 48 h) and its choice | Done, 1 fix round | `fa56d5b7`, `a15fa74e` |
 | 8 | Connections, connect dialogs, tracking help, orders without tracking, empty state (frontend) | Done, 1 fix round | `ccc0b581`, `06fd3774`, `cd404b56` |
-| 9 | Purchases, ROAS and the loss alert on screen (frontend) | Done, review pending | |
+| 9 | Purchases, ROAS and the loss alert on screen (frontend) | Done, review clean | `f685fa4e` |
 | — | Final review of the whole branch, full test suite | Not started | |
 
 ## C2 tasks (branch `feat/ads-c2-metrics`, merged)
@@ -140,6 +140,9 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C3: compare frames #10, #12, #21, #24, #27, #32 in a browser with the Doop design
 - [ ] C3: compare frames #1, #2, #4, #17, #18, #28 in a browser with the Doop design (the ROAS chart is only drawn in a real browser: the specs mock chart.js)
 - [ ] C3: connect a real Stripe (restricted key), Pagar.me and Mercado Pago account and receive a test order (needs the credentials)
+- [ ] C3: on a real Mercado Pago account, confirm the webhook secret signature stays the same after replacing the webhook address with the Postiz one (the connect steps rely on it)
+- [ ] C3: on a real Mercado Pago account, confirm a chargeback (`charged_back`) arrives as a status change and is counted as a full refund
+- [ ] C3: run ESLint on the changed files (the repo's ESLint 8.57 config fails to load here: circular JSON in the react plugin config)
 
 ## Known open items (accepted, can wait)
 
@@ -158,4 +161,11 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C2: one hour's pulls share one workflow history (~51k events ceiling, about 15k deployments).
 - C2: paused and off-limit deployments are pulled every hour forever.
 - C3: whoever has a Pagar.me or lead-source address can send false orders or leads (Pagar.me v5 documents no signature).
-- C3: a Stripe merchant who does not use Stripe Checkout is not tracked.
+- C3: a sales or lead hook that receives malformed JSON gets a 400 from the body parser (before Postiz code runs).
+- C3: the hook endpoints answer 200 even when saving fails for a moment (DB down), so the gateway does not retry; a lost order only lowers ROAS, never inflates it.
+- C3: two connects of the same organization at the same moment can race (both pass the "already has a sales source" check).
+- C3: if saving the Stripe source fails after Postiz created the webhook endpoint, the endpoint is left on the merchant's Stripe account.
+- C3: the hook address (Pagar.me, Mercado Pago, lead source) is shown only in the connect dialog; losing it means disconnecting and connecting again.
+- C3: an open LOSING_MONEY alert keeps the numbers it was raised with (after a pause and resume the old numbers show again) — candidate fix in C4.
+- C3: the hook endpoints have no rate limit of their own.
+- C3: Stripe subscription refunds, Pagar.me partial refunds and zero-decimal currencies on #24 are handled only in the simple cases.
