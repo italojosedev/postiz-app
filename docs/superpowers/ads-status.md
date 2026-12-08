@@ -14,8 +14,8 @@ Last update: 2026-12-08
 | C1 | Meta and Google Ads: connect an account, publish, pause, resume, budget; Connections and Platforms screens | Done, merged into `dev` (`97cd9a23`). Plan: `docs/superpowers/plans/2026-12-06-ads-c1-platforms.md` |
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
-| C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done on `feat/ads-c4-alerts`, final review clean, waiting for the merge into `dev`. Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
-| C5 | V2 proposals | Not started |
+| C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
+| C5 | V2 proposals | Planned on `feat/ads-c5-v2`, waiting for approval. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
 | C6 | Approvals reads ad campaigns | Not started |
 
 ## C4 tasks (branch `feat/ads-c4-alerts`)
@@ -124,6 +124,8 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
   every part that needs one is marked "real QA pending".
 - Order: C1 → C2 → C3 → C4 → C5 → C6 (user decision, 2026-12-06).
 - C4 Telegram (user decision, 2026-12-07): a separate "Postiz Ads" bot (`TELEGRAM_ADS_TOKEN`, `TELEGRAM_ADS_BOT_NAME`) on a webhook, because the existing bot connects channels by polling and Telegram allows only one of the two per bot.
+- C4 in-app notifications (user decision, 2026-12-08): no money in the bell, because notifications are org-wide and on the public API; the numbers go to Telegram only.
+- C5 video cut (user decision, 2026-12-08): a cut job of the organization's local render worker on the public API (list the cuts, upload the file into Media, report a failure). The server does not cut video (no ffmpeg).
 - C3 connections (user decision, 2026-12-07): Stripe with a restricted key (Postiz creates the webhook); Pagar.me with a secret webhook URL only; Mercado Pago with the merchant's access token, its webhook secret signature and the Postiz URL pasted in "Suas integrações".
 
 ## Waiting on the user (credentials, needed only for real QA and production)
