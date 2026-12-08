@@ -51,6 +51,12 @@ export const brandRefusal = (err: unknown) => {
     throw err;
   }
 
+  if (err.getStatus() === 403) {
+    return {
+      error: `This Postiz user does not have the Brand Editor right in this organization. An admin can grant it in the Brand Hub (Brand Editors) at ${process.env.FRONTEND_URL}/brand, or an admin can make the change.`,
+    };
+  }
+
   const response = err.getResponse() as {
     errors?: { path: string; message: string }[];
   };

@@ -39,7 +39,7 @@ Without "id" it creates a product (active unless "active" is false), at most ${M
 With the "id" of an existing product it replaces its name, description and value proposition, so send them all (a description left out is cleared); "landingUrl" left out keeps the stored page, and "active" is changed only when given.
 Product images cannot be added here: the client uploads them in the Brand Hub.
 Show the client the product and get their agreement before saving it.
-Only a member with the Brand Editor right can save it. The result is { saved } with the product as stored, or { error } explaining why nothing was saved.
+Only a member with the Brand Editor right can save it. The result is { saved } with the product as stored, or { error } explaining why nothing was saved, except when an update saved the fields but could not change "active": then the error says so.
 `,
       inputSchema: z.object({
         id: z
@@ -81,6 +81,7 @@ Only a member with the Brand Editor right can save it. The result is { saved } w
         }
 
         const { organizationId, userId } = writer;
+        let product;
         try {
           if (!id) {
             return {
@@ -92,25 +93,37 @@ Only a member with the Brand Editor right can save it. The result is { saved } w
             };
           }
 
-          const product = await this._brandHubService.updateProduct(
+          product = await this._brandHubService.updateProduct(
             organizationId,
             userId,
             id,
             input.body
           );
-          return {
-            saved:
-              input.body.active === undefined
-                ? product
-                : await this._brandHubService.setProductActive(
-                    organizationId,
-                    userId,
-                    id,
-                    input.body.active
-                  ),
-          };
         } catch (err) {
           return brandRefusal(err);
+        }
+
+        if (input.body.active === undefined) {
+          return { saved: product };
+        }
+
+        // a second write: the fields above are already saved
+        try {
+          return {
+            saved: await this._brandHubService.setProductActive(
+              organizationId,
+              userId,
+              id,
+              input.body.active
+            ),
+          };
+        } catch (err) {
+          const { error } = brandRefusal(err);
+          return {
+            error: `The name, description and value proposition of the product were saved, but it was not ${
+              input.body.active ? 'activated' : 'deactivated'
+            }: ${error}`,
+          };
         }
       },
     });

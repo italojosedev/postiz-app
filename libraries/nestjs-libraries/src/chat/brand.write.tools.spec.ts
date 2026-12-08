@@ -28,6 +28,8 @@ const BACKEND = 'https://api.example.com';
 
 const NO_USER = `Writing the brand needs a Postiz user: connect Claude with the OAuth connector (Settings > Connectors > add custom connector) or edit it in the Brand Hub at ${FRONTEND}/brand.`;
 
+const NOT_EDITOR = `This Postiz user does not have the Brand Editor right in this organization. An admin can grant it in the Brand Hub (Brand Editors) at ${FRONTEND}/brand, or an admin can make the change.`;
+
 const VALUE_PROPOSITION = '- Bakeries lose orders when the oven breaks';
 
 const svg = (label: string) =>
@@ -188,7 +190,7 @@ describe('brand writing tools', () => {
         expect(
           await call(tools[key], inputs[key], ctx.a.id, ctx.a.user),
           key
-        ).toEqual({ error: 'Forbidden' });
+        ).toEqual({ error: NOT_EDITOR });
       }
       await expectNothingSaved(ctx.a.id);
 
@@ -210,7 +212,7 @@ describe('brand writing tools', () => {
         expect(
           await call(tools[key], inputs[key], ctx.a.id, ctx.a.disabledAdmin),
           key
-        ).toEqual({ error: 'Forbidden' });
+        ).toEqual({ error: NOT_EDITOR });
       }
       await expectNothingSaved(ctx.a.id);
     });
@@ -218,7 +220,7 @@ describe('brand writing tools', () => {
     it('refuses an admin of another Organization', async () => {
       expect(
         await call(tools.voice, inputs.voice, ctx.a.id, ctx.b.admin)
-      ).toEqual({ error: 'Forbidden' });
+      ).toEqual({ error: NOT_EDITOR });
       await expectNothingSaved(ctx.a.id);
     });
   });
@@ -433,6 +435,38 @@ describe('brand writing tools', () => {
 
       expect(out.error).toContain('name: Use at most 100 characters.');
       await expectNothingSaved(ctx.a.id);
+    });
+
+    it('says the fields were saved when only the active change is refused', async () => {
+      // close to the export cap, so activating a big product goes over it
+      await ctx.service.saveBrandVoice(
+        ctx.a.id,
+        ctx.a.admin,
+        'a'.repeat(59700)
+      );
+      const inactive = await ctx.service.createProduct(ctx.a.id, ctx.a.admin, {
+        name: 'Big',
+        valueProposition: VALUE_PROPOSITION,
+        active: false,
+      });
+
+      const out = await call(
+        tools.product,
+        {
+          id: inactive.id,
+          name: 'Big Renamed',
+          valueProposition: '- ' + 'p'.repeat(400),
+          active: true,
+        },
+        ctx.a.id,
+        ctx.a.admin
+      );
+
+      expect(out.error).toMatch(
+        /^The name, description and value proposition of the product were saved, but it was not activated: The context export would have [\d,]+ characters\. The limit is 60,000\.$/
+      );
+      const [listed] = await ctx.service.getProducts(ctx.a.id);
+      expect(listed).toMatchObject({ name: 'Big Renamed', active: false });
     });
 
     it('refuses to update a product of another Organization', async () => {
