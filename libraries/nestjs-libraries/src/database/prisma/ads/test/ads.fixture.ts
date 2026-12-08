@@ -1,4 +1,6 @@
 import {
+  AdAssetKind,
+  AdAuthor,
   AdCampaignStatus,
   AdCurrency,
   AdMatch,
@@ -17,6 +19,7 @@ import {
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
 import { AdsMetricsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.metrics.repository';
 import { AdsSalesRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sales.repository';
+import { AdsProposalRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.repository';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 export interface FixtureOrg {
@@ -88,6 +91,7 @@ export interface AdsOrgs {
   repository: AdsRepository;
   metrics: AdsMetricsRepository;
   sales: AdsSalesRepository;
+  proposals: AdsProposalRepository;
   a: FixtureOrg;
   b: FixtureOrg;
   seedMedia: (orgId: string, type: 'image' | 'video') => Promise<string>;
@@ -108,6 +112,11 @@ export interface AdsOrgs {
     overrides?: { deleted?: boolean }
   ) => Promise<string>;
   seedLead: (sourceId: string, seed: LeadSeed) => Promise<string>;
+  seedVersionRows: (
+    campaignId: string,
+    version: number,
+    rows: { copies: string[]; mediaIds: string[] }
+  ) => Promise<{ copyIds: string[]; assetIds: string[] }>;
   cleanup: () => Promise<void>;
 }
 
@@ -124,6 +133,7 @@ export const buildAds = (prisma: PrismaService) =>
     new PrismaRepository<'adAccount'>(prisma),
     new PrismaRepository<'adDeployment'>(prisma),
     new PrismaRepository<'adAlert'>(prisma),
+    new PrismaRepository<'adProposal'>(prisma),
     new PrismaTransaction(prisma)
   );
 
@@ -131,6 +141,13 @@ export const buildAdsMetrics = (prisma: PrismaService) =>
   new AdsMetricsRepository(
     new PrismaRepository<'adMetricHour'>(prisma),
     new PrismaRepository<'adDeployment'>(prisma),
+    new PrismaTransaction(prisma)
+  );
+
+export const buildAdsProposals = (prisma: PrismaService) =>
+  new AdsProposalRepository(
+    new PrismaRepository<'adProposal'>(prisma),
+    new PrismaRepository<'adAsset'>(prisma),
     new PrismaTransaction(prisma)
   );
 
@@ -430,6 +447,48 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
     return id;
   };
 
+  // Copies and assets of another version of a campaign, as a proposal writes
+  // them: enabled and not pending
+  const seedVersionRows = async (
+    campaignId: string,
+    version: number,
+    rows: { copies: string[]; mediaIds: string[] }
+  ) => {
+    const copyIds: string[] = [];
+    for (const [position, text] of rows.copies.entries()) {
+      const { id } = await prisma.adCopy.create({
+        data: {
+          adCampaignId: campaignId,
+          version,
+          position,
+          name: `V${version} ${text}`,
+          text,
+          author: AdAuthor.AI,
+          originalAiText: text,
+        },
+        select: { id: true },
+      });
+      copyIds.push(id);
+    }
+    const assetIds: string[] = [];
+    for (const [position, mediaId] of rows.mediaIds.entries()) {
+      const { id } = await prisma.adAsset.create({
+        data: {
+          adCampaignId: campaignId,
+          version,
+          position,
+          label: `V${version} asset ${position}`,
+          mediaId,
+          kind: AdAssetKind.IMAGE,
+        },
+        select: { id: true },
+      });
+      assetIds.push(id);
+    }
+
+    return { copyIds, assetIds };
+  };
+
   try {
     const a = await createOrg(prisma, 'a', orgIds, userIds);
     const b = await createOrg(prisma, 'b', orgIds, userIds);
@@ -441,6 +500,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
       repository: buildAds(prisma),
       metrics: buildAdsMetrics(prisma),
       sales: buildAdsSales(prisma),
+      proposals: buildAdsProposals(prisma),
       a,
       b,
       seedMedia,
@@ -451,6 +511,7 @@ export const createAdsOrgs = async (): Promise<AdsOrgs> => {
       seedOrder,
       seedLeadSource,
       seedLead,
+      seedVersionRows,
       cleanup,
     };
   } catch (err) {

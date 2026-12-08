@@ -2203,6 +2203,7 @@ model AdCampaign {
   metrics                 AdMetricHour[]
   orders                  AdOrder[]
   leads                   AdLead[]
+  proposals               AdProposal[]
 
   @@index([organizationId])
   @@index([status])
@@ -2427,6 +2428,56 @@ model AdVariant {
   @@unique([adCampaignId, code])
   @@index([copyId])
   @@index([assetId])
+}
+
+enum AdProposalStatus {
+  WORKING
+  ON_HOLD
+  STOPPED
+  READY
+  DISCARDED
+  APPROVED
+}
+
+// C5: the next version of a campaign the agent proposes. Open while WORKING,
+// ON_HOLD, STOPPED or READY; a campaign has at most one open proposal
+model AdProposal {
+  id                    String           @id @default(uuid())
+  organizationId        String
+  adCampaignId          String
+  // the version it proposes: campaign.version + 1
+  version               Int
+  status                AdProposalStatus @default(WORKING)
+  // new per run; activities of an older run change nothing
+  runId                 String
+  // AdProposalStep[]
+  steps                 Json             @default("[]")
+  // AdProposalFailure
+  failure               Json?
+  // AdProposalResults
+  results               Json?
+  // AdProposalFinding[]
+  findings              Json             @default("[]")
+  // AdProposalPlan
+  plan                  Json?
+  // AdProposalPart[]
+  parts                 Json             @default("[]")
+  // AdProposalCut
+  cut                   Json?
+  // the last "tell the agent what to change"
+  note                  String?
+  dailyBudgetCents      Int
+  agentDailyBudgetCents Int?
+  startedById           String?
+  editedByIds           String[]
+  decidedById           String?
+  decidedAt             DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  adCampaign            AdCampaign       @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@index([adCampaignId, status])
+  @@index([organizationId, status])
 }
 
 enum SalesStage {

@@ -1513,7 +1513,14 @@ export class AdsService {
       : {};
 
     return rows.map((row) => {
-      const locked = new Set(row.variants.map(({ copyId }) => copyId));
+      // C5-2: the campaign's own rows are the ones of its version; the rows
+      // of a higher version belong to its open proposal
+      const ofVersion = <T extends { version: number }>(items: T[]) =>
+        items.filter(({ version }) => version === row.version);
+      const copies = ofVersion(row.copies);
+      const assets = ofVersion(row.assets);
+      const variants = ofVersion(row.variants);
+      const locked = new Set(variants.map(({ copyId }) => copyId));
 
       return {
         id: row.id,
@@ -1543,7 +1550,7 @@ export class AdsService {
         startedAt: row.startedAt,
         endedAt: row.endedAt,
         createdAt: row.createdAt,
-        copies: row.copies.map((copy) => ({
+        copies: copies.map((copy) => ({
           id: copy.id,
           name: copy.name,
           text: copy.text,
@@ -1554,7 +1561,7 @@ export class AdsService {
           pending: copy.pending,
           locked: locked.has(copy.id),
         })),
-        assets: row.assets.map((asset) => ({
+        assets: assets.map((asset) => ({
           id: asset.id,
           label: asset.label,
           mediaId: asset.mediaId,
@@ -1565,7 +1572,7 @@ export class AdsService {
           enabled: asset.enabled,
           pending: asset.pending,
         })),
-        variants: row.variants.map(({ id, code, copyId, assetId }) => ({
+        variants: variants.map(({ id, code, copyId, assetId }) => ({
           id,
           code,
           copyId,
@@ -1573,8 +1580,8 @@ export class AdsService {
         })),
         hasPendingChanges:
           row.pendingDailyBudgetCents !== null ||
-          row.copies.some(({ pending }) => pending) ||
-          row.assets.some(({ pending }) => pending),
+          copies.some(({ pending }) => pending) ||
+          assets.some(({ pending }) => pending),
         metrics: null,
         brief: row.brief,
         draft: this._draftView(row, names),

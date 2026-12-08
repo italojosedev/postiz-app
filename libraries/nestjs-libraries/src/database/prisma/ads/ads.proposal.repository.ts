@@ -1,0 +1,530 @@
+import {
+  PrismaRepository,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import { Injectable } from '@nestjs/common';
+import { AdAuthor, AdPlatform, AdProposalStatus, Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import {
+  AD_PROPOSAL_OPEN_STATUSES,
+  assetKindOf,
+  assetLabel,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
+import { AdSyncErrorReason } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.interface';
+
+// C5-4: the steps of a proposal, set at start and never reordered
+export type AdProposalStepKey = 'OFF' | 'READ' | 'COPIES' | 'CUT' | 'LIMITS';
+
+// AdProposal.steps. at (ISO) is when the step last changed; params are what
+// its line on screen says (nativeType, reason, tries, written, total, over)
+export interface AdProposalStep {
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  state: 'NEXT' | 'RUNNING' | 'DONE' | 'FAILED' | 'SKIPPED';
+  at: string | null;
+  tries: number;
+  params: Record<string, string | number>;
+}
+
+export type AdProposalFailReason =
+  | AdSyncErrorReason
+  | 'WORKER_OFFLINE'
+  | 'WORKER_FAILED'
+  | 'TIMEOUT'
+  | 'UNAVAILABLE';
+
+// AdProposal.failure: step is 1-based, as people see it
+export interface AdProposalFailure {
+  step: number;
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  reason: AdProposalFailReason;
+  at: string;
+}
+
+// C5-7, AdProposal.parts: what each row of the proposed version comes from.
+// id is the row of the proposed version, fromId the row of the version it
+// replaces (null for a new one)
+export interface AdProposalPart {
+  kind: 'COPY' | 'ASSET';
+  id: string;
+  fromId: string | null;
+  replaces: boolean;
+}
+
+// C5-8, AdProposal.cut: the video the local render worker cuts
+export interface AdProposalCut {
+  fromAssetId: string;
+  label: string;
+  seconds: number;
+  replaces: string | null;
+  state: 'WAITING' | 'DONE' | 'FAILED';
+  requestedAt: string;
+  mediaId: string | null;
+  tries: number;
+}
+
+// C5-5, AdProposal.results: the whole run of the version it replaces, from
+// and to ISO; money in minor units of the organization currency
+export interface AdProposalResults {
+  from: string;
+  to: string;
+  days: number;
+  variants: number;
+  platforms: number;
+  spentCents: number;
+  revenueCents: number;
+  purchases: number;
+  roas: number | null;
+}
+
+// C5-5, AdProposal.findings: what the agent read
+export interface AdProposalFinding {
+  title: string;
+  body: string;
+  evidence: string;
+}
+
+// C5-5, AdProposal.plan: what the agent decided, as the server allowed it.
+// dailyBudget is in major units, null keeps the budget
+export interface AdProposalPlan {
+  copies: {
+    name: string;
+    action: 'KEEP' | 'REWRITE' | 'REPLACE';
+    newName: string | null;
+    reason: string;
+  }[];
+  assets: { label: string; action: 'KEEP' | 'DROP' }[];
+  cut: { from: string; seconds: number; replaces: string | null } | null;
+  dailyBudget: number | null;
+  rationale: string;
+}
+
+// What a new proposal starts with
+export interface AdProposalInput {
+  organizationId: string;
+  adCampaignId: string;
+  version: number;
+  runId: string;
+  steps: AdProposalStep[];
+  dailyBudgetCents: number;
+  agentDailyBudgetCents: number | null;
+  startedById: string | null;
+}
+
+// A copy of the proposed version and the part it is
+export interface AdProposalCopyInput {
+  name: string;
+  text: string;
+  author: AdAuthor;
+  authorId: string | null;
+  originalAiText: string | null;
+  fromId: string | null;
+  replaces: boolean;
+}
+
+// An asset of the proposed version and the part it is. A kept one (fromId and
+// not replaces) keeps the label and position of its row; any other comes
+// after every asset of the campaign
+export interface AdProposalAssetInput {
+  mediaId: string;
+  fromId: string | null;
+  replaces: boolean;
+}
+
+// The JSON columns are read as stored: cast them to the types above
+const proposalSelect = {
+  id: true,
+  organizationId: true,
+  adCampaignId: true,
+  version: true,
+  status: true,
+  runId: true,
+  steps: true,
+  failure: true,
+  results: true,
+  findings: true,
+  plan: true,
+  parts: true,
+  cut: true,
+  note: true,
+  dailyBudgetCents: true,
+  agentDailyBudgetCents: true,
+  startedById: true,
+  editedByIds: true,
+  decidedById: true,
+  decidedAt: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.AdProposalSelect;
+
+export type AdProposalRow = Prisma.AdProposalGetPayload<{
+  select: typeof proposalSelect;
+}>;
+
+@Injectable()
+export class AdsProposalRepository {
+  constructor(
+    private _proposal: PrismaRepository<'adProposal'>,
+    private _asset: PrismaRepository<'adAsset'>,
+    private _transaction: PrismaTransaction
+  ) {}
+
+  // null when the campaign already has an open proposal
+  create(data: AdProposalInput) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const open = await tx.adProposal.findFirst({
+        where: {
+          adCampaignId: data.adCampaignId,
+          status: { in: AD_PROPOSAL_OPEN_STATUSES },
+        },
+        select: { id: true },
+      });
+      if (open) {
+        return null;
+      }
+
+      return tx.adProposal.create({
+        data: {
+          ...data,
+          steps: data.steps as unknown as Prisma.InputJsonValue,
+        },
+        select: proposalSelect,
+      });
+    });
+  }
+
+  open(campaignId: string) {
+    return this._proposal.model.adProposal.findFirst({
+      where: {
+        adCampaignId: campaignId,
+        status: { in: AD_PROPOSAL_OPEN_STATUSES },
+      },
+      select: proposalSelect,
+    });
+  }
+
+  byId(id: string) {
+    return this._proposal.model.adProposal.findUnique({
+      where: { id },
+      select: proposalSelect,
+    });
+  }
+
+  // Conditional on the current status: false means somebody changed it first
+  async transition(
+    id: string,
+    from: AdProposalStatus[],
+    data: Prisma.AdProposalUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._proposal.model.adProposal.updateMany({
+      where: { id, status: { in: from } },
+      data,
+    });
+
+    return count > 0;
+  }
+
+  // One step in place of the one at index (0-based), only while the proposal
+  // is WORKING in this run and as it was read: false means nothing was written
+  saveStep(id: string, runId: string, index: number, step: AdProposalStep) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const proposal = await tx.adProposal.findFirst({
+        where: { id, runId, status: AdProposalStatus.WORKING },
+        select: { steps: true, updatedAt: true },
+      });
+      const steps = proposal?.steps as unknown as AdProposalStep[] | undefined;
+      if (!proposal || !steps?.[index]) {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({
+        where: {
+          id,
+          runId,
+          status: AdProposalStatus.WORKING,
+          updatedAt: proposal.updatedAt,
+        },
+        data: {
+          steps: steps.map((item, at) =>
+            at === index ? step : item
+          ) as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return count > 0;
+    });
+  }
+
+  // Only while the proposal is WORKING in this run: false means nothing was
+  // written
+  async update(
+    id: string,
+    runId: string,
+    data: Prisma.AdProposalUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._proposal.model.adProposal.updateMany({
+      where: { id, runId, status: AdProposalStatus.WORKING },
+      data,
+    });
+
+    return count > 0;
+  }
+
+  // A copy of the proposed version (after its other copies) and its part, in
+  // one transaction, only while the proposal is WORKING in this run. The id
+  // of the new row, null when nothing was written
+  writeCopy(
+    id: string,
+    runId: string,
+    campaignId: string,
+    version: number,
+    row: AdProposalCopyInput
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const copyId = randomUUID();
+      const claimed = await this._addPart(tx, id, runId, campaignId, version, {
+        kind: 'COPY',
+        id: copyId,
+        fromId: row.fromId,
+        replaces: row.replaces,
+      });
+      if (!claimed) {
+        return null;
+      }
+
+      const last = await tx.adCopy.aggregate({
+        where: { adCampaignId: campaignId, version, deletedAt: null },
+        _max: { position: true },
+      });
+      await tx.adCopy.create({
+        data: {
+          id: copyId,
+          adCampaignId: campaignId,
+          version,
+          position: (last._max.position ?? -1) + 1,
+          name: row.name,
+          text: row.text,
+          author: row.author,
+          authorId: row.authorId,
+          originalAiText: row.originalAiText,
+        },
+        select: { id: true },
+      });
+
+      return copyId;
+    });
+  }
+
+  // An asset of the proposed version and its part, like writeCopy. The file
+  // must be one of the organization's
+  writeAsset(
+    id: string,
+    runId: string,
+    campaignId: string,
+    version: number,
+    row: AdProposalAssetInput
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const assetId = randomUUID();
+      const claimed = await this._addPart(tx, id, runId, campaignId, version, {
+        kind: 'ASSET',
+        id: assetId,
+        fromId: row.fromId,
+        replaces: row.replaces,
+      });
+      if (!claimed) {
+        return null;
+      }
+
+      const media = await tx.media.findFirst({
+        where: {
+          id: row.mediaId,
+          organizationId: claimed.organizationId,
+          deletedAt: null,
+        },
+        select: { path: true },
+      });
+      if (!media) {
+        throw new Error('Media not found');
+      }
+      const kind = assetKindOf(media.path);
+
+      const kept =
+        row.fromId && !row.replaces
+          ? await tx.adAsset.findFirst({
+              where: { id: row.fromId, adCampaignId: campaignId },
+              select: { position: true, label: true },
+            })
+          : null;
+      let place = kept;
+      if (!place) {
+        const last = await tx.adAsset.aggregate({
+          where: { adCampaignId: campaignId, deletedAt: null },
+          _max: { position: true },
+        });
+        const position = (last._max.position ?? -1) + 1;
+        place = { position, label: assetLabel(kind, position) };
+      }
+
+      await tx.adAsset.create({
+        data: {
+          id: assetId,
+          adCampaignId: campaignId,
+          version,
+          position: place.position,
+          label: place.label,
+          mediaId: row.mediaId,
+          kind,
+        },
+        select: { id: true },
+      });
+
+      return assetId;
+    });
+  }
+
+  // The rows of a proposed version are soft-deleted; never the ones of the
+  // version the campaign runs, or an older one
+  async removeRows(campaignId: string, version: number) {
+    const where = {
+      adCampaignId: campaignId,
+      version,
+      deletedAt: null as null,
+      adCampaign: { version: { lt: version } },
+    };
+    await this._transaction.model.$transaction(async (tx) => {
+      await tx.adCopy.updateMany({ where, data: { deletedAt: new Date() } });
+      await tx.adAsset.updateMany({ where, data: { deletedAt: new Date() } });
+    });
+  }
+
+  // C5-8: the cuts the render worker of the organization has to do, with the
+  // path of the video each one is cut from
+  async cutsWaiting(orgId: string) {
+    const proposals = await this._proposal.model.adProposal.findMany({
+      where: {
+        organizationId: orgId,
+        status: AdProposalStatus.WORKING,
+        cut: { not: Prisma.DbNull },
+      },
+      select: {
+        id: true,
+        cut: true,
+        adCampaign: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const waiting = proposals.flatMap(({ id, cut, adCampaign }) => {
+      const stored = cut as unknown as AdProposalCut;
+
+      return stored.state === 'WAITING'
+        ? [{ id, campaignName: adCampaign.name, cut: stored }]
+        : [];
+    });
+    if (!waiting.length) {
+      return [];
+    }
+
+    const assets = await this._asset.model.adAsset.findMany({
+      where: {
+        id: { in: waiting.map(({ cut }) => cut.fromAssetId) },
+        adCampaign: { organizationId: orgId },
+      },
+      select: { id: true, media: { select: { path: true } } },
+    });
+    const paths = new Map(assets.map(({ id, media }) => [id, media.path]));
+
+    return waiting.flatMap((item) => {
+      const videoPath = paths.get(item.cut.fromAssetId);
+
+      return videoPath ? [{ ...item, videoPath }] : [];
+    });
+  }
+
+  // The worker uploaded the cut. false when it is not WAITING for this
+  // organization
+  finishCut(orgId: string, proposalId: string, mediaId: string) {
+    return this._endCut(orgId, proposalId, { state: 'DONE', mediaId });
+  }
+
+  failCut(orgId: string, proposalId: string) {
+    return this._endCut(orgId, proposalId, { state: 'FAILED' });
+  }
+
+  private _endCut(
+    orgId: string,
+    proposalId: string,
+    data: Pick<AdProposalCut, 'state'> & Partial<AdProposalCut>
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const proposal = await tx.adProposal.findFirst({
+        where: {
+          id: proposalId,
+          organizationId: orgId,
+          status: AdProposalStatus.WORKING,
+        },
+        select: { cut: true, updatedAt: true },
+      });
+      const cut = proposal?.cut as unknown as AdProposalCut | null | undefined;
+      if (!proposal || cut?.state !== 'WAITING') {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({
+        where: {
+          id: proposalId,
+          organizationId: orgId,
+          status: AdProposalStatus.WORKING,
+          updatedAt: proposal.updatedAt,
+        },
+        data: { cut: { ...cut, ...data } as unknown as Prisma.InputJsonValue },
+      });
+
+      return count > 0;
+    });
+  }
+
+  // The claim of a row write: the part is added only while the proposal is
+  // WORKING in this run, for this campaign and version, and as it was read.
+  // null means nothing was written
+  private async _addPart(
+    tx: Prisma.TransactionClient,
+    id: string,
+    runId: string,
+    campaignId: string,
+    version: number,
+    part: AdProposalPart
+  ) {
+    const proposal = await tx.adProposal.findFirst({
+      where: {
+        id,
+        runId,
+        status: AdProposalStatus.WORKING,
+        adCampaignId: campaignId,
+        version,
+      },
+      select: { organizationId: true, parts: true, updatedAt: true },
+    });
+    if (!proposal) {
+      return null;
+    }
+
+    const { count } = await tx.adProposal.updateMany({
+      where: {
+        id,
+        runId,
+        status: AdProposalStatus.WORKING,
+        updatedAt: proposal.updatedAt,
+      },
+      data: {
+        parts: [
+          ...(proposal.parts as unknown as AdProposalPart[]),
+          part,
+        ] as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return count > 0 ? { organizationId: proposal.organizationId } : null;
+  }
+}

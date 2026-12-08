@@ -15,8 +15,21 @@ Last update: 2026-12-08
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
-| C5 | V2 proposals | Planned on `feat/ads-c5-v2`, waiting for approval. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
+| C5 | V2 proposals | In progress on `feat/ads-c5-v2`. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
 | C6 | Approvals reads ad campaigns | Not started |
+
+## C5 tasks (branch `feat/ads-c5-v2`)
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | Data model, version scoping and the proposal repository | Done, review pending | |
+| 2 | Starting a proposal and turning V1 off | Not started | |
+| 3 | Proposal alerts in the app and on Telegram | Not started | |
+| 4 | Reading V1, the agent's plan, the copies and the limits | Not started | |
+| 5 | Cutting a video on the local render worker | Not started | |
+| 6 | The proposal view, editing and approving | Not started | |
+| 7 | Starting V2 and following the agent (frontend) | Not started | |
+| 8 | Reviewing and editing V2 (frontend) | Not started | |
 
 ## C4 tasks (branch `feat/ads-c4-alerts`)
 
@@ -196,3 +209,4 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C4: zero spend in the window closes an open loss alert as RECOVERED, which also silences the next one for up to 48 h.
 - C4: a retried hourly loss check that crosses an hour boundary can write a second open alert for the same campaign (a duplicate Telegram message and an open row nothing closes until the campaign stops). Basing the alert key on the previous alert (`losing-money:<campaign>:<last?.id ?? 'first'>`) would rule it out.
 - C4: the in-app ads notification carries no money (only the title, the campaign, account or organization name and the link), because notifications are org-wide and on the public API (user decision 2026-12-08). The amounts are in Telegram (linked admins only) and on the admin-only screens.
+- C5: `AdsProposalRepository.create` checks for an open proposal inside its transaction, but at the default isolation two creates at the same moment can both pass; the alert claim (`chooseAlert`, Task 2) is what makes two presses create one proposal.

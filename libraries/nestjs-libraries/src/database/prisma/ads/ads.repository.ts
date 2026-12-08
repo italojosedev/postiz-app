@@ -12,6 +12,7 @@ import {
   AdCurrency,
   AdObjective,
   AdPlatform,
+  AdProposalStatus,
   AdSyncStatus,
   Prisma,
   Role,
@@ -289,6 +290,15 @@ export const AD_SPENDING_STATUSES: AdCampaignStatus[] = [
   AdCampaignStatus.ACTIVE,
 ];
 
+// C5-1: the statuses of a proposal that is still open; a campaign has at most
+// one
+export const AD_PROPOSAL_OPEN_STATUSES: AdProposalStatus[] = [
+  AdProposalStatus.WORKING,
+  AdProposalStatus.ON_HOLD,
+  AdProposalStatus.STOPPED,
+  AdProposalStatus.READY,
+];
+
 // C2-9: the statuses a campaign is turned off in on its platforms
 const OFF_STATUSES: AdCampaignStatus[] = [
   AdCampaignStatus.PAUSED,
@@ -332,7 +342,7 @@ const withDrafting = (statuses: AdCampaignStatus[]) =>
     : statuses;
 
 // "Image A", "Video B": the letter comes from the position
-const assetLabel = (kind: AdAssetKind, position: number) =>
+export const assetLabel = (kind: AdAssetKind, position: number) =>
   `${kind === AdAssetKind.VIDEO ? 'Video' : 'Image'} ${String.fromCharCode(
     65 + (position % 26)
   )}`;
@@ -366,6 +376,7 @@ export class AdsRepository {
     private _account: PrismaRepository<'adAccount'>,
     private _deployment: PrismaRepository<'adDeployment'>,
     private _alert: PrismaRepository<'adAlert'>,
+    private _proposal: PrismaRepository<'adProposal'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -706,7 +717,8 @@ export class AdsRepository {
     });
   }
 
-  // One variant per enabled, non-pending copy x asset that has none yet. Codes
+  // One variant per enabled, non-pending copy x asset of the version that has
+  // none yet (C5-2: the rows of another version are never paired). Codes
   // continue the sequence of the version: v-07 after v-06, v2-01 for version 2
   private async _variants(
     tx: Prisma.TransactionClient,
@@ -717,6 +729,7 @@ export class AdsRepository {
       tx.adCopy.findMany({
         where: {
           adCampaignId: id,
+          version,
           enabled: true,
           pending: false,
           deletedAt: null,
@@ -727,6 +740,7 @@ export class AdsRepository {
       tx.adAsset.findMany({
         where: {
           adCampaignId: id,
+          version,
           enabled: true,
           pending: false,
           deletedAt: null,
@@ -795,27 +809,32 @@ export class AdsRepository {
         return false;
       }
 
-      await this._promote(tx, id);
+      await this._promote(tx, id, version);
       await this._variants(tx, id, version);
 
       return true;
     });
   }
 
-  private async _promote(tx: Prisma.TransactionClient, id: string) {
+  private async _promote(
+    tx: Prisma.TransactionClient,
+    id: string,
+    version: number
+  ) {
     await tx.adCopy.updateMany({
-      where: { adCampaignId: id, pending: true, deletedAt: null },
+      where: { adCampaignId: id, version, pending: true, deletedAt: null },
       data: { pending: false },
     });
     await tx.adAsset.updateMany({
-      where: { adCampaignId: id, pending: true, deletedAt: null },
+      where: { adCampaignId: id, version, pending: true, deletedAt: null },
       data: { pending: false },
     });
   }
 
   // The edit of a running campaign: toggles, texts, budget, audience, removed
   // pending items and new pending items, and the variants of what was switched
-  // on, all or nothing. Guarded on the status
+  // on, all or nothing. Only the rows of the campaign's version (C5-2): the
+  // ones of a proposal are never touched. Guarded on the status
   // and on the snapshot that was validated: false means somebody changed it
   // first and nothing was written, otherwise the ids of the new rows
   saveRunning(
@@ -846,13 +865,13 @@ export class AdsRepository {
 
       for (const copy of data.copies) {
         await tx.adCopy.updateMany({
-          where: { id: copy.id, adCampaignId: id },
+          where: { id: copy.id, adCampaignId: id, version },
           data: { name: copy.name, text: copy.text, enabled: copy.enabled },
         });
       }
       for (const asset of data.assets) {
         await tx.adAsset.updateMany({
-          where: { id: asset.id, adCampaignId: id },
+          where: { id: asset.id, adCampaignId: id, version },
           data: { enabled: asset.enabled },
         });
       }
@@ -862,6 +881,7 @@ export class AdsRepository {
         where: {
           id: { in: data.removedCopyIds },
           adCampaignId: id,
+          version,
           pending: true,
         },
         data: { deletedAt: new Date() },
@@ -870,6 +890,7 @@ export class AdsRepository {
         where: {
           id: { in: data.removedAssetIds },
           adCampaignId: id,
+          version,
           pending: true,
         },
         data: { deletedAt: new Date() },
@@ -882,7 +903,7 @@ export class AdsRepository {
       const media = await this.mediaKinds(tx, organizationId, data.newAssets);
 
       const lastCopy = await tx.adCopy.aggregate({
-        where: { adCampaignId: id, deletedAt: null },
+        where: { adCampaignId: id, version, deletedAt: null },
         _max: { position: true },
       });
       const copyIds: string[] = [];
@@ -890,6 +911,7 @@ export class AdsRepository {
         const { id: copyId } = await tx.adCopy.create({
           data: {
             adCampaignId: id,
+            version,
             position: (lastCopy._max.position ?? -1) + 1 + index,
             name: copy.name,
             text: copy.text,
@@ -904,7 +926,7 @@ export class AdsRepository {
       }
 
       const lastAsset = await tx.adAsset.aggregate({
-        where: { adCampaignId: id, deletedAt: null },
+        where: { adCampaignId: id, version, deletedAt: null },
         _max: { position: true },
       });
       const assetIds: string[] = [];
@@ -913,6 +935,7 @@ export class AdsRepository {
         const { id: assetId } = await tx.adAsset.create({
           data: {
             adCampaignId: id,
+            version,
             position,
             mediaId: asset.mediaId,
             kind: media[asset.mediaId],
@@ -932,9 +955,9 @@ export class AdsRepository {
     });
   }
 
-  // The running edit was discarded: what waited is dropped, only while the
-  // status is one of guard.from and the campaign is as it was read: false
-  // means somebody changed it first and nothing was written
+  // The running edit was discarded: what waited in the campaign's version is
+  // dropped, only while the status is one of guard.from and the campaign is as
+  // it was read: false means somebody changed it first and nothing was written
   discardPending(
     id: string,
     guard: { from: AdCampaignStatus[]; expectedUpdatedAt: Date }
@@ -953,12 +976,72 @@ export class AdsRepository {
         return false;
       }
 
+      const { version } = await tx.adCampaign.findUniqueOrThrow({
+        where: { id },
+        select: { version: true },
+      });
       await tx.adCopy.updateMany({
-        where: { adCampaignId: id, pending: true, deletedAt: null },
+        where: { adCampaignId: id, version, pending: true, deletedAt: null },
         data: { deletedAt: new Date() },
       });
       await tx.adAsset.updateMany({
-        where: { adCampaignId: id, pending: true, deletedAt: null },
+        where: { adCampaignId: id, version, pending: true, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+
+      return true;
+    });
+  }
+
+  // C5-1: the proposal of the next version while it is open
+  openProposal(campaignId: string) {
+    return this._proposal.model.adProposal.findFirst({
+      where: {
+        adCampaignId: campaignId,
+        status: { in: AD_PROPOSAL_OPEN_STATUSES },
+      },
+      select: { id: true, status: true, version: true },
+    });
+  }
+
+  // C5-10: the open proposal is DISCARDED and the rows it wrote are
+  // soft-deleted, in one transaction. false when none was open (or somebody
+  // closed it first). Ending its workflow is the caller's
+  discardOpenProposal(campaignId: string) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const proposal = await tx.adProposal.findFirst({
+        where: {
+          adCampaignId: campaignId,
+          status: { in: AD_PROPOSAL_OPEN_STATUSES },
+        },
+        select: { id: true, version: true },
+      });
+      if (!proposal) {
+        return false;
+      }
+
+      const { count } = await tx.adProposal.updateMany({
+        where: { id: proposal.id, status: { in: AD_PROPOSAL_OPEN_STATUSES } },
+        data: { status: AdProposalStatus.DISCARDED },
+      });
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.adCopy.updateMany({
+        where: {
+          adCampaignId: campaignId,
+          version: proposal.version,
+          deletedAt: null,
+        },
+        data: { deletedAt: new Date() },
+      });
+      await tx.adAsset.updateMany({
+        where: {
+          adCampaignId: campaignId,
+          version: proposal.version,
+          deletedAt: null,
+        },
         data: { deletedAt: new Date() },
       });
 

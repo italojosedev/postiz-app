@@ -316,6 +316,67 @@ describe('AdsRepository', () => {
     expect(row?.assets).toHaveLength(1);
   });
 
+  it('version scoping: variants of version 2 are v2-01… and pair only version 2 rows', async () => {
+    const { id } = await ctx.repository.create(
+      ctx.a.id,
+      ctx.a.admin,
+      draft({ copies: draft().copies.slice(0, 2) })
+    );
+    await ctx.prisma.adCampaign.update({
+      where: { id },
+      data: { status: AdCampaignStatus.AWAITING_APPROVAL },
+    });
+    // version 1: 2 copies x 2 assets
+    expect(
+      await ctx.repository.approve(
+        id,
+        [AdCampaignStatus.AWAITING_APPROVAL],
+        { status: AdCampaignStatus.APPROVED },
+        1
+      )
+    ).toBe(true);
+    const v2 = await ctx.seedVersionRows(id, 2, {
+      copies: ['Run smarter', 'Run further'],
+      mediaIds: [image2],
+    });
+    const { updatedAt } = await ctx.prisma.adCampaign.findUniqueOrThrow({
+      where: { id },
+      select: { updatedAt: true },
+    });
+
+    expect(
+      await ctx.repository.approveChanges(
+        id,
+        [AdCampaignStatus.APPROVED],
+        1500,
+        2,
+        updatedAt
+      )
+    ).toBe(true);
+
+    const variants = await ctx.prisma.adVariant.findMany({
+      where: { adCampaignId: id },
+      orderBy: { code: 'asc' },
+      select: { code: true, copyId: true, assetId: true, version: true },
+    });
+    expect(variants.map(({ code, version }) => [code, version])).toEqual([
+      ['v-01', 1],
+      ['v-02', 1],
+      ['v-03', 1],
+      ['v-04', 1],
+      ['v2-01', 2],
+      ['v2-02', 2],
+    ]);
+    expect(
+      variants
+        .filter(({ version }) => version === 2)
+        .map(({ copyId, assetId }) => [copyId, assetId])
+    ).toEqual([
+      [v2.copyIds[0], v2.assetIds[0]],
+      [v2.copyIds[1], v2.assetIds[0]],
+    ]);
+  });
+
   it("orgMedia returns only the org's non-deleted media", async () => {
     const gone = await ctx.seedMedia(ctx.a.id, 'image');
     await ctx.prisma.media.update({
