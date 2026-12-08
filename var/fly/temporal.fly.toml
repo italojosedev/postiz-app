@@ -1,0 +1,47 @@
+# Temporal server for the Fly deployment of the app (see /fly.toml).
+# Private: no [http_service] and no [[services]], so it is reachable only from
+# the other Fly apps of the organization, at impulsa-temporal.internal:7233.
+# Deployed by hand, not by CI, from the repository root (local_path below is
+# resolved from the directory the command runs in):
+#   fly deploy -c var/fly/temporal.fly.toml --ha=false
+# Needs the secret POSTGRES_PWD: the password of the Postgres role "temporal".
+
+app = "impulsa-temporal"
+primary_region = "iad"
+swap_size_mb = 512
+
+[build]
+  image = "temporalio/auto-setup:1.28.1"
+
+# Fly's private network is IPv6 only. Without BIND_ON_IP the image binds to the
+# machine's private IPv4, which other apps cannot reach.
+[experimental]
+  entrypoint = ["/bin/sh", "-c", "BIND_ON_IP=$FLY_PRIVATE_IP exec /etc/temporal/entrypoint.sh autosetup"]
+
+[env]
+  DB = "postgres12"
+  DB_PORT = "5432"
+  POSTGRES_SEEDS = "impulsa-db.internal"
+  POSTGRES_USER = "temporal"
+  DBNAME = "temporal"
+  VISIBILITY_DBNAME = "temporal_visibility"
+  ENABLE_ES = "false"
+  DEFAULT_NAMESPACE = "default"
+  # Postgres visibility allows three Text search attributes per namespace and
+  # the backend registers two of its own (organizationId, postId). The image's
+  # sample attributes would take two of the three slots.
+  SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES = "true"
+  # The database machine is small: keep the connection pools small.
+  SQL_MAX_CONNS = "5"
+  SQL_MAX_IDLE_CONNS = "5"
+  SQL_VIS_MAX_CONNS = "3"
+  SQL_VIS_MAX_IDLE_CONNS = "3"
+  DYNAMIC_CONFIG_FILE_PATH = "/etc/temporal/config/dynamicconfig/production-sql.yaml"
+
+[[files]]
+  guest_path = "/etc/temporal/config/dynamicconfig/production-sql.yaml"
+  local_path = "var/fly/temporal-dynamicconfig.yaml"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
