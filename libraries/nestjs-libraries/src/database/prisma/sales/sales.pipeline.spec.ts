@@ -9,6 +9,7 @@ import {
   createSalesOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
@@ -57,9 +58,10 @@ describe('SalesService pipeline', () => {
       ctx.prospect,
       ctx.sales,
       manager,
-      {} as unknown as TemporalService
+      {} as unknown as TemporalService,
+      {} as IbgeDirectory
     );
-    service = new SalesService(prospect, ctx.sales);
+    service = new SalesService(prospect, ctx.sales, ctx.outreach);
   });
 
   afterAll(async () => {
@@ -166,6 +168,36 @@ describe('SalesService pipeline', () => {
 
     expect(await activities(id, 'WON')).toHaveLength(1);
     expect(await status(move(id, 'WON', 'NEW'))).toBe(409);
+  });
+
+  it('moving a deal to WON stops its sequence and skips its unsent e-mails', async () => {
+    const dealId = await ctx.seedDeal(ctx.a.id);
+    const mailboxId = await ctx.seedMailbox(ctx.a.id, ctx.a.admin);
+    const sequenceId = await ctx.seedSequence(ctx.a.id, ctx.a.admin, 2);
+    const enrollmentId = await ctx.seedEnrollment(ctx.a.id, ctx.a.admin, {
+      dealId,
+      sequenceId,
+      mailboxId,
+    });
+    const messageId = await ctx.seedOutbox(ctx.a.id, {
+      enrollmentId,
+      dealId,
+      mailboxId,
+      status: 'APPROVED',
+    });
+
+    await move(dealId, 'NEW', 'WON');
+
+    expect(
+      await ctx.prisma.salesEnrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+      })
+    ).toMatchObject({ status: 'STOPPED', stoppedReason: 'Deal closed' });
+    expect(
+      await ctx.prisma.salesOutboxMessage.findUniqueOrThrow({
+        where: { id: messageId },
+      })
+    ).toMatchObject({ status: 'SKIPPED', reason: 'Deal closed' });
   });
 
   it('a stage of the other pipeline is 400', async () => {
@@ -297,6 +329,45 @@ describe('SalesService pipeline', () => {
     const [note] = await activities(id, 'NOTE');
     expect(note.body).toBe('Called them');
     expect(note.byId).toBe(ctx.a.user);
+  });
+
+  it('the deal detail carries its active enrollment and null after stop', async () => {
+    const dealId = await ctx.seedDeal(ctx.a.id);
+    expect((await service.deal(ctx.a.id, dealId)).enrollment).toBeNull();
+
+    const mailboxId = await ctx.seedMailbox(ctx.a.id, ctx.a.admin);
+    const sequenceId = await ctx.seedSequence(ctx.a.id, ctx.a.admin, 4);
+    const enrollmentId = await ctx.seedEnrollment(ctx.a.id, ctx.a.admin, {
+      dealId,
+      sequenceId,
+      mailboxId,
+    });
+    await ctx.prisma.salesEnrollment.update({
+      where: { id: enrollmentId },
+      data: { position: 1 },
+    });
+
+    const running = (await service.deal(ctx.a.id, dealId)).enrollment;
+    expect(running).toMatchObject({
+      id: enrollmentId,
+      sequence: { id: sequenceId },
+      position: 2,
+      steps: 4,
+    });
+    expect(Object.keys(running!).sort()).toEqual([
+      'id',
+      'position',
+      'sequence',
+      'steps',
+    ]);
+    // another organization never sees it
+    await expect(status(service.deal(ctx.b.id, dealId))).resolves.toBe(404);
+
+    await ctx.prisma.salesEnrollment.update({
+      where: { id: enrollmentId },
+      data: { status: 'STOPPED' },
+    });
+    expect((await service.deal(ctx.a.id, dealId)).enrollment).toBeNull();
   });
 
   it('createManual with an existing domain reuses the company', async () => {

@@ -9,6 +9,7 @@ import {
   createSalesOrgs,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/test/sales.fixture';
 import { ProspectService } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { SalesService } from '@gitroom/nestjs-libraries/database/prisma/sales/sales.service';
 import { SalesPlanDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.plan.dto';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
@@ -65,9 +66,11 @@ describe('SalesService plans', () => {
         ctx.prospect,
         ctx.sales,
         manager,
-        {} as unknown as TemporalService
+        {} as unknown as TemporalService,
+        {} as IbgeDirectory
       ),
-      ctx.sales
+      ctx.sales,
+      ctx.outreach
     );
   });
 

@@ -21,6 +21,7 @@ import {
   STALE_DAYS,
   WIN_BACK_DAYS,
 } from '@gitroom/nestjs-libraries/database/prisma/sales/prospect.service';
+import { IbgeDirectory } from '@gitroom/nestjs-libraries/prospect-sources/ibge/ibge.directory';
 import { SalesSettingsDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.settings.dto';
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
@@ -54,7 +55,8 @@ describe('ProspectService', () => {
       ctx.prospect,
       ctx.sales,
       manager,
-      {} as TemporalService
+      {} as TemporalService,
+      {} as IbgeDirectory
     );
   });
 

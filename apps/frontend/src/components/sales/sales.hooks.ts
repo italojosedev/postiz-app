@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 
 export type SalesStage =
@@ -29,7 +29,8 @@ export type SalesLostReason =
   | 'NO_ANSWER'
   | 'COMPETITOR'
   | 'NOT_ICP'
-  | 'OTHER';
+  | 'OTHER'
+  | 'OPTED_OUT';
 export type SalesPeriod = 'MONTH' | 'QUARTER';
 export type SalesCandidateShow = 'pending' | 'all' | 'discarded';
 
@@ -55,7 +56,7 @@ export interface UsageMeterView {
   label: string;
   used: number;
   freeCap: number;
-  hardLimit: number;
+  hardLimit: number | null;
   state: 'ok' | 'near' | 'full';
 }
 
@@ -66,6 +67,24 @@ export interface SalesSourcesView {
     updatedAt: string | null;
   };
   usage: UsageMeterView[];
+  // the paid CNPJ sources; their titles label the usage meters
+  cnpjSearch?: {
+    provider: string;
+    title: string;
+    plans: ('free' | 'paid')[];
+    signupUrl: string | null;
+    connected: boolean;
+    status: 'CONNECTED' | 'INVALID' | null;
+    updatedAt: string | null;
+    isDefault: boolean;
+  }[];
+  // the free scraper: offered only when the instance has it, per organization
+  scraper?: {
+    available: boolean;
+    on: boolean;
+    optInAt: string | null;
+    optInBy: string | null;
+  };
 }
 
 export interface SalesSettingsView {
@@ -140,6 +159,13 @@ export interface SalesActivityView {
 
 export interface SalesDealDetailView extends SalesDealView {
   activities: SalesActivityView[];
+  // the sequence the deal is in now, "step position of steps"
+  enrollment: {
+    id: string;
+    sequence: { id: string; name: string };
+    position: number;
+    steps: number;
+  } | null;
 }
 
 export interface SalesContactView {
@@ -270,7 +296,7 @@ export interface SalesEstimate {
     needed: number;
     used: number;
     freeCap: number;
-    hardLimit: number;
+    hardLimit: number | null;
   }[];
   passesFree: boolean;
   passesHard: boolean;
@@ -300,7 +326,7 @@ export interface SalesCandidateView {
   disqualified: FitDisqualified | null;
   review: 'PENDING' | 'ACCEPTED' | 'DISCARDED';
   duplicateOfDealId: string | null;
-  source: 'google' | 'csv';
+  source: 'google' | 'csv' | 'scraper' | 'cnpj';
 }
 
 export interface SalesSuppressionView {
@@ -391,14 +417,279 @@ export interface SalesManualBody {
 }
 
 export interface SalesSearchBody {
-  text: string;
+  mode?: 'places' | 'cnpj';
+  text?: string;
+  provider?: string;
+  cnaes?: string[];
+  municipalityCode?: string;
   limit: number;
   city?: string;
   lat?: number;
   lng?: number;
   radiusKm?: number;
   planId?: string;
-  confirm?: 'continue_on_key';
+  confirm?: 'continue_on_key' | 'use_scraper';
+}
+
+// Mirrors the views of SalesMailboxService, SalesSequenceService,
+// SalesOutboxService, SalesReplyService and SalesPrivacyService
+export type SalesDnsStatus = 'pass' | 'missing' | 'unknown';
+
+export interface SalesMailboxView {
+  id: string;
+  address: string;
+  fromName: string;
+  hosts: {
+    smtpHost: string;
+    smtpPort: number;
+    imapHost: string;
+    imapPort: number;
+  } | null;
+  dailyCap: number;
+  sentToday: number;
+  status: 'ACTIVE' | 'PAUSED' | 'INVALID';
+  statusReason: string | null;
+  dns: {
+    spf: SalesDnsStatus;
+    dkim: SalesDnsStatus;
+    dmarc: SalesDnsStatus;
+    checkedAt: string;
+  } | null;
+  dkimSelector: string | null;
+  bounceRate7d: number;
+  timezone: string;
+  lastPolledAt: string | null;
+}
+
+export interface SalesMailboxSummary {
+  mailboxes: number;
+  sentToday: number;
+  totalCap: number;
+  bounceRate7d: number;
+  repliesToday: number;
+  lastPolledAt: string | null;
+}
+
+export interface SalesMailboxBody {
+  address: string;
+  fromName: string;
+  smtpHost: string;
+  smtpPort: number;
+  imapHost: string;
+  imapPort: number;
+  password: string;
+  dkimSelector?: string;
+}
+
+export interface SalesMailboxUpdateBody {
+  fromName?: string;
+  dailyCap?: number;
+  dkimSelector?: string | null;
+}
+
+export interface SalesSequenceListItem {
+  id: string;
+  name: string;
+  locale: string;
+  planId: string | null;
+  steps: number;
+  activeEnrollments: number;
+  replies: number;
+}
+
+export interface SalesSequenceStepBody {
+  kind: 'EMAIL' | 'TASK';
+  dayOffset: number;
+  subject?: string;
+  body: string;
+  asReply?: boolean;
+}
+
+export interface SalesSequenceBody {
+  name: string;
+  locale: 'pt' | 'en';
+  planId?: string;
+  steps: SalesSequenceStepBody[];
+}
+
+export interface SalesDefaultStep {
+  kind: 'EMAIL' | 'TASK';
+  dayOffset: number;
+  subject: string | null;
+  body: string;
+  asReply: boolean;
+}
+
+export interface SalesSequenceView {
+  id: string;
+  name: string;
+  locale: string;
+  planId: string | null;
+  steps: (SalesSequenceStepBody & {
+    id: string;
+    position: number;
+    subject: string | null;
+    asReply: boolean;
+  })[];
+  warning: string | null;
+}
+
+export interface SalesSequencePreviewStep {
+  position: number;
+  kind: string;
+  dayOffset: number;
+  asReply: boolean;
+  subject: string;
+  body: string;
+  links: string[];
+  missing: string[];
+}
+
+export type SalesEnrollSkipReason =
+  | 'NO_EMAIL'
+  | 'SUPPRESSED'
+  | 'ALREADY_ACTIVE'
+  | 'ALREADY_ENROLLED'
+  | 'CLOSED'
+  | 'NO_MAILBOX'
+  | 'COULD_NOT_START';
+
+export interface SalesEnrollResult {
+  enrolled: string[];
+  skipped: { dealId: string; reason: SalesEnrollSkipReason }[];
+}
+
+export type SalesOutboxState = 'ready' | 'held' | 'blocked';
+
+export interface SalesOutboxFilter {
+  sequenceId?: string;
+  mailboxId?: string;
+  show?: 'ready' | 'held';
+}
+
+export interface SalesOutboxItem {
+  id: string;
+  status: string;
+  state: SalesOutboxState;
+  reason: string | null;
+  missing: string[];
+  sequence: { id: string; name: string };
+  position: number;
+  dayOffset: number | null;
+  asReply: boolean;
+  toEmail: string;
+  subject: string;
+  body: string;
+  edited: boolean;
+  dueAt: string;
+  approvedAt: string | null;
+  contact: { name: string | null };
+  company: { name: string };
+  source: string;
+  legalBasis: string;
+  mailbox: { id: string; address: string } | null;
+}
+
+export interface SalesOutboxView {
+  groups: {
+    sequence: { id: string; name: string };
+    items: SalesOutboxItem[];
+  }[];
+  counts: { ready: number; held: number; blocked: number };
+  kpis: {
+    waiting: number;
+    sentToday: number;
+    totalCap: number;
+    repliesToday: number;
+  };
+}
+
+export type SalesReplyKind =
+  | 'NEW'
+  | 'INTERESTED'
+  | 'NOT_NOW'
+  | 'OPT_OUT'
+  | 'OUT_OF_OFFICE'
+  | 'BOUNCE';
+
+// Copied from SalesReplyService: the days an opt-out detected from words can
+// be undone, and the kinds a person can still classify or link
+export const OPT_OUT_UNDO_DAYS = 7;
+export const REPLY_CLASSIFIABLE: SalesReplyKind[] = [
+  'NEW',
+  'INTERESTED',
+  'NOT_NOW',
+];
+
+export interface SalesReplyFilter {
+  kind?: SalesReplyKind;
+  days?: number;
+}
+
+export interface SalesReplyView {
+  id: string;
+  kind: SalesReplyKind;
+  detected: string | null;
+  fromEmail: string;
+  subject: string;
+  snippet: string;
+  receivedAt: string;
+  mailboxId: string;
+  enrollmentId: string | null;
+  outboxMessageId: string | null;
+  classifiedById: string | null;
+  deal: {
+    id: string;
+    pipeline: SalesPipeline;
+    stage: SalesStage | null;
+    winBackStage: SalesWinBackStage | null;
+  } | null;
+  company: { id: string; name: string } | null;
+  contact: { id: string; name: string | null; legalBasis: string } | null;
+}
+
+export interface SalesReplyDetailView extends SalesReplyView {
+  repliedSubject: string | null;
+  activities: SalesActivityView[];
+}
+
+export interface SalesIbgeMunicipality {
+  code: string;
+  name: string;
+  state: string;
+}
+
+export interface SalesIbgeCnae {
+  code: string;
+  label: string;
+}
+
+export interface SalesPrivacyLookup {
+  email?: string;
+  phone?: string;
+  cnpj?: string;
+  domain?: string;
+}
+
+export interface SalesErasureCounts {
+  companies: number;
+  contacts: number;
+  deals: number;
+  candidates: number;
+  messages: number;
+  replies: number;
+}
+
+export interface SalesErasureView {
+  id: string;
+  kind: 'PERSON' | 'DELETED_ROWS' | 'EVERYTHING';
+  hint: string | null;
+  counts: SalesErasureCounts;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  failure: string | null;
+  by: { name: string | null } | null;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 export type SalesActionResult<T> =
@@ -506,8 +797,98 @@ export const useSalesSuppression = () => {
   return useSWR<SalesSuppressionView[]>('/sales/suppression', load);
 };
 
+export const useMailboxes = () => {
+  const load = useSalesLoad();
+  return useSWR<SalesMailboxView[]>('/sales/mailboxes', load);
+};
+
+// The mailbox actions refresh this key too: it starts with /sales/mailboxes
+export const useMailboxSummary = () => {
+  const load = useSalesLoad();
+  return useSWR<SalesMailboxSummary>('/sales/mailboxes/summary', load);
+};
+
+export const useSequences = () => {
+  const load = useSalesLoad();
+  return useSWR<SalesSequenceListItem[]>('/sales/sequences', load);
+};
+
+export const useSequence = (id?: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesSequenceView>(id ? `/sales/sequences/${id}` : null, load);
+};
+
+// The four starting steps of a new sequence, in its language
+export const useDefaultSequence = (locale: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesDefaultStep[]>(
+    `/sales/sequences/default?locale=${locale}`,
+    load
+  );
+};
+
+export const useSequencePreview = (id?: string, dealId?: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesSequencePreviewStep[]>(
+    id && dealId ? `/sales/sequences/${id}/preview?dealId=${dealId}` : null,
+    load
+  );
+};
+
+export const useOutbox = (filters: SalesOutboxFilter) => {
+  const load = useSalesLoad();
+  const key = `/sales/outbox?${queryOf({ ...filters })}`;
+  return useSWR<SalesOutboxView>(key, load);
+};
+
+export const useReplies = (filters: SalesReplyFilter) => {
+  const load = useSalesLoad();
+  const key = `/sales/replies?${queryOf({ ...filters })}`;
+  return useSWR<SalesReplyView[]>(key, load);
+};
+
+export const useReply = (id?: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesReplyDetailView>(id ? `/sales/replies/${id}` : null, load);
+};
+
+export const useIbgeMunicipalities = (q: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesIbgeMunicipality[]>(
+    q ? `/sales/ibge/municipalities?${queryOf({ q })}` : null,
+    load
+  );
+};
+
+export const useIbgeCnaes = (q: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesIbgeCnae[]>(
+    q ? `/sales/ibge/cnaes?${queryOf({ q })}` : null,
+    load
+  );
+};
+
+// Polls while an erasure is RUNNING, so the history stops once it is done
+export const useErasures = () => {
+  const load = useSalesLoad();
+  return useSWR<SalesErasureView[]>('/sales/privacy/erasures', load, {
+    refreshInterval: (data) =>
+      data?.some((erasure) => erasure.status === 'RUNNING') ? 5000 : 0,
+  });
+};
+
+// The organizations of the user, the same list the organization selector reads
+export const useOrganizations = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return (await fetch('/user/organizations')).json();
+  }, []);
+  return useSWR<{ id: string; name: string }[]>('organizations', load);
+};
+
 export const useSalesActions = () => {
   const fetch = useFetch();
+  const { mutate } = useSWRConfig();
 
   const call = useCallback(
     async <T>(
@@ -533,6 +914,26 @@ export const useSalesActions = () => {
     []
   );
 
+  // A successful action refreshes every list that shows what it changed, so the
+  // counts of the nav follow an approval made in another component
+  const refresh = useCallback(
+    async <T>(
+      result: Promise<SalesActionResult<T>>,
+      ...prefixes: string[]
+    ): Promise<SalesActionResult<T>> => {
+      const done = await result;
+      if (done.ok) {
+        await mutate(
+          (key) =>
+            typeof key === 'string' &&
+            prefixes.some((prefix) => key.startsWith(prefix))
+        );
+      }
+      return done;
+    },
+    [mutate]
+  );
+
   return {
     // superadmin only, outside the Sales guard
     setEnabled: (enabled: boolean) =>
@@ -551,8 +952,11 @@ export const useSalesActions = () => {
     removeGoogleKey: () => call<unknown>('/sales/sources/google', 'DELETE'),
     saveSettings: (body: SalesSettingsView) =>
       call<SalesSettingsView>('/sales/settings', 'PUT', body),
-    estimate: (limit: number) =>
-      call<SalesEstimate>('/sales/searches/estimate', 'POST', { limit }),
+    estimate: (limit: number, provider?: string) =>
+      call<SalesEstimate>('/sales/searches/estimate', 'POST', {
+        limit,
+        ...(provider ? { provider } : {}),
+      }),
     startSearch: (body: SalesSearchBody) =>
       call<SalesStartSearchResult>('/sales/searches', 'POST', body),
     accept: (ids: string[], planId?: string) =>
@@ -603,5 +1007,191 @@ export const useSalesActions = () => {
       call<SalesPlanView>(`/sales/plans/${id}`, 'PUT', body),
     deletePlan: (id: string) =>
       call<{ deleted: true }>(`/sales/plans/${id}`, 'DELETE'),
+    saveSourceKey: (provider: string, apiKey: string) =>
+      refresh(
+        call<unknown>(`/sales/sources/keys/${provider}`, 'PUT', { apiKey }),
+        '/sales/sources'
+      ),
+    testSourceKey: (provider: string) =>
+      refresh(
+        call<SalesSourcesView & { reason: string | null }>(
+          `/sales/sources/keys/${provider}/test`,
+          'POST'
+        ),
+        '/sales/sources'
+      ),
+    removeSourceKey: (provider: string) =>
+      refresh(
+        call<unknown>(`/sales/sources/keys/${provider}`, 'DELETE'),
+        '/sales/sources'
+      ),
+    setCnpjProvider: (provider: string | null) =>
+      refresh(
+        call<unknown>('/sales/settings/cnpj-provider', 'PUT', { provider }),
+        '/sales/sources',
+        '/sales/settings'
+      ),
+    setScraper: (on: boolean) =>
+      refresh(
+        call<unknown>('/sales/sources/scraper', 'PUT', { on }),
+        '/sales/sources'
+      ),
+    findPerson: (body: SalesPrivacyLookup) =>
+      call<{ counts: SalesErasureCounts; hints: string[] }>(
+        '/sales/privacy/find',
+        'POST',
+        body
+      ),
+    erasePerson: (body: SalesPrivacyLookup) =>
+      refresh(
+        call<{ id: string; counts: SalesErasureCounts }>(
+          '/sales/privacy/erase-person',
+          'POST',
+          body
+        ),
+        '/sales/privacy'
+      ),
+    startErase: (kind: 'DELETED_ROWS' | 'EVERYTHING', confirm?: string) =>
+      refresh(
+        call<{ id: string }>('/sales/privacy/erase', 'POST', {
+          kind,
+          ...(confirm ? { confirm } : {}),
+        }),
+        '/sales/privacy'
+      ),
+    connectMailbox: (body: SalesMailboxBody) =>
+      refresh(
+        call<SalesMailboxView>('/sales/mailboxes', 'POST', body),
+        '/sales/mailboxes'
+      ),
+    updateMailbox: (id: string, body: SalesMailboxUpdateBody) =>
+      refresh(
+        call<SalesMailboxView>(`/sales/mailboxes/${id}`, 'PUT', body),
+        '/sales/mailboxes'
+      ),
+    testMailbox: (id: string) =>
+      refresh(
+        call<SalesMailboxView & { reason: string | null }>(
+          `/sales/mailboxes/${id}/test`,
+          'POST'
+        ),
+        '/sales/mailboxes'
+      ),
+    recheckDns: (id: string) =>
+      refresh(
+        call<SalesMailboxView>(`/sales/mailboxes/${id}/dns`, 'POST'),
+        '/sales/mailboxes'
+      ),
+    pauseMailbox: (id: string, reason?: string) =>
+      refresh(
+        call<SalesMailboxView>(
+          `/sales/mailboxes/${id}/pause`,
+          'POST',
+          reason ? { reason } : {}
+        ),
+        '/sales/mailboxes',
+        '/sales/outbox'
+      ),
+    resumeMailbox: (id: string) =>
+      refresh(
+        call<SalesMailboxView>(`/sales/mailboxes/${id}/resume`, 'POST'),
+        '/sales/mailboxes',
+        '/sales/outbox'
+      ),
+    removeMailbox: (id: string) =>
+      refresh(
+        call<unknown>(`/sales/mailboxes/${id}`, 'DELETE'),
+        '/sales/mailboxes',
+        '/sales/outbox'
+      ),
+    // creates the sequence, or saves the one given by its id
+    saveSequence: (body: SalesSequenceBody, id?: string) =>
+      refresh(
+        id
+          ? call<SalesSequenceView>(`/sales/sequences/${id}`, 'PUT', body)
+          : call<SalesSequenceView>('/sales/sequences', 'POST', body),
+        '/sales/sequences'
+      ),
+    deleteSequence: (id: string) =>
+      refresh(
+        call<{ deleted: true }>(`/sales/sequences/${id}`, 'DELETE'),
+        '/sales/sequences',
+        '/sales/outbox'
+      ),
+    enroll: (body: {
+      sequenceId: string;
+      dealIds: string[];
+      mailboxId?: string;
+    }) =>
+      refresh(
+        call<SalesEnrollResult>('/sales/enrollments', 'POST', body),
+        '/sales/sequences',
+        '/sales/outbox',
+        '/sales/deals'
+      ),
+    stopEnrollment: (id: string, reason?: string) =>
+      refresh(
+        call<{ id: string }>(
+          `/sales/enrollments/${id}/stop`,
+          'POST',
+          reason ? { reason } : {}
+        ),
+        '/sales/sequences',
+        '/sales/outbox',
+        '/sales/deals'
+      ),
+    approve: (ids: string[]) =>
+      refresh(
+        call<{ approved: string[]; blocked: string[]; skipped: string[] }>(
+          '/sales/outbox/approve',
+          'POST',
+          { ids }
+        ),
+        '/sales/outbox'
+      ),
+    skip: (ids: string[]) =>
+      refresh(
+        call<{ skipped: string[] }>('/sales/outbox/skip', 'POST', { ids }),
+        '/sales/outbox'
+      ),
+    editMessage: (id: string, body: { subject: string; body: string }) =>
+      refresh(
+        call<{ id: string; subject: string; body: string }>(
+          `/sales/outbox/${id}`,
+          'PUT',
+          body
+        ),
+        '/sales/outbox'
+      ),
+    classifyReply: (id: string, kind: 'INTERESTED' | 'NOT_NOW') =>
+      refresh(
+        call<SalesReplyDetailView>(`/sales/replies/${id}/classify`, 'POST', {
+          kind,
+        }),
+        '/sales/replies'
+      ),
+    linkReply: (id: string, dealId: string) =>
+      refresh(
+        call<SalesReplyDetailView>(`/sales/replies/${id}/link`, 'POST', {
+          dealId,
+        }),
+        '/sales/replies'
+      ),
+    undoOptOut: (id: string) =>
+      refresh(
+        call<SalesReplyDetailView>(`/sales/replies/${id}/undo-opt-out`, 'POST'),
+        '/sales/replies',
+        '/sales/outbox'
+      ),
   };
+};
+
+// The sender of a sales e-mail, for its unsubscribe page: no login
+export const useUnsubscribeInfo = (id?: string) => {
+  const load = useSalesLoad();
+  return useSWR<{ sender: string }>(
+    id ? `/public/sales/u/${encodeURIComponent(id)}` : null,
+    load,
+    { shouldRetryOnError: false, revalidateOnFocus: false }
+  );
 };

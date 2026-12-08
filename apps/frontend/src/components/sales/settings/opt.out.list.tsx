@@ -222,10 +222,19 @@ export const OptOutList: FC = () => {
     </>
   );
 
+  const privacy = (
+    <Link href="/sales/privacy" className="text-[13px] text-textItemBlur">
+      {t('sales_privacy_link', 'Privacy and data erasure (LGPD)')}
+    </Link>
+  );
+
   return (
     <SalesLayout active="settings">
       {mobile ? (
-        <MobileOptOut>{body}</MobileOptOut>
+        <MobileOptOut>
+          {body}
+          {privacy}
+        </MobileOptOut>
       ) : (
         <div className="flex flex-col gap-[14px]">
           <Link
@@ -235,6 +244,7 @@ export const OptOutList: FC = () => {
             {`‹ ${t('sales_sources_title', 'Sources and settings')}`}
           </Link>
           {body}
+          {privacy}
         </div>
       )}
     </SalesLayout>

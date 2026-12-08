@@ -91,6 +91,10 @@ export const CandidateSource: FC<{ source: SalesCandidateView['source'] }> = ({
       label={
         source === 'csv'
           ? t('sales_source_csv', 'CSV')
+          : source === 'scraper'
+          ? t('sales_source_scraper', 'Scraper')
+          : source === 'cnpj'
+          ? t('sales_source_cnpj', 'CNPJ')
           : t('sales_source_google_maps', 'Google Maps')
       }
     />

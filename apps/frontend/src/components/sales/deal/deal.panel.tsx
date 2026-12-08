@@ -37,10 +37,27 @@ import {
   stageOf,
   useStageLabels,
 } from '@gitroom/frontend/components/sales/pipeline/stage.column';
+import { EnrollDealDialog } from '@gitroom/frontend/components/sales/sequences/enroll.dialog';
 import {
   LostReasonModal,
   useLostReasonLabels,
 } from '@gitroom/frontend/components/sales/pipeline/lost.reason.modal';
+
+// Outreach activities have a name of their own; the rest keep their text
+export const useActivityLabels = (): Record<string, string> => {
+  const t = useT();
+  return {
+    ENROLLED: t('sales_act_enrolled', 'Enrolled in a sequence'),
+    EMAIL_SENT: t('sales_act_email_sent', 'E-mail sent'),
+    TASK: t('sales_act_task', 'Task'),
+    REPLIED: t('sales_act_replied', 'Replied'),
+    INTERESTED: t('sales_act_interested', 'Interested'),
+    EMAIL_BOUNCED: t('sales_act_bounced', 'E-mail bounced'),
+    OPT_OUT: t('sales_act_opt_out', 'Opted out'),
+    OPT_OUT_UNDONE: t('sales_act_opt_out_undone', 'Opt-out undone'),
+    OTHER: t('sales_activity', 'Activity'),
+  };
+};
 
 const MOVED_BY_SOMEONE_ELSE = 'This deal was moved by someone else';
 
@@ -133,6 +150,16 @@ const Field: FC<{ label: string; htmlFor: string; children: ReactNode }> = ({
   </div>
 );
 
+// A labeled kind reads "label · text"; any other keeps its text, and a kind
+// nobody named never shows as a raw key
+export const activityLine = (
+  activity: { kind: string; body: string | null },
+  labels: Record<string, string>
+) =>
+  labels[activity.kind]
+    ? [labels[activity.kind], activity.body].filter(Boolean).join(' · ')
+    : activity.body || labels.OTHER;
+
 // What the panel and the phone screen share: every field of the deal
 export const DealBody: FC<{
   deal: SalesDealDetailView;
@@ -145,6 +172,8 @@ export const DealBody: FC<{
   const actions = useSalesActions();
   const stageLabels = useStageLabels();
   const lostLabels = useLostReasonLabels();
+  const activityLabels = useActivityLabels();
+  const modals = useModals();
   const { data: members } = useSalesMembers();
   const { data: plans } = useSalesPlans();
   const { data: settings } = useSalesSettings();
@@ -405,6 +434,48 @@ export const DealBody: FC<{
         )}
       </div>
 
+      {deal.enrollment ? (
+        <div className="flex items-center gap-[8px] rounded-[8px] border border-newTableBorder px-[12px] py-[10px]">
+          <span className="flex-1">
+            {t(
+              'sales_enrollment_status',
+              '{{sequence}} · step {{n}} of {{m}}',
+              {
+                sequence: deal.enrollment.sequence.name,
+                n: deal.enrollment.position,
+                m: deal.enrollment.steps,
+              }
+            )}
+          </span>
+          <button
+            type="button"
+            className="h-[34px] px-[14px] rounded-[8px] bg-btnSimple"
+            onClick={() => run(actions.stopEnrollment(deal.enrollment!.id))}
+          >
+            {t('sales_enrollment_stop', 'Stop')}
+          </button>
+        </div>
+      ) : (
+        !closed &&
+        !!deal.contact?.email && (
+          <button
+            type="button"
+            className="self-start h-[40px] px-[16px] rounded-[8px] bg-btnPrimary text-white font-[600]"
+            onClick={() =>
+              modals.openModal({
+                title: t('sales_enroll_in_sequence', 'Enroll in a sequence'),
+                withCloseButton: true,
+                children: (close) => (
+                  <EnrollDealDialog dealId={deal.id} close={close} />
+                ),
+              })
+            }
+          >
+            {t('sales_enroll_in_sequence', 'Enroll in a sequence')}
+          </button>
+        )
+      )}
+
       <div className="flex flex-col gap-[8px]">
         <b>{t('sales_notes', 'Notes')}</b>
         <textarea
@@ -428,7 +499,7 @@ export const DealBody: FC<{
         <b>{t('sales_activity', 'Activity')}</b>
         {deal.activities.map((activity) => (
           <div key={activity.id} className="flex flex-col text-[13px]">
-            <span>{activity.body || activity.kind}</span>
+            <span>{activityLine(activity, activityLabels)}</span>
             <span className="text-[12px] text-textItemBlur">
               {dayjs(activity.at).format('MMM D')}
             </span>

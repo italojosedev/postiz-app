@@ -20,6 +20,9 @@ vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
 const state = vi.hoisted(() => ({
   mobile: false,
   connected: true,
+  scraper: undefined as any,
+  cnpj: [] as any[],
+  role: 'ADMIN',
   search: undefined as any,
   candidates: undefined as any,
   error: undefined as any,
@@ -45,6 +48,9 @@ vi.mock('swr', async (importOriginal) => ({
 vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal: modal.open, closeCurrent: vi.fn() }),
 }));
+vi.mock('@gitroom/frontend/components/layout/user.context', () => ({
+  useUser: () => ({ role: state.role }),
+}));
 vi.mock('@gitroom/frontend/components/ads/ads.hooks', () => ({
   useIsMobile: () => state.mobile,
 }));
@@ -64,6 +70,8 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   useSalesSources: () => ({
     data: {
       google: { connected: state.connected, status: 'CONNECTED' },
+      scraper: state.scraper,
+      cnpjSearch: state.cnpj,
       usage: [
         {
           sku: 'PLACE_DETAILS_ENTERPRISE',
@@ -73,8 +81,31 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
           hardLimit: 1000,
           state: 'ok',
         },
+        {
+          sku: 'cnpja-search',
+          label: 'Cnpja-search',
+          used: 310,
+          freeCap: 1000,
+          hardLimit: 1000,
+          state: 'ok',
+        },
       ],
     },
+  }),
+  useIbgeCnaes: (q: string) => ({
+    data: q
+      ? [
+          { code: '5611201', label: 'Restaurantes' },
+          { code: '5611203', label: 'Lanchonetes' },
+          { code: '5611204', label: 'Bares' },
+          { code: '5611205', label: 'Bares com música' },
+          { code: '5612100', label: 'Serviços ambulantes' },
+          { code: '5620101', label: 'Fornecimento de refeições' },
+        ]
+      : undefined,
+  }),
+  useIbgeMunicipalities: (q: string) => ({
+    data: q ? [{ code: '3550308', name: 'São Paulo', state: 'SP' }] : undefined,
   }),
   useSalesPlans: () => ({
     data: [
@@ -82,7 +113,12 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
         id: 'p1',
         name: 'Clinics',
         icp: {
-          categories: ['dental clinic', 'dermatology'],
+          categories: [
+            'dental clinic',
+            '56.11-2/01',
+            '5611-2/03',
+            'dermatology',
+          ],
           exclude: [] as string[],
         },
       },
@@ -173,6 +209,8 @@ describe('Find businesses', () => {
   beforeEach(() => {
     state.mobile = false;
     state.connected = true;
+    state.scraper = undefined;
+    state.role = 'ADMIN';
     estimate.mockResolvedValue({ ok: true, data: okEstimate });
   });
   afterEach(() => {
@@ -254,6 +292,91 @@ describe('Find businesses', () => {
       )
     );
     await waitFor(() => expect(push).toHaveBeenCalledWith('/sales/search/s9'));
+  });
+
+  it('the quota dialog offers Use the free scraper only when it is on', async () => {
+    const refused = {
+      ok: true,
+      data: {
+        ok: false,
+        reason: 'PASSES_FREE',
+        estimate: { ...okEstimate, passesFree: true },
+      },
+    };
+    state.scraper = {
+      available: true,
+      on: false,
+      optInAt: null,
+      optInBy: null,
+    };
+    startSearch.mockResolvedValueOnce(refused);
+    render(<SearchForm />);
+    fillAndSearch();
+    await waitFor(() => expect(modal.open).toHaveBeenCalled());
+    render(<div>{modal.open.mock.calls[0][0].children(vi.fn())}</div>);
+    expect(
+      screen.queryByRole('button', { name: 'Use the free scraper' })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole('link', { name: 'Turn on the free scraper in Sources' })
+        .getAttribute('href')
+    ).toBe('/sales/settings');
+    cleanup();
+    modal.open.mockClear();
+
+    state.scraper = { available: true, on: true, optInAt: null, optInBy: null };
+    startSearch
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce({ ok: true, data: { id: 's7' } });
+    render(<SearchForm />);
+    fillAndSearch();
+    await waitFor(() => expect(modal.open).toHaveBeenCalled());
+    render(<div>{modal.open.mock.calls[0][0].children(vi.fn())}</div>);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use the free scraper' })
+    );
+    await waitFor(() =>
+      expect(startSearch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confirm: 'use_scraper' })
+      )
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/sales/search/s7'));
+  });
+
+  it('without a key the scraper search starts when it is on, and admins see the link when it is off', async () => {
+    state.connected = false;
+    state.scraper = {
+      available: true,
+      on: false,
+      optInAt: null,
+      optInBy: null,
+    };
+    render(<SearchForm />);
+    expect(
+      screen.queryByRole('button', { name: 'Use the free scraper' })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole('link', { name: 'Turn on the free scraper in Sources' })
+        .getAttribute('href')
+    ).toBe('/sales/settings');
+    cleanup();
+
+    state.scraper = { available: true, on: true, optInAt: null, optInBy: null };
+    startSearch.mockResolvedValueOnce({ ok: true, data: { id: 's8' } });
+    render(<SearchForm />);
+    fireEvent.change(screen.getByLabelText('What to look for'), {
+      target: { value: 'dental clinic' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use the free scraper' })
+    );
+    await waitFor(() =>
+      expect(startSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ confirm: 'use_scraper' })
+      )
+    );
   });
 
   it('HARD_LIMIT disables Continue', async () => {
@@ -415,5 +538,220 @@ describe('Review list', () => {
     expect(
       screen.getByRole('link', { name: 'Search again' }).getAttribute('href')
     ).toBe('/sales/search');
+  });
+});
+
+const cnpjSource = (over: any = {}) => ({
+  provider: 'cnpja',
+  title: 'CNPJá',
+  plans: ['free', 'paid'],
+  signupUrl: null as any,
+  connected: true,
+  status: 'CONNECTED',
+  updatedAt: null as any,
+  isDefault: true,
+  ...over,
+});
+
+const pickCnae = async (query: string, name: RegExp) => {
+  fireEvent.change(screen.getByLabelText('Activities (CNAE)'), {
+    target: { value: query },
+  });
+  fireEvent.click(await screen.findByRole('option', { name }));
+};
+
+const pickCity = async () => {
+  fireEvent.change(screen.getByLabelText('City'), {
+    target: { value: 'são' },
+  });
+  fireEvent.click(await screen.findByRole('option', { name: /São Paulo/ }));
+};
+
+describe('CNPJ search', () => {
+  beforeEach(() => {
+    state.mobile = false;
+    state.connected = false;
+    state.role = 'ADMIN';
+    state.cnpj = [cnpjSource()];
+    startSearch.mockResolvedValue({ ok: true, data: { id: 's9' } });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('the CNPJ mode needs a CNAE and a city', async () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    const button = screen.getByRole('button', {
+      name: 'Search',
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    await pickCnae('rest', /Restaurantes/);
+    expect(button.disabled).toBe(true);
+
+    await pickCity();
+    expect(button.disabled).toBe(false);
+
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(startSearch).toHaveBeenCalledWith({
+        mode: 'cnpj',
+        provider: 'cnpja',
+        cnaes: ['5611201'],
+        municipalityCode: '3550308',
+        limit: 200,
+      })
+    );
+    expect(push).toHaveBeenCalledWith('/sales/search/s9');
+  });
+
+  it('the CNAE picker stops at 5', async () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    await pickCnae('bar', /Restaurantes/);
+    await pickCnae('bar', /Lanchonetes/);
+    await pickCnae('bar', /5611-2\/04 Bares$/);
+    await pickCnae('bar', /Bares com música/);
+    await pickCnae('bar', /Serviços ambulantes/);
+    expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(5);
+    fireEvent.change(screen.getByLabelText('Activities (CNAE)'), {
+      target: { value: 'bar' },
+    });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByText('Up to 5 activities')).toBeTruthy();
+  });
+
+  it('without a CNPJ source the form links to Sources', () => {
+    state.cnpj = [cnpjSource({ connected: false, status: null })];
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    expect(
+      screen
+        .getByRole('link', { name: 'Connect a CNPJ source in Sources' })
+        .getAttribute('href')
+    ).toBe('/sales/settings');
+    expect(
+      (screen.getByRole('button', { name: 'Search' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+  });
+
+  it('Use plan ICP fills only the CNAE codes of the plan', () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    fireEvent.change(screen.getByLabelText('Sales plan'), {
+      target: { value: 'p1' },
+    });
+    fireEvent.click(screen.getByText('Use plan ICP'));
+    expect(screen.getByText('5611-2/01')).toBeTruthy();
+    expect(screen.getByText('5611-2/03')).toBeTruthy();
+    expect(screen.queryByText(/dental clinic/)).toBeNull();
+  });
+
+  it('shows the server message when the search is refused', async () => {
+    startSearch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      body: { message: 'The IBGE list is not available right now' },
+    });
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    await pickCnae('rest', /Restaurantes/);
+    await pickCity();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'The IBGE list is not available right now',
+        'warning'
+      )
+    );
+  });
+
+  const cnpjEstimate = {
+    lines: [
+      {
+        sku: 'cnpja-search',
+        needed: 200,
+        used: 900,
+        freeCap: 1000,
+        hardLimit: 1000,
+      },
+    ],
+    passesFree: true,
+    passesHard: false,
+    noKey: false,
+  };
+
+  const fillCnpj = async () => {
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    await pickCnae('rest', /Restaurantes/);
+    await pickCity();
+  };
+
+  it('a CNPJ search past the free quota asks to continue on the key', async () => {
+    startSearch
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { ok: false, reason: 'PASSES_FREE', estimate: cnpjEstimate },
+      })
+      .mockResolvedValueOnce({ ok: true, data: { id: 's9' } });
+    render(<SearchForm />);
+    await fillCnpj();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(modal.open).toHaveBeenCalled());
+    expect(estimate).toHaveBeenCalledWith(200, 'cnpja');
+
+    const { children } = modal.open.mock.calls[0][0];
+    const dialog = render(children(vi.fn()));
+    expect(screen.queryByText('Use the free scraper')).toBeNull();
+    fireEvent.click(
+      dialog.getByRole('button', { name: 'Continue on my CNPJá key' })
+    );
+    await waitFor(() => expect(startSearch).toHaveBeenCalledTimes(2));
+    expect(startSearch.mock.calls[1][0]).toMatchObject({
+      mode: 'cnpj',
+      provider: 'cnpja',
+      confirm: 'continue_on_key',
+    });
+  });
+
+  it('a CNPJ search past the admin limit shows the limit message', async () => {
+    startSearch.mockResolvedValue({
+      ok: true,
+      data: { ok: false, reason: 'HARD_LIMIT', estimate: cnpjEstimate },
+    });
+    render(<SearchForm />);
+    await fillCnpj();
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'This source reached its monthly limit. An admin can raise it in Sources.',
+        'warning'
+      )
+    );
+    expect(modal.open).not.toHaveBeenCalled();
+  });
+
+  it('a refused CNPJ estimate leaves no estimate line', async () => {
+    estimate
+      .mockResolvedValueOnce({ ok: true, data: cnpjEstimate })
+      .mockResolvedValue({ ok: false, status: 400, body: {} });
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    expect(await screen.findByText(/uses 200 of your 1,000/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('At most'), {
+      target: { value: '100' },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/uses 200 of your/)).toBeNull()
+    );
+  });
+
+  it('shows the meter of the chosen source', () => {
+    render(<SearchForm />);
+    fireEvent.click(screen.getByRole('radio', { name: 'CNPJ (CNAE + city)' }));
+    expect(screen.getByText('310 / 1,000')).toBeTruthy();
   });
 });

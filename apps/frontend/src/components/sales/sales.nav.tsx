@@ -3,7 +3,11 @@
 import { FC, ReactNode } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
-import { useSalesSearches } from '@gitroom/frontend/components/sales/sales.hooks';
+import {
+  useOutbox,
+  useReplies,
+  useSalesSearches,
+} from '@gitroom/frontend/components/sales/sales.hooks';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 export type SalesSection =
@@ -12,9 +16,11 @@ export type SalesSection =
   | 'find'
   | 'review'
   | 'plans'
+  | 'sequences'
+  | 'outbox'
+  | 'replies'
   | 'settings';
 
-// The tabs of group A; the outreach tabs of group B are not rendered here
 export const SalesNav: FC<{
   active: SalesSection;
   // a row of tabs for the single column of a phone
@@ -25,7 +31,18 @@ export const SalesNav: FC<{
   // Review opens the newest search's list, the first one of the API list
   const { data: searches } = useSalesSearches();
   const newest = searches?.[0];
-  const tabs: { key: SalesSection; path: string; label: string }[] = [
+  // Outbox counts the messages waiting for a person, Replies the unclassified
+  // ones (the lists with their default filters)
+  const { data: outbox } = useOutbox({});
+  const { data: replies } = useReplies({ kind: 'NEW' });
+  const tabs: {
+    key: SalesSection;
+    path: string;
+    label: string;
+    count?: number;
+    // starts the outreach group of tabs
+    group?: boolean;
+  }[] = [
     { key: 'pipeline', path: '/sales', label: t('sales_pipeline', 'Pipeline') },
     {
       key: 'winback',
@@ -43,6 +60,24 @@ export const SalesNav: FC<{
       label: t('sales_review', 'Review'),
     },
     { key: 'plans', path: '/sales/plans', label: t('sales_plans', 'Plans') },
+    {
+      key: 'sequences',
+      path: '/sales/sequences',
+      label: t('sales_sequences', 'Sequences'),
+      group: true,
+    },
+    {
+      key: 'outbox',
+      path: '/sales/outbox',
+      label: t('sales_outbox', 'Outbox'),
+      count: outbox?.kpis?.waiting,
+    },
+    {
+      key: 'replies',
+      path: '/sales/replies',
+      label: t('sales_replies', 'Replies'),
+      count: replies?.length,
+    },
     {
       key: 'settings',
       path: '/sales/settings',
@@ -65,7 +100,8 @@ export const SalesNav: FC<{
           href={tab.path}
           data-active={tab.key === active}
           className={clsx(
-            'flex items-center h-[34px] text-[14px] whitespace-nowrap',
+            'flex items-center gap-[8px] h-[34px] text-[14px] whitespace-nowrap',
+            tab.group && !compact && 'mt-[8px]',
             compact
               ? 'px-[12px] rounded-[8px]'
               : 'rounded-e-[8px] -ms-[12px] ps-[12px] pe-[10px] border-s-[4px] border-transparent',
@@ -73,7 +109,10 @@ export const SalesNav: FC<{
             tab.key === active && !compact && 'border-btnPrimary'
           )}
         >
-          {tab.label}
+          <span className="flex-1">{tab.label}</span>
+          {!!tab.count && (
+            <span className="text-[12px] text-textItemBlur">{tab.count}</span>
+          )}
         </Link>
       ))}
       {!compact && children && (

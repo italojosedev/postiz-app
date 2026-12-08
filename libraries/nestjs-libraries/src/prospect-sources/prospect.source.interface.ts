@@ -29,9 +29,23 @@ export interface ProspectQuery {
   lng?: number;
   radiusKm?: number;
   limit: number;
+  // A search by CNAE and city: 7-digit CNAEs and the 7-digit IBGE city code
+  cnaes?: string[];
+  municipalityCode?: string;
+  municipalityName?: string;
+  // The UF, as in SP
+  state?: string;
 }
 
-export type ProspectSourceRole = 'search' | 'cnpj';
+// "São Paulo " -> "sao paulo", to compare and send names without accents
+export const withoutAccents = (text?: string | null) =>
+  (text || '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLowerCase();
+
+export type ProspectSourceRole = 'search' | 'cnpj' | 'scraper' | 'cnpj-search';
 
 // A source call that failed after billable calls were already made: `usage`
 // is what was spent, so the caller can still record it, and `message` is the
@@ -62,6 +76,15 @@ export abstract class ProspectSourceAbstract {
     apiKey: string,
     refs: string[]
   ): Promise<{ candidates: RawCandidate[]; usage: UsageLine[] }>;
+  // A source that answers with a job: start it, poll it, read its rows
+  startJob?(apiKey: string, query: ProspectQuery): Promise<{ jobId: string }>;
+  jobStatus?(
+    apiKey: string,
+    jobId: string
+  ): Promise<'running' | 'done' | 'failed'>;
+  jobResults?(apiKey: string, jobId: string): Promise<RawCandidate[]>;
+  // False when the instance lacks what the source needs (default: available)
+  isAvailable?(): boolean;
   // The billable calls a search for `limit` businesses makes, per SKU
   callsNeeded?(limit: number): UsageLine[];
   // The billable calls `details` makes for `count` refs, per SKU
@@ -79,6 +102,10 @@ export interface ProspectSourceParams {
   roles: ProspectSourceRole[];
   // SKU -> free monthly cap
   skus: Record<string, number>;
+  plans?: ('free' | 'paid')[];
+  signupUrl?: string;
+  // The source of a company accepted from this provider (default: google)
+  companySource?: 'google' | 'cnpj' | 'scraper';
 }
 
 export function ProspectSource(params: ProspectSourceParams) {

@@ -146,6 +146,19 @@ export class SalesRepository {
     });
   }
 
+  async updateContact(
+    orgId: string,
+    id: string,
+    data: Prisma.SalesContactUncheckedUpdateManyInput
+  ) {
+    const { count } = await this._contact.model.salesContact.updateMany({
+      where: { id, organizationId: orgId, deletedAt: null },
+      data,
+    });
+
+    return count === 1;
+  }
+
   getContact(orgId: string, id: string) {
     return this._contact.model.salesContact.findFirst({
       where: { id, organizationId: orgId, deletedAt: null },
@@ -217,6 +230,23 @@ export class SalesRepository {
         plan: { select: { id: true, name: true, deletedAt: true } },
       },
       orderBy: { stageChangedAt: 'desc' },
+    });
+  }
+
+  // What a list of replies shows of their deals
+  dealCards(orgId: string, ids: string[]) {
+    return this._deal.model.salesDeal.findMany({
+      where: { id: { in: ids }, organizationId: orgId, deletedAt: null },
+      select: {
+        id: true,
+        pipeline: true,
+        stage: true,
+        winBackStage: true,
+        company: { select: { id: true, name: true } },
+        contact: {
+          select: { id: true, name: true, legalBasis: true, deletedAt: true },
+        },
+      },
     });
   }
 
@@ -311,6 +341,44 @@ export class SalesRepository {
     });
   }
 
+  // The first activity of these kinds written on the deal after a time
+  firstActivityAfter(
+    orgId: string,
+    dealId: string,
+    kinds: string[],
+    after: Date
+  ) {
+    return this._activity.model.salesActivity.findFirst({
+      where: {
+        organizationId: orgId,
+        dealId,
+        kind: { in: kinds },
+        at: { gt: after },
+      },
+      orderBy: { at: 'asc' },
+      select: { at: true },
+    });
+  }
+
+  // The activities of the deal (null: of no deal) whose meta has this value
+  // at this key, oldest first
+  activitiesWith(
+    orgId: string,
+    dealId: string | null,
+    meta: { key: string; value: string },
+    kinds?: string[]
+  ) {
+    return this._activity.model.salesActivity.findMany({
+      where: {
+        organizationId: orgId,
+        dealId,
+        kind: kinds ? { in: kinds } : undefined,
+        meta: { path: [meta.key], equals: meta.value },
+      },
+      orderBy: { at: 'asc' },
+    });
+  }
+
   async suppressed(
     orgId: string,
     kind: SalesSuppressionKind,
@@ -322,6 +390,14 @@ export class SalesRepository {
     });
 
     return rows.map(({ valueHash }) => valueHash);
+  }
+
+  // The same lookup, with when each value went on the list
+  suppressedSince(orgId: string, kind: SalesSuppressionKind, hashes: string[]) {
+    return this._suppression.model.salesSuppression.findMany({
+      where: { organizationId: orgId, kind, valueHash: { in: hashes } },
+      select: { valueHash: true, at: true },
+    });
   }
 
   // A value that is already on the list is skipped quietly
@@ -426,6 +502,26 @@ export class SalesRepository {
       },
       update: data,
     });
+  }
+
+  // The member's own time zone, null when they never set one
+  async memberTimezone(orgId: string, userId: string) {
+    const row = await this._userOrganization.model.userOrganization.findFirst({
+      where: { organizationId: orgId, userId, disabled: false },
+      select: { user: { select: { timezoneName: true } } },
+    });
+
+    return row?.user.timezoneName ?? null;
+  }
+
+  // The member's role in the organization, null when not an enabled member
+  async memberRole(orgId: string, userId: string) {
+    const row = await this._userOrganization.model.userOrganization.findFirst({
+      where: { organizationId: orgId, userId, disabled: false },
+      select: { role: true },
+    });
+
+    return row?.role ?? null;
   }
 
   // Enabled members of the organization

@@ -11,6 +11,12 @@ export type ProspectSearchQuery = {
   limit: number;
   origin?: string;
   legalBasis?: string;
+  jobId?: string;
+  // A search by CNAE and city
+  cnaes?: string[];
+  municipalityCode?: string;
+  municipalityName?: string;
+  state?: string;
 };
 
 export type CandidateShow = 'pending' | 'all' | 'discarded';
@@ -51,6 +57,30 @@ export class ProspectRepository {
     });
   }
 
+  // The organization turns the scraper on: no credentials, who and when kept
+  saveScraperOptIn(orgId: string, provider: string, userId: string) {
+    const data = {
+      credentials: '',
+      status: 'CONNECTED' as const,
+      scraperOptInAt: new Date(),
+      scraperOptInById: userId,
+    };
+
+    return this._account.model.prospectSourceAccount.upsert({
+      where: { organizationId_provider: { organizationId: orgId, provider } },
+      create: { organizationId: orgId, provider, ...data },
+      update: { ...data, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  async softDeleteAccount(orgId: string, provider: string) {
+    await this._account.model.prospectSourceAccount.updateMany({
+      where: { organizationId: orgId, provider, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+  }
+
   // Only an account that is still there: a removed key is never brought back
   async setAccountStatus(
     orgId: string,
@@ -73,7 +103,13 @@ export class ProspectRepository {
   accounts(orgId: string) {
     return this._account.model.prospectSourceAccount.findMany({
       where: { organizationId: orgId, deletedAt: null },
-      select: { provider: true, status: true, updatedAt: true },
+      select: {
+        provider: true,
+        status: true,
+        updatedAt: true,
+        scraperOptInAt: true,
+        scraperOptInById: true,
+      },
     });
   }
 
@@ -219,6 +255,19 @@ export class ProspectRepository {
       data,
       select: { id: true },
     });
+  }
+
+  // The origin typed on the import whose accepted candidate made the company
+  async importOrigin(orgId: string, companyId: string) {
+    const candidate = await this._candidate.model.prospectCandidate.findFirst({
+      where: { organizationId: orgId, companyId, review: SalesReview.ACCEPTED },
+      orderBy: { createdAt: 'asc' },
+      select: { search: { select: { query: true } } },
+    });
+    const origin = (candidate?.search.query as ProspectSearchQuery | null)
+      ?.origin;
+
+    return origin || null;
   }
 
   // `enriched` counts only the candidates the search already scored
