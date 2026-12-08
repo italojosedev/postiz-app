@@ -2,6 +2,7 @@
 
 import { FC, useState } from 'react';
 import clsx from 'clsx';
+import { useRouter } from 'next/navigation';
 import { useSWRConfig } from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -15,17 +16,19 @@ import { WarningIcon } from '@gitroom/frontend/components/ads/ads.status';
 import { usePlatformList } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
 
 const buttonClass =
-  'h-[44px] flex-1 whitespace-nowrap rounded-[8px] px-[20px] text-[14px] font-semibold text-newTextColor disabled:opacity-50';
+  'h-[44px] flex-1 whitespace-nowrap rounded-[8px] px-[20px] text-[14px] font-semibold disabled:opacity-50';
 
 // #4 / #18 (C3-11, C3-12): the ROAS of the last 48 hours is below 1.0 and
 // nobody chose yet. "Keep running" silences the alert for 48 hours, "Turn
-// off only" pauses the campaign; "Turn off and propose V2" comes with C5
+// off only" pauses the campaign; "Turn off and propose V2" (C5-3) pauses it
+// too and opens the proposal the agent starts writing
 export const LosingMoneyBanner: FC<{
   campaign: AdCampaignView;
   mobile?: boolean;
 }> = ({ campaign, mobile }) => {
   const t = useT();
   const toaster = useToaster();
+  const router = useRouter();
   const { mutate } = useSWRConfig();
   const actions = useAdActions();
   const platformList = usePlatformList();
@@ -35,6 +38,9 @@ export const LosingMoneyBanner: FC<{
   if (!losing || campaign.status !== 'ACTIVE') {
     return null;
   }
+
+  const v = campaign.version;
+  const next = campaign.version + 1;
 
   const refresh = () =>
     mutate((key) => typeof key === 'string' && key.startsWith('ads-'));
@@ -63,10 +69,19 @@ export const LosingMoneyBanner: FC<{
       toaster.show(
         choice === 'KEEP'
           ? t('ads_kept_running_done', 'Campaign keeps running')
+          : choice === 'V2'
+          ? t(
+              'ads_proposal_title',
+              'Turning V{{v}} off and writing V{{next}}',
+              { v, next }
+            )
           : t('ads_paused_done', 'Campaign paused'),
         'success'
       );
       await refresh();
+      if (choice === 'V2') {
+        router.push(`/ads/${campaign.id}/proposal`);
+      }
     } catch {
       toaster.show(
         t('ads_action_failed', 'Could not update the campaign.'),
@@ -83,7 +98,10 @@ export const LosingMoneyBanner: FC<{
       type="button"
       disabled={busy}
       onClick={() => choose('KEEP')}
-      className={clsx(buttonClass, 'border border-newTableBorder')}
+      className={clsx(
+        buttonClass,
+        'border border-newTableBorder text-newTextColor'
+      )}
     >
       {t('ads_keep_running', 'Keep running')}
     </button>
@@ -94,9 +112,20 @@ export const LosingMoneyBanner: FC<{
       type="button"
       disabled={busy}
       onClick={() => choose('TURN_OFF')}
-      className={clsx(buttonClass, 'bg-btnSimple')}
+      className={clsx(buttonClass, 'bg-btnSimple text-newTextColor')}
     >
       {t('ads_turn_off_only', 'Turn off only')}
+    </button>
+  );
+  const propose = (
+    <button
+      key="propose"
+      type="button"
+      disabled={busy}
+      onClick={() => choose('V2')}
+      className={clsx(buttonClass, 'bg-btnPrimary text-white')}
+    >
+      {t('ads_turn_off_propose', 'Turn off and propose V{{next}}', { next })}
     </button>
   );
 
@@ -130,8 +159,8 @@ export const LosingMoneyBanner: FC<{
           </span>
         </span>
       </span>
-      <span className="flex shrink-0 gap-[8px]">
-        {mobile ? [turnOff, keep] : [keep, turnOff]}
+      <span className={clsx('flex shrink-0 gap-[8px]', mobile && 'flex-col')}>
+        {mobile ? [propose, turnOff, keep] : [keep, turnOff, propose]}
       </span>
     </div>
   );

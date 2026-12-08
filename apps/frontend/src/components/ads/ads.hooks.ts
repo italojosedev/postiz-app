@@ -194,6 +194,8 @@ export interface AdCampaignView {
   metrics: AdMetricsNumbers | null;
   // C3-12: the loss alert waiting for a choice, while the campaign is active
   losingMoney: AdLosingMoneyView | null;
+  // C5-10: the proposal of the next version while it is open
+  proposal: { id: string; status: AdProposalStatus; version: number } | null;
 }
 
 // Mirrors AdLosingMoneyView of the backend AdsService: what the newest
@@ -205,14 +207,141 @@ export interface AdLosingMoneyView {
   revenueCents: number;
 }
 
-// Mirrors AD_LOSING_MONEY_CHOICES of the backend ad.campaign.dto
-export type AdLosingMoneyChoice = 'KEEP' | 'TURN_OFF';
+// Mirrors AD_LOSING_MONEY_CHOICES of the backend ad.campaign.dto; V2 turns
+// the campaign off and starts the proposal of the next version (C5-3)
+export type AdLosingMoneyChoice = 'KEEP' | 'TURN_OFF' | 'V2';
 
 // Mirrors AdLosingMoneyResult of the backend AdsRoasService: NO_ALERT when
 // the alert was already answered or the campaign is no longer active
 export type AdLosingMoneyResult =
   | { ok: true }
   | { ok: false; reason: 'NO_ALERT' };
+
+// Mirrors AdProposalStatus of the backend schema; WORKING, ON_HOLD, STOPPED
+// and READY are open
+export type AdProposalStatus =
+  | 'WORKING'
+  | 'ON_HOLD'
+  | 'STOPPED'
+  | 'READY'
+  | 'DISCARDED'
+  | 'APPROVED';
+
+// Mirrors AdProposalStep and AdProposalFailure of the backend
+// ads.proposal.repository. at (ISO) is when the step last changed; params are
+// what its line says (nativeType, reason, tries, written, total, over).
+// failure.step is 1-based
+export type AdProposalStepKey = 'OFF' | 'READ' | 'COPIES' | 'CUT' | 'LIMITS';
+
+export type AdProposalFailReason =
+  | AdSyncErrorReason
+  | 'WORKER_OFFLINE'
+  | 'WORKER_FAILED'
+  | 'TIMEOUT'
+  | 'UNAVAILABLE';
+
+export interface AdProposalStep {
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  state: 'NEXT' | 'RUNNING' | 'DONE' | 'FAILED' | 'SKIPPED';
+  at: string | null;
+  tries: number;
+  params: Record<string, string | number>;
+}
+
+export interface AdProposalFailure {
+  step: number;
+  key: AdProposalStepKey;
+  platform: AdPlatform | null;
+  reason: AdProposalFailReason;
+  at: string;
+}
+
+// Mirrors AdProposalView of the backend AdsProposalService (C5-10): the open
+// proposal, its rows against the version it replaces. notOff: the platforms
+// where the version it replaces may still run
+export interface AdProposalView {
+  id: string;
+  campaignId: string;
+  version: number;
+  fromVersion: number;
+  status: AdProposalStatus;
+  startedAt: string;
+  startedBy: { id: string; name: string } | null;
+  updatedAt: string;
+  steps: AdProposalStep[];
+  failure: AdProposalFailure | null;
+  results: {
+    from: string;
+    to: string;
+    days: number;
+    variants: number;
+    platforms: number;
+    spentCents: number;
+    revenueCents: number;
+    purchases: number;
+    roas: number | null;
+  } | null;
+  findings: { title: string; body: string; evidence: string }[];
+  copies: {
+    id: string;
+    name: string;
+    text: string;
+    author: AdAuthor;
+    authorName: string | null;
+    originalAiText: string | null;
+    change: 'KEPT' | 'REWRITTEN' | 'REPLACED' | 'NEW';
+    from: { id: string; name: string; text: string } | null;
+  }[];
+  assets: {
+    id: string;
+    label: string;
+    mediaId: string;
+    name: string;
+    path: string;
+    thumbnail: string | null;
+    kind: AdAssetKind;
+    change: 'KEPT' | 'REPLACED' | 'NEW';
+    from: {
+      id: string;
+      label: string;
+      name: string;
+      path: string;
+      thumbnail: string | null;
+    } | null;
+    cutSeconds: number | null;
+  }[];
+  removed: { kind: 'COPY' | 'ASSET'; id: string; name: string }[];
+  dailyBudgetCents: number;
+  agentDailyBudgetCents: number | null;
+  fromDailyBudgetCents: number;
+  budgetChange: 'KEPT' | 'LOWERED' | 'RAISED';
+  cut: {
+    fromLabel: string;
+    label: string;
+    seconds: number;
+    state: 'WAITING' | 'DONE' | 'FAILED';
+  } | null;
+  editedBy: { id: string; name: string }[];
+  variants: {
+    code: string;
+    copyId: string;
+    assetId: string;
+    carried: boolean;
+  }[];
+  turnedOffBy: { id: string; name: string } | null;
+  turnedOffAt: string | null;
+  notOff: AdPlatform[];
+}
+
+// The body of PUT /ads/:id/proposal (C5-10): an omitted row is removed, a row
+// without an id is new
+export interface AdProposalEditBody {
+  expectedUpdatedAt: string;
+  dailyBudgetCents: number;
+  copies: { id?: string; name: string; text: string }[];
+  assets: { id?: string; mediaId: string }[];
+}
 
 export interface AdCheck {
   key:
@@ -678,6 +807,32 @@ export const useAdCampaign = (id: string | null) => {
   });
 };
 
+// C5-12: the open proposal of a campaign, null when there is none (an empty
+// answer). Read again every 2 seconds while the agent works, every 10 while it
+// waits on hold or stopped
+export const useAdProposal = (id: string | null) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    const response = await fetch(`/ads/${id}/proposal`);
+    if (!response.ok) {
+      throw new Error(`The proposal answered ${response.status}`);
+    }
+    return response.json().catch((): null => null);
+  }, [id]);
+  return useSWR<AdProposalView | null>(
+    id ? `ads-/ads/${id}/proposal` : null,
+    load,
+    {
+      refreshInterval: (data) =>
+        data?.status === 'WORKING'
+          ? 2000
+          : data?.status === 'ON_HOLD' || data?.status === 'STOPPED'
+          ? 10000
+          : 0,
+    }
+  );
+};
+
 // The results of one campaign in a range; null for a campaign that never ran
 export const useAdMetrics = (id: string | null, range: AdRange) => {
   const fetch = useFetch();
@@ -850,6 +1005,24 @@ export const useAdActions = () => {
       call<AdDecision>(`/ads/${id}/changes/approve`, 'POST'),
     discardChanges: (id: string) =>
       call<AdCampaignView>(`/ads/${id}/changes/discard`, 'POST'),
+    // C5-10: the V2 proposal. Cancel (WORKING, ON_HOLD, STOPPED) and discard
+    // (READY) answer the campaign; the others the proposal
+    cancelProposal: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/proposal/cancel`, 'POST'),
+    discardProposal: (id: string) =>
+      call<AdCampaignView>(`/ads/${id}/proposal/discard`, 'POST'),
+    retryProposal: (id: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/retry`, 'POST'),
+    skipCut: (id: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/skip-cut`, 'POST'),
+    finishProposal: (id: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/finish`, 'POST'),
+    editProposal: (id: string, body: AdProposalEditBody) =>
+      call<AdProposalView>(`/ads/${id}/proposal`, 'PUT', body),
+    rewriteProposal: (id: string, note: string) =>
+      call<AdProposalView>(`/ads/${id}/proposal/rewrite`, 'POST', { note }),
+    approveProposal: (id: string) =>
+      call<AdDecision>(`/ads/${id}/proposal/approve`, 'POST'),
     saveLimits: (body: AdLimitsBody) =>
       call<AdLimitView[]>('/ads/limits', 'PUT', body),
     draft: (body: { organizationId: string; brief: string }) =>

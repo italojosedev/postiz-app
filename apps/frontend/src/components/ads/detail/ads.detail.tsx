@@ -13,6 +13,7 @@ import {
   AdCampaignView,
   AdCheck,
   AdDecision,
+  AdProposalStatus,
   AdRange,
   AdSyncErrorReason,
   useAdActions,
@@ -227,6 +228,31 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
   const edit = button(t('ads_edit', 'Edit'), () =>
     router.push(`/ads/${id}/edit`)
   );
+  // C5-12: turning V1 back on discards the open proposal
+  const resume = async () => {
+    if (
+      campaign.proposal &&
+      !(await deleteDialog(
+        t(
+          'ads_proposal_resume_confirm',
+          'It was losing money, and the V{{next}} proposal is discarded.',
+          { next: campaign.proposal.version }
+        ),
+        t('ads_proposal_resume_yes', 'Yes, turn it on'),
+        t('ads_proposal_resume_title', 'Turn V{{v}} back on?', {
+          v: campaign.version,
+        }),
+        t('ads_proposal_resume_no', 'No, keep it off')
+      ))
+    ) {
+      return;
+    }
+    await execute(
+      () => actions.resume(id),
+      t('ads_resumed_done', 'Campaign resumed')
+    );
+  };
+
   const endButton = button(t('ads_end', 'End'), end);
   const pauseButton = button(t('ads_pause', 'Pause'), () =>
     execute(() => actions.pause(id), t('ads_paused_done', 'Campaign paused'))
@@ -283,15 +309,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     ],
     ACTIVE: [pauseButton, edit, endButton],
     PAUSED: [
-      button(
-        t('ads_resume', 'Resume'),
-        () =>
-          execute(
-            () => actions.resume(id),
-            t('ads_resumed_done', 'Campaign resumed')
-          ),
-        'primary'
-      ),
+      button(t('ads_resume', 'Resume'), resume, 'primary'),
       edit,
       endButton,
     ],
@@ -540,6 +558,37 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     />
   );
 
+  // C5-12: while the proposal of the next version is open
+  const proposalLabels: Partial<Record<AdProposalStatus, string>> = {
+    WORKING: t(
+      'ads_proposal_open_working',
+      'V{{next}} proposal: the agent is working',
+      { next: campaign.proposal?.version }
+    ),
+    ON_HOLD: t('ads_proposal_open_on_hold', 'V{{next}} proposal: on hold', {
+      next: campaign.proposal?.version,
+    }),
+    STOPPED: t('ads_proposal_open_stopped', 'V{{next}} proposal: stopped', {
+      next: campaign.proposal?.version,
+    }),
+    READY: t('ads_proposal_open_ready', 'V{{next}} proposal: ready to review', {
+      next: campaign.proposal?.version,
+    }),
+  };
+  const proposal = campaign.proposal && (
+    <div className="flex flex-wrap items-center justify-between gap-[12px] rounded-[12px] border border-newTableBorder bg-newBgColorInner px-[20px] py-[14px]">
+      <b className="text-[15px] font-semibold">
+        {proposalLabels[campaign.proposal.status]}
+      </b>
+      <Link
+        href={`/ads/${id}/proposal`}
+        className="flex h-[36px] items-center rounded-[8px] bg-btnPrimary px-[20px] text-[14px] font-medium text-white"
+      >
+        {t('ads_proposal_open', 'Open proposal')}
+      </Link>
+    </div>
+  );
+
   // C3-12: shown on every tab while the loss alert waits for a choice
   const losingMoney = <LosingMoneyBanner campaign={campaign} mobile={mobile} />;
 
@@ -547,7 +596,12 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
     return (
       <MobileAdsDetail
         header={header}
-        alert={losingMoney}
+        alert={
+          <>
+            {proposal}
+            {losingMoney}
+          </>
+        }
         banner={banner}
         summary={summary}
         limit={limit}
@@ -574,6 +628,7 @@ export const AdsDetail: FC<{ campaign: AdCampaignView }> = ({ campaign }) => {
         {header}
         <div className="flex shrink-0 gap-[8px]">{actionButtons}</div>
       </div>
+      {proposal}
       {losingMoney}
       {banner}
       {summary}

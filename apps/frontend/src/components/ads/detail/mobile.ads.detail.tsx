@@ -3,7 +3,7 @@
 import { FC, ReactNode } from 'react';
 
 // #28's layout: stacked cards and a footer that stays on screen. alert is
-// the loss alert of #18, under the header
+// the open proposal (C5-12) and the loss alert of #18, under the header
 export const MobileAdsDetail: FC<{
   header: ReactNode;
   alert: ReactNode;

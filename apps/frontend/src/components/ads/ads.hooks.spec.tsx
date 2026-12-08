@@ -18,6 +18,7 @@ import {
   useAdMetrics,
   useAdSummary,
   useAdPlatforms,
+  useAdProposal,
 } from '@gitroom/frontend/components/ads/ads.hooks';
 
 const answer = (data: any) => ({
@@ -100,6 +101,40 @@ describe('useAdActions', () => {
         '/ads/c1/draft/again',
         { method: 'POST', body: JSON.stringify({ brief: 'Again' }) },
       ],
+    ]);
+  });
+
+  it('the proposal actions call their routes', async () => {
+    fetch.mockResolvedValue(answer({ id: 'p1' }));
+    const { result } = renderHook(() => useAdActions());
+    const body = {
+      expectedUpdatedAt: '2026-12-08T19:00:00.000Z',
+      dailyBudgetCents: 3000,
+      copies: [{ id: 'k1', name: 'Short', text: 'Hi' }],
+      assets: [{ mediaId: 'm1' }],
+    };
+
+    await result.current.cancelProposal('c1');
+    await result.current.discardProposal('c1');
+    await result.current.retryProposal('c1');
+    await result.current.skipCut('c1');
+    await result.current.finishProposal('c1');
+    await result.current.editProposal('c1', body);
+    await result.current.rewriteProposal('c1', 'Shorter');
+    await result.current.approveProposal('c1');
+
+    expect(fetch.mock.calls).toEqual([
+      ['/ads/c1/proposal/cancel', { method: 'POST' }],
+      ['/ads/c1/proposal/discard', { method: 'POST' }],
+      ['/ads/c1/proposal/retry', { method: 'POST' }],
+      ['/ads/c1/proposal/skip-cut', { method: 'POST' }],
+      ['/ads/c1/proposal/finish', { method: 'POST' }],
+      ['/ads/c1/proposal', { method: 'PUT', body: JSON.stringify(body) }],
+      [
+        '/ads/c1/proposal/rewrite',
+        { method: 'POST', body: JSON.stringify({ note: 'Shorter' }) },
+      ],
+      ['/ads/c1/proposal/approve', { method: 'POST' }],
     ]);
   });
 
@@ -222,6 +257,60 @@ describe('useAdSummary', () => {
     );
     await waitFor(() => expect(result.current.data).toEqual([]));
     expect(fetch).toHaveBeenCalledWith('/ads?range=month');
+  });
+});
+
+describe('useAdProposal', () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      {children}
+    </SWRConfig>
+  );
+
+  it('polls every 2 s while WORKING, every 10 s on hold and stops when ready', async () => {
+    vi.useFakeTimers();
+    fetch
+      .mockResolvedValueOnce(answer({ id: 'p1', status: 'WORKING' }))
+      .mockResolvedValueOnce(answer({ id: 'p1', status: 'ON_HOLD' }))
+      .mockResolvedValueOnce(answer({ id: 'p1', status: 'ON_HOLD' }))
+      .mockResolvedValue(answer({ id: 'p1', status: 'READY' }));
+    const { result } = renderHook(() => useAdProposal('c1').data, {
+      wrapper,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(fetch).toHaveBeenCalledWith('/ads/c1/proposal');
+    expect(result.current?.status).toBe('WORKING');
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.current?.status).toBe('ON_HOLD');
+
+    // on hold: not before 10 s
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(result.current?.status).toBe('READY');
+
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('no open proposal (an empty answer) reads as null', async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('Unexpected end of JSON input');
+      },
+    });
+    const { result } = renderHook(() => useAdProposal('c1'), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeNull());
+    expect(result.current.error).toBeUndefined();
   });
 });
 

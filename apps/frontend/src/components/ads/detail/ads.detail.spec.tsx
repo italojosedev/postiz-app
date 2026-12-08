@@ -557,8 +557,12 @@ describe('AdsDetail', () => {
     expect(banner.textContent).toContain(
       'ROAS has been below 1.0 for the last 48 hours: $212.40 spent, $148.70 back. Turn it off on Meta and Google Ads?'
     );
-    // C5 proposes the version 2
-    expect(screen.queryByText('Turn off and propose V2')).toBeNull();
+    // C5: the primary choice proposes the version 2
+    expect(
+      Array.from(banner.querySelectorAll('button')).map(
+        ({ textContent }) => textContent
+      )
+    ).toEqual(['Keep running', 'Turn off only', 'Turn off and propose V2']);
     // the header status says it too
     expect(screen.getByText('Losing money')).toBeTruthy();
 
@@ -580,6 +584,111 @@ describe('AdsDetail', () => {
     await waitFor(() =>
       expect(toast).toHaveBeenLastCalledWith('Campaign paused', 'success')
     );
+  });
+
+  it('the loss banner proposes V2 and opens the proposal', async () => {
+    actions.losingMoney.mockResolvedValue({ ok: true, data: { ok: true } });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'ACTIVE',
+          losingMoney: {
+            at: '2026-12-07T15:00:00.000Z',
+            roas: 0.7,
+            spentCents: 21240,
+            revenueCents: 14870,
+          },
+        }}
+      />
+    );
+    fireEvent.click(screen.getByText('Turn off and propose V2'));
+    await waitFor(() =>
+      expect(actions.losingMoney).toHaveBeenCalledWith('c1', 'V2')
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/ads/c1/proposal'));
+    expect(toast).toHaveBeenCalledWith(
+      'Turning V1 off and writing V2',
+      'success'
+    );
+    expect(mutate).toHaveBeenCalled();
+  });
+
+  it('the campaign page links to the open proposal', () => {
+    const { rerender } = render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'PAUSED',
+          proposal: { id: 'p1', status: 'WORKING', version: 2 },
+        }}
+      />
+    );
+    expect(screen.getByText('V2 proposal: the agent is working')).toBeTruthy();
+    expect(
+      screen.getByText('Open proposal').closest('a')?.getAttribute('href')
+    ).toBe('/ads/c1/proposal');
+
+    for (const [status, label] of [
+      ['ON_HOLD', 'V2 proposal: on hold'],
+      ['STOPPED', 'V2 proposal: stopped'],
+      ['READY', 'V2 proposal: ready to review'],
+    ]) {
+      rerender(
+        <AdsDetail
+          campaign={{
+            ...approved(),
+            status: 'PAUSED',
+            proposal: { id: 'p1', status, version: 2 },
+          }}
+        />
+      );
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+
+    rerender(<AdsDetail campaign={{ ...approved(), status: 'PAUSED' }} />);
+    expect(screen.queryByText('Open proposal')).toBeNull();
+  });
+
+  it('resume warns that the proposal is discarded', async () => {
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    actions.resume.mockResolvedValue({
+      ok: true,
+      data: { ok: true, campaign: approved() },
+    });
+    render(
+      <AdsDetail
+        campaign={{
+          ...approved(),
+          status: 'PAUSED',
+          proposal: { id: 'p1', status: 'STOPPED', version: 2 },
+        }}
+      />
+    );
+    fireEvent.click(screen.getByText('Resume'));
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        'It was losing money, and the V2 proposal is discarded.',
+        'Yes, turn it on',
+        'Turn V1 back on?',
+        'No, keep it off'
+      )
+    );
+    expect(actions.resume).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Resume'));
+    await waitFor(() => expect(actions.resume).toHaveBeenCalledWith('c1'));
+  });
+
+  it('resume without a proposal does not ask', async () => {
+    actions.resume.mockResolvedValue({
+      ok: true,
+      data: { ok: true, campaign: approved() },
+    });
+    render(<AdsDetail campaign={{ ...approved(), status: 'PAUSED' }} />);
+    fireEvent.click(screen.getByText('Resume'));
+    await waitFor(() => expect(actions.resume).toHaveBeenCalledWith('c1'));
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('a loss choice that fails shows a toast', async () => {
