@@ -26,8 +26,8 @@ User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, 
 |---|---|---|---|
 | 1 | What waits for a decision (backend) | Done, review clean | `d1124b05`, `1c51c4c9` |
 | 2 | One limit line for Approvals (backend) | Done, review clean | `18fca713` |
-| 3 | Ad items in Approvals on desktop | Done | |
-| 4 | Ad cards in the mobile deck | Not started | |
+| 3 | Ad items in Approvals on desktop | Done, review clean | `f80799f9`, `68414073` |
+| 4 | Ad cards in the mobile deck | Done | |
 
 ## C5 tasks (branch `feat/ads-c5-v2`, merged)
 
@@ -207,6 +207,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C5: check #6 and #9 and the mobile column in a browser with the Doop design (#6: off box and "Open V1 telemetry" landing on the Telemetry tab, findings in 3 columns, the "What changes" table with its pills, the variants grid, Discard, Approve over the limit; #9: tags and "The agent wrote … Restore" on a copy, Replace and Add from Media, the budget Restore, "Your edits" with Undo, Save changes, Rewrite proposal, Approve with unsaved edits)
 - [ ] C6: Approvals cards show the Ads "left this month" amount in the organization currency (compare with the Ads Limits page)
 - [ ] C6: desktop Approvals — approve, pass and rework ad items of each kind in a browser (an awaiting campaign, a ready V2 proposal, running changes), with an over-limit case (the item stays with the max-fits toast) and a stale proposal case (edit the V2 in Ads after Approvals loaded it, then approve there: "This campaign was already decided." and nothing launches)
+- [ ] C6: mobile Approvals deck — swipe ad cards of each kind on a phone-sized browser
 
 ## Known open items (accepted, can wait)
 
@@ -252,7 +253,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: a ready proposal's LIMITS line is counted by the view from the copies of now (a V2 finished by hand never ran LIMITS, and an edit changes the count); the stored step is left as it was.
 - C5: a proposal stopped at CUT before its first try was stored (an error before `requestCut` wrote the cut) has no cut in the view, so #34 cannot name the video: it offers "Propose without the video".
 - C5: #15's cut line reads "Rendered locally." without C5-12's "about {{minutes}} minutes": nothing in the view says how long a cut takes.
-- C6: on desktop the ad toasts are one line (the app toaster has no body or action): the rework toast leaves out "The agent is rewriting V2 from your note." and the failing-checks toast has no "Open in Ads" action; the panel's "Open in Ads" is right there. Task 4's mobile toast shows both.
+- C6: on desktop the ad toasts are one line (the app toaster has no body or action): the rework toast leaves out "The agent is rewriting V2 from your note." and the failing-checks toast has no "Open in Ads" action; the panel's "Open in Ads" is right there. Task 4's mobile toast shows both. On mobile a refused approve is one line (the Ads refusal text, plus "Open in Ads" for failing checks), with no "Could not approve" title, since a refused start after a V2 approve is already approved.
 - C5: #6's cut line reads "A 10 second cut of Video A, rendered locally." without the frame's "in 4 min", and the carried-over note is C5-12's ("v2-01 carried over from V1. Results start again from zero."), not the frame's reason why.
 - C5: approving V2 says NO_ACCOUNT in a toast ("Connect an ad account first"), not the campaign page's banner with the Connections link; an answer from Start after the switch (blocking checks, SYNC_UNAVAILABLE) is a toast and then the campaign page, where Start shows again.
 - C5: "Rewrite proposal" and "Approve and launch V2" in #9 save the unsaved edits first, so "keeps the lines you edited by hand" holds for what was just typed; Save changes goes back to #6.

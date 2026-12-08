@@ -4,11 +4,16 @@ import { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { useSWRConfig } from 'swr';
+import { useRouter } from 'next/navigation';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  AdApprovalItem,
+  AdApprovalResult,
   CampaignDecisionResult,
   CampaignPassReason,
   CampaignView,
+  useAdApprovalDecision,
+  useAdApprovals,
   useApprovalOrganizations,
   useCampaignDecision,
   useCampaigns,
@@ -16,6 +21,15 @@ import {
   useRenderWaitingCampaigns,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import { CampaignCard } from '@gitroom/frontend/components/approvals/campaign.card';
+import {
+  AdCard,
+  AdGesture,
+  AdPassConfirm,
+  adGesture,
+  adHref,
+  adPassCopy,
+  useAdOutcome,
+} from '@gitroom/frontend/components/approvals/ad.approval';
 import {
   formatMoney,
   providerLabel,
@@ -34,10 +48,14 @@ import {
   roundActions,
 } from '@gitroom/frontend/components/approvals/mobile/round.buttons';
 import { PassSheet } from '@gitroom/frontend/components/approvals/mobile/pass.sheet';
-import { ReworkSheet } from '@gitroom/frontend/components/approvals/mobile/rework.sheet';
+import {
+  ReworkForm,
+  ReworkSheet,
+} from '@gitroom/frontend/components/approvals/mobile/rework.sheet';
 import { DetailsSheet } from '@gitroom/frontend/components/approvals/mobile/details.sheet';
 import { MobileSummary } from '@gitroom/frontend/components/approvals/mobile/mobile.summary';
 import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
+import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
 
 type Sheet = 'pass' | 'rework' | 'details';
 
@@ -45,7 +63,20 @@ interface ToastState {
   tone: ApprovalToastTone;
   title: string;
   body: string;
+  action?: { label: string; onClick: () => void };
 }
+
+// C6-3: the action of each direction; an ad card offers only its kind's
+const actions: Record<SwipeDirection, string> = {
+  left: 'pass',
+  down: 'rework',
+  up: 'boost',
+  right: 'approve',
+};
+const directions = Object.keys(actions) as SwipeDirection[];
+
+const isAd = (card: CampaignView | AdApprovalItem): card is AdApprovalItem =>
+  'kind' in card;
 
 const OrganizationFilter: FC<{
   orgIds: string[] | null;
@@ -101,6 +132,11 @@ export const MobileApprovals: FC = () => {
   const { data: providerNames } = useProviderNames();
   const { mutate: recheckWorker } = useRenderWaitingCampaigns(orgIds);
   const decisions = useCampaignDecision();
+  // C6-5: the Ads decisions come after the post campaigns
+  const { data: adData } = useAdApprovals(orgIds);
+  const adDecisions = useAdApprovalDecision();
+  const adOutcome = useAdOutcome();
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -109,6 +145,8 @@ export const MobileApprovals: FC = () => {
   const [skipped, setSkipped] = useState<string[]>([]);
   // Decided ids stay hidden until the server list stops returning them
   const [hidden, setHidden] = useState<string[]>([]);
+  // Decided ad keys, the same way, until /ads/approvals stops returning them
+  const [hiddenAds, setHiddenAds] = useState<string[]>([]);
   // Cards the API answered with FAILED, until the list catches up
   const [failed, setFailed] = useState<Record<string, CampaignView>>({});
 
@@ -123,17 +161,34 @@ export const MobileApprovals: FC = () => {
     );
   }, [data]);
 
+  useEffect(() => {
+    if (!adData) {
+      return;
+    }
+    setHiddenAds((keys) =>
+      keys.filter((key) => adData.some((item) => item.key === key))
+    );
+  }, [adData]);
+
+  // A skipped card goes behind the ad cards too
   const deck = useMemo(() => {
     const rows = (data || [])
       .filter((c) => !hidden.includes(c.id))
       .map((c) => failed[c.id] || c);
+    const ads = (adData || []).filter((item) => !hiddenAds.includes(item.key));
     return [
       ...rows.filter((c) => !skipped.includes(c.id)),
+      ...ads,
       ...rows.filter((c) => skipped.includes(c.id)),
     ];
-  }, [data, hidden, failed, skipped]);
+  }, [data, hidden, failed, skipped, adData, hiddenAds]);
 
-  const top = deck[0] as CampaignView | undefined;
+  const card = deck[0] as CampaignView | AdApprovalItem | undefined;
+  const top = card && !isAd(card) ? card : undefined;
+  const topAd = card && isAd(card) ? card : undefined;
+  const allowed = topAd
+    ? directions.filter((dir) => adGesture(topAd, actions[dir]))
+    : directions;
   const label = (c: CampaignView, integrationId: string) => {
     const identifier = c.channels.find(
       (channel) => channel.integrationId === integrationId
@@ -147,8 +202,12 @@ export const MobileApprovals: FC = () => {
 
   const closeToast = useCallback(() => setToast(null), []);
 
-  const show = (tone: ApprovalToastTone, title: string, body: string) =>
-    setToast({ tone, title, body });
+  const show = (
+    tone: ApprovalToastTone,
+    title: string,
+    body: string,
+    action?: ToastState['action']
+  ) => setToast({ tone, title, body, action });
 
   const settle = async (
     campaign: CampaignView,
@@ -169,6 +228,60 @@ export const MobileApprovals: FC = () => {
         }
       } else if ((result as { status: number }).status === 409) {
         setHidden((ids) => [...ids, campaign.id]);
+      } else {
+        show(
+          'danger',
+          t('campaign_decision_failed', 'Could not save your decision'),
+          t('campaign_decision_failed_body', 'Nothing changed. Try again.')
+        );
+      }
+    } catch (e) {
+      show(
+        'danger',
+        t('campaign_decision_failed', 'Could not save your decision'),
+        t('campaign_decision_failed_body', 'Nothing changed. Try again.')
+      );
+    } finally {
+      await mutate(isCampaignKey);
+      setBusy(false);
+    }
+  };
+
+  // C6-6 and R2: a refused approve keeps the card on top; whatever the
+  // answer, the list revalidates and the server says whether it still waits
+  const settleAd = async (
+    item: AdApprovalItem,
+    gesture: AdGesture,
+    request: Promise<AdApprovalResult>
+  ) => {
+    setBusy(true);
+    setToast(null);
+    setWorkerToast(null);
+    try {
+      const result = await request;
+      if (result.ok) {
+        setHiddenAds((keys) => [...keys, item.key]);
+        const { title, body = '' } = adOutcome.decided(item, gesture);
+        show(gesture === 'rework' ? 'warning' : 'success', title, body);
+      } else if ('refusal' in result) {
+        show(
+          'warning',
+          adOutcome.refused(item, result.refusal),
+          '',
+          'checks' in result.refusal
+            ? {
+                label: t('approvals_ad_open_in_ads', 'Open in Ads'),
+                onClick: () => router.push(adHref(item)),
+              }
+            : undefined
+        );
+      } else if ((result as { status: number }).status === 409) {
+        setHiddenAds((keys) => [...keys, item.key]);
+        show(
+          'warning',
+          t('campaign_already_decided', 'This campaign was already decided.'),
+          ''
+        );
       } else {
         show(
           'danger',
@@ -255,7 +368,24 @@ export const MobileApprovals: FC = () => {
       approvedToast(decided, exclude)
     );
 
+  // C6-3: a hidden direction does nothing, so the card snaps back; a pass is
+  // confirmed first (C6-7)
+  const decideAd = (item: AdApprovalItem, dir: SwipeDirection) => {
+    const gesture = adGesture(item, actions[dir]);
+    if (!gesture || busy) {
+      return;
+    }
+    setSheet(null);
+    if (gesture === 'approve') {
+      return settleAd(item, gesture, adDecisions.approve(item));
+    }
+    setSheet(gesture === 'pass' ? 'pass' : 'rework');
+  };
+
   const decide = (dir: SwipeDirection) => {
+    if (topAd) {
+      return decideAd(topAd, dir);
+    }
     if (!top || busy) {
       return;
     }
@@ -299,7 +429,7 @@ export const MobileApprovals: FC = () => {
 
   const swipe = useSwipe(decide, busy || !!sheet);
   const stamp =
-    swipe.dir ||
+    (swipe.dir && allowed.includes(swipe.dir) ? swipe.dir : null) ||
     (sheet === 'pass' ? 'left' : sheet === 'rework' ? 'down' : null);
 
   const names: Record<SwipeDirection, string> = {
@@ -329,13 +459,13 @@ export const MobileApprovals: FC = () => {
           {t('campaign_left', '{{count}} left', { count: deck.length })}
         </span>
       </div>
-      {data && !top ? (
+      {data && !card ? (
         <MobileSummary orgIds={orgIds} />
       ) : (
         <>
           <div className="relative flex-1 min-h-0">
             <div className="absolute inset-x-[12px] top-[12px] bottom-[-8px] rounded-[20px] border border-newTableBorder bg-newBgColorInner opacity-60" />
-            {!!top && (
+            {!!card && (
               <div
                 data-testid="campaign-deck-card"
                 {...swipe.bind}
@@ -348,11 +478,19 @@ export const MobileApprovals: FC = () => {
                 }}
                 className="relative h-full select-none"
               >
-                <CampaignCard
-                  campaign={top}
-                  statusLabel={t('campaign_awaiting', 'Awaiting approval')}
-                  onDetails={() => !busy && setSheet('details')}
-                />
+                {!!top && (
+                  <CampaignCard
+                    campaign={top}
+                    statusLabel={t('campaign_awaiting', 'Awaiting approval')}
+                    onDetails={() => !busy && setSheet('details')}
+                  />
+                )}
+                {!!topAd && (
+                  <AdCard
+                    item={topAd}
+                    onDetails={() => !busy && router.push(adHref(topAd))}
+                  />
+                )}
                 {!!stamp && (
                   <span
                     className={clsx(
@@ -448,8 +586,9 @@ export const MobileApprovals: FC = () => {
               labels={names}
               releases={releases}
               active={stamp}
-              disabled={busy || !top}
+              disabled={busy || !card}
               showLabels
+              allowed={allowed}
             />
           )}
         </>
@@ -478,6 +617,7 @@ export const MobileApprovals: FC = () => {
               tone={toast.tone}
               title={toast.title}
               onClose={closeToast}
+              action={toast.action}
             >
               {toast.body}
             </ApprovalToast>
@@ -493,6 +633,35 @@ export const MobileApprovals: FC = () => {
           onSend={rework}
           onCancel={() => setSheet(null)}
         />
+      )}
+      {!!topAd && sheet === 'pass' && (
+        <BottomSheet
+          title={adPassCopy(t, topAd).title}
+          onClose={() => setSheet(null)}
+        >
+          <AdPassConfirm
+            item={topAd}
+            onCancel={() => setSheet(null)}
+            onConfirm={() => {
+              setSheet(null);
+              settleAd(topAd, 'pass', adDecisions.pass(topAd));
+            }}
+          />
+        </BottomSheet>
+      )}
+      {!!topAd && sheet === 'rework' && (
+        <BottomSheet
+          title={t('campaign_rework_title', 'What should be changed?')}
+          onClose={() => setSheet(null)}
+        >
+          <ReworkForm
+            onCancel={() => setSheet(null)}
+            onSend={(note) => {
+              setSheet(null);
+              settleAd(topAd, 'rework', adDecisions.rework(topAd, note));
+            }}
+          />
+        </BottomSheet>
       )}
       {!!top && sheet === 'details' && (
         <DetailsSheet

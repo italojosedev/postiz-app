@@ -26,7 +26,9 @@ export const ApprovalToast: FC<{
   title: ReactNode;
   children?: ReactNode;
   onClose?: () => void;
-}> = ({ tone, title, children, onClose }) => {
+  // A link under the text, like "Open in Ads"
+  action?: { label: string; onClick: () => void };
+}> = ({ tone, title, children, onClose, action }) => {
   useEffect(() => {
     if (!onClose) {
       return;
@@ -51,6 +53,15 @@ export const ApprovalToast: FC<{
       <div className="flex flex-col gap-[2px] text-[13px] leading-[1.4]">
         <b className="text-[15px] text-newTextColor">{title}</b>
         {!!children && <div className="text-textItemBlur">{children}</div>}
+        {!!action && (
+          <button
+            type="button"
+            onClick={action.onClick}
+            className="self-start text-newTextColor font-semibold underline"
+          >
+            {action.label}
+          </button>
+        )}
       </div>
     </div>
   );

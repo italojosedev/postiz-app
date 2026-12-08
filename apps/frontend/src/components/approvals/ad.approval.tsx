@@ -26,8 +26,8 @@ import {
 import { usePlatformList } from '@gitroom/frontend/components/ads/detail/telemetry.tab';
 
 // The Ads items of the Approvals queue (C6): the kind label, the row of the
-// desktop table, the body of the desktop panel, the confirm before a pass and
-// the outcome of each decision
+// desktop table, the body of the desktop panel, the card of the mobile deck,
+// the confirm before a pass and the outcome of each decision
 
 export type AdGesture = 'pass' | 'rework' | 'approve';
 
@@ -141,6 +141,30 @@ export const AdRowCells: FC<{ item: AdApprovalItem }> = ({ item }) => {
   );
 };
 
+// The image with the organization and kind chips, and the change rows over it
+const AdCover: FC<{ item: AdApprovalItem; className: string }> = ({
+  item,
+  className,
+}) => {
+  const t = useT();
+  return (
+    <div className={`relative bg-newColColor ${className}`}>
+      {!!item.image && (
+        <span className="absolute inset-0">
+          <AdAssetThumb asset={item.image} alt={item.name} />
+        </span>
+      )}
+      <span className="absolute top-3 left-3 h-[26px] px-[10px] rounded-full bg-black/60 text-white text-[12px] font-semibold flex items-center">
+        {item.organization.name}
+      </span>
+      <span className="absolute top-3 right-3 h-[26px] px-[10px] rounded-full bg-black/60 text-white text-[12px] flex items-center">
+        {adKindLabel(t, item)}
+      </span>
+      <AdChanges item={item} />
+    </div>
+  );
+};
+
 // The desktop panel of an ad item, above its decision buttons
 export const AdPanelBody: FC<{
   item: AdApprovalItem;
@@ -153,24 +177,10 @@ export const AdPanelBody: FC<{
 
   return (
     <>
-      <div
-        className={`relative shrink-0 bg-newColColor ${
-          changed ? 'h-[290px]' : 'h-[190px]'
-        }`}
-      >
-        {!!item.image && (
-          <span className="absolute inset-0">
-            <AdAssetThumb asset={item.image} alt={item.name} />
-          </span>
-        )}
-        <span className="absolute top-3 left-3 h-[26px] px-[10px] rounded-full bg-black/60 text-white text-[12px] font-semibold flex items-center">
-          {item.organization.name}
-        </span>
-        <span className="absolute top-3 right-3 h-[26px] px-[10px] rounded-full bg-black/60 text-white text-[12px] flex items-center">
-          {adKindLabel(t, item)}
-        </span>
-        <AdChanges item={item} />
-      </div>
+      <AdCover
+        item={item}
+        className={`shrink-0 ${changed ? 'h-[290px]' : 'h-[190px]'}`}
+      />
       <div className="p-[20px] flex flex-col gap-[14px]">
         <div className="flex items-start justify-between gap-[12px]">
           <div className="min-w-0">
@@ -222,6 +232,66 @@ export const AdPanelBody: FC<{
         )}
       </div>
     </>
+  );
+};
+
+// The card of an ad item in the mobile deck, in the layout of CampaignCard
+export const AdCard: FC<{ item: AdApprovalItem; onDetails: () => void }> = ({
+  item,
+  onDetails,
+}) => {
+  const t = useT();
+  const platformList = usePlatformList();
+  return (
+    <article className="w-full h-full flex flex-col bg-newBgColorInner border border-newTableBorder rounded-[20px] overflow-hidden text-newTextColor">
+      <AdCover item={item} className="flex-1 min-h-[200px]" />
+      <div className="p-4 flex flex-col gap-[14px]">
+        <div className="min-w-0">
+          <h2 className="text-[18px] font-semibold truncate">{item.name}</h2>
+          <span className="text-[13px] text-textItemBlur">
+            {platformList(item.platforms)}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-[10px]">
+          <div className="bg-newTableHeader border border-newTableBorder rounded-[12px] px-3 py-[10px]">
+            <small className="block text-[12px] text-textItemBlur">
+              {t('ads_summary_daily', 'Daily budget')}
+            </small>
+            <b className="block text-[26px] leading-[32px] font-semibold">
+              {adMoney(item, item.dailyBudgetCents)}
+            </b>
+            <LimitLine
+              remaining={item.remainingCents}
+              currency={item.currency}
+            />
+          </div>
+          <Stat
+            label={t('ads_variants', 'Variants')}
+            note={t(
+              'approvals_ad_variants_note',
+              '{{copies}} copies × {{assets}} assets',
+              { copies: item.copies, assets: item.assets }
+            )}
+          >
+            {item.copies * item.assets}
+          </Stat>
+        </div>
+        {!!item.copy && (
+          <p className="text-[15px] leading-[1.5] overflow-hidden [display:-webkit-box] [-webkit-line-clamp:4] [-webkit-box-orient:vertical]">
+            {item.copy}
+          </p>
+        )}
+        <div className="flex justify-end text-[13px]">
+          <button
+            type="button"
+            className="text-newTextColor font-semibold underline"
+            onClick={onDetails}
+          >
+            {t('campaign_details', 'Details')}
+          </button>
+        </div>
+      </div>
+    </article>
   );
 };
 
