@@ -180,7 +180,7 @@ export class AdsAlertsService {
       label: 'Open in Postiz',
       url: url(`/ads/${alert.adCampaignId}/proposal`),
     };
-    const action = (code: 'K' | 'T' | 'R') => `ad:${alert.id}:${code}`;
+    const action = (code: 'K' | 'T' | 'R' | 'V') => `ad:${alert.id}:${code}`;
     const month = alert.createdAt.toLocaleString('en-US', { month: 'long' });
 
     switch (alert.kind) {
@@ -202,6 +202,14 @@ export class AdsAlertsService {
             `Made by ${escape(made)}, running on ${escape(platforms)}.\n\n` +
             'Turn it off?',
           buttons: [
+            [
+              {
+                label: `Turn off and propose V${
+                  (alert.campaign?.version ?? 1) + 1
+                }`,
+                data: action('V'),
+              },
+            ],
             [
               { label: 'Turn off only', data: action('T') },
               { label: 'Keep running', data: action('K') },

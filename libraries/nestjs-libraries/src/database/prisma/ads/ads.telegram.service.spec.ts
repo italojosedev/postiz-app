@@ -10,7 +10,7 @@ import {
   vi,
 } from 'vitest';
 import { createHash } from 'crypto';
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { AdAlertKind, AdCampaignStatus, Prisma, Role } from '@prisma/client';
 import {
   AdsOrgs,
@@ -53,6 +53,11 @@ describe('AdsTelegramService', () => {
   let requested: string[];
   // what AdsSyncService.request answers: false when Temporal is down
   let syncAsked: boolean;
+  // the proposals the buttons start or try again
+  let proposals: {
+    start: ReturnType<typeof vi.fn>;
+    retry: ReturnType<typeof vi.fn>;
+  };
 
   beforeAll(async () => {
     ctx = await createAdsOrgs();
@@ -74,6 +79,7 @@ describe('AdsTelegramService', () => {
       ctx.metrics,
       ctx.sales
     );
+    proposals = { start: vi.fn(), retry: vi.fn() };
     service = new AdsTelegramService(
       repository,
       new AdsTelegramClient(),
@@ -84,9 +90,10 @@ describe('AdsTelegramService', () => {
         ctx.repository,
         ctx.metrics,
         ctx.sales,
-        {} as AdsProposalService
+        proposals as unknown as AdsProposalService
       ),
-      sync
+      sync,
+      proposals as unknown as AdsProposalService
     );
     // the names the answers show
     await ctx.prisma.user.update({
@@ -685,6 +692,61 @@ describe('AdsTelegramService', () => {
           },
         },
       ]);
+    });
+
+    it('V from the chat starts a proposal and says who chose', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn();
+
+      await service.update(press(`ad:${alertId}:V`), SECRET);
+
+      expect(await alertRow(alertId)).toEqual({
+        choice: 'V2',
+        choiceById: ctx.a.admin,
+      });
+      expect(proposals.start).toHaveBeenCalledWith(ctx.a.admin, campaignId);
+      expect(sent().map(({ method }) => method)).toEqual([
+        'editMessageReplyMarkup',
+        'sendMessage',
+        'answerCallbackQuery',
+      ]);
+      expect(chose()).toEqual(['Ana chose “Turn off and propose V2”.']);
+      expect(answers()).toEqual(['Done']);
+
+      // the second press starts nothing
+      fetchMock.mockClear();
+      await service.update(press(`ad:${alertId}:V`, 4242, 'cb-2'), SECRET);
+      expect(proposals.start).toHaveBeenCalledTimes(1);
+      expect(answers()).toEqual(['Already chosen by Ana.']);
+    });
+
+    it('R on a proposal alert tries again', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { campaignId, alertId } = await alertOn(
+        AdAlertKind.PROPOSAL_FAILED
+      );
+
+      await service.update(press(`ad:${alertId}:R`), SECRET);
+
+      expect(proposals.retry).toHaveBeenCalledWith(ctx.a.admin, campaignId);
+      expect(requested).toEqual([]);
+      expect(sent()).toEqual([
+        {
+          method: 'answerCallbackQuery',
+          body: { callback_query_id: 'cb-1', text: 'Trying again now.' },
+        },
+      ]);
+    });
+
+    it('a refused try again is answered, never thrown', async () => {
+      await repository.link(ctx.a.admin, '4242', 'Ana');
+      const { alertId } = await alertOn(AdAlertKind.PROPOSAL_FAILED);
+      proposals.retry.mockRejectedValue(new ConflictException('moved on'));
+
+      expect(await service.update(press(`ad:${alertId}:R`), SECRET)).toEqual({
+        received: true,
+      });
+      expect(answers()).toEqual(['This alert is closed.']);
     });
 
     it('bad callback data is answered and ignored', async () => {

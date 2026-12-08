@@ -24,7 +24,7 @@ Last update: 2026-12-08
 |---|---|---|---|
 | 1 | Data model, version scoping and the proposal repository | Done, review pending | |
 | 2 | Starting a proposal and turning V1 off | Done, review pending | |
-| 3 | Proposal alerts in the app and on Telegram | Not started | |
+| 3 | Proposal alerts in the app and on Telegram | Done, review pending | |
 | 4 | Reading V1, the agent's plan, the copies and the limits | Not started | |
 | 5 | Cutting a video on the local render worker | Not started | |
 | 6 | The proposal view, editing and approving | Not started | |

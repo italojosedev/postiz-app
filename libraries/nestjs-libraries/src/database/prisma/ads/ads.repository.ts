@@ -1930,6 +1930,7 @@ export class AdsRepository {
       select: {
         id: true,
         name: true,
+        version: true,
         createdByAi: true,
         createdBy: { select: { name: true } },
         deployments: {
@@ -1946,6 +1947,7 @@ export class AdsRepository {
         campaign.id,
         {
           name: campaign.name,
+          version: campaign.version,
           createdByAi: campaign.createdByAi,
           creatorName: campaign.createdBy?.name ?? null,
           platforms: campaign.deployments.map(({ platform }) => platform),

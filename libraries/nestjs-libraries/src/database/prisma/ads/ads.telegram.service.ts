@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { AdAlertKind } from '@prisma/client';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.repository';
@@ -10,6 +10,7 @@ import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads
 import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { AdsProposalService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.proposal.service';
 
 // C4-4: the bot speaks English only, there is no translation on the server
 const CONNECTED =
@@ -26,11 +27,12 @@ const CLOSED = 'This alert is closed.';
 const TRYING = 'Trying again now.';
 const NOT_TRYING = 'Could not try now. Postiz tries again every hour.';
 
-// The buttons the alerts carry (ads.alerts.service.ts): ad:<alertId>:<K|T|R>
-const BUTTON = /^ad:([^:]+):([KTR])$/;
+// The buttons the alerts carry (ads.alerts.service.ts): ad:<alertId>:<K|T|R|V>
+const BUTTON = /^ad:([^:]+):([KTRV])$/;
 const CHOICES = {
   K: { choice: 'KEEP', label: 'Keep running' },
   T: { choice: 'TURN_OFF', label: 'Turn off only' },
+  V: { choice: 'V2', label: 'Turn off and propose' },
 } as const;
 
 const CODE_LIFETIME = 15 * 60 * 1000;
@@ -80,7 +82,8 @@ export class AdsTelegramService {
     private _adsRepository: AdsRepository,
     private _adsService: AdsService,
     private _adsRoasService: AdsRoasService,
-    private _adsSyncService: AdsSyncService
+    private _adsSyncService: AdsSyncService,
+    private _adsProposalService: AdsProposalService
   ) {}
 
   async status(userId: string) {
@@ -248,13 +251,29 @@ export class AdsTelegramService {
 
     const [, alertId, action] = button;
     const alert = await this._adsRepository.alertForButton(alertId);
-    const kind =
-      action === 'R' ? AdAlertKind.TURN_OFF_FAILED : AdAlertKind.LOSING_MONEY;
-    if (!alert?.adCampaignId || alert.kind !== kind) {
+    const kinds: AdAlertKind[] =
+      action === 'R'
+        ? [AdAlertKind.TURN_OFF_FAILED, AdAlertKind.PROPOSAL_FAILED]
+        : [AdAlertKind.LOSING_MONEY];
+    if (!alert?.adCampaignId || !kinds.includes(alert.kind)) {
       return '';
     }
 
     const campaignId = alert.adCampaignId;
+    if (action === 'R' && alert.kind === AdAlertKind.PROPOSAL_FAILED) {
+      try {
+        await this._adsProposalService.retry(link.userId, campaignId);
+      } catch (err) {
+        // the proposal moved on: only a refusal of the proposal closes the
+        // alert, an admin check or a failure is answered by _onButton
+        if (err instanceof ConflictException) {
+          return CLOSED;
+        }
+        throw err;
+      }
+      return TRYING;
+    }
+
     if (action === 'R') {
       // not found unless the user administers its organization
       await this._adsService.get(link.userId, campaignId);
@@ -265,6 +284,13 @@ export class AdsTelegramService {
     }
 
     const { choice, label } = CHOICES[action as keyof typeof CHOICES];
+    // the proposed version, named on the button of the alert
+    const chosen =
+      action === 'V'
+        ? `${label} V${
+            (await this._adsService.get(link.userId, campaignId)).version + 1
+          }`
+        : label;
     let closed = alert;
     if (!alert.choice) {
       // choose checks the admin and writes the choice once
@@ -284,7 +310,7 @@ export class AdsTelegramService {
         // the "chose" line is sent as HTML: the name is escaped
         await this._adsTelegramClient.send(
           chatId,
-          `${escape(link.user.name || 'Someone')} chose “${label}”.`,
+          `${escape(link.user.name || 'Someone')} chose “${chosen}”.`,
           []
         );
         return DONE;

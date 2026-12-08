@@ -67,6 +67,7 @@ const alertOf = (
 
 const summerSale = {
   name: 'Summer sale',
+  version: 1,
   createdByAi: true,
   creatorName: null,
   platforms: [AdPlatform.META, AdPlatform.GOOGLE_ADS],
@@ -203,6 +204,26 @@ describe('AdsAlertsService', () => {
   });
 
   describe('each kind reads like the frames', () => {
+    it('the loss alert offers V2 first', () => {
+      const { buttons } = service.message(
+        alertOf(
+          AdAlertKind.LOSING_MONEY,
+          {
+            roas: 0.62,
+            spentCents: 12000,
+            revenueCents: 7450,
+            currency: AdCurrency.USD,
+          },
+          { ...summerSale, version: 2 }
+        )
+      );
+
+      expect(buttons[0]).toEqual([
+        { label: 'Turn off and propose V3', data: 'ad:alert-1:V' },
+      ]);
+      expect(buttons.flat()).toHaveLength(4);
+    });
+
     it('LOSING_MONEY', () => {
       expect(
         service.message(
@@ -225,6 +246,7 @@ describe('AdsAlertsService', () => {
           'Made by the AI agent, running on Meta and Google.\n\n' +
           'Turn it off?',
         buttons: [
+          [{ label: 'Turn off and propose V2', data: 'ad:alert-1:V' }],
           [
             { label: 'Turn off only', data: 'ad:alert-1:T' },
             { label: 'Keep running', data: 'ad:alert-1:K' },
@@ -606,6 +628,7 @@ describe('AdsAlertsService', () => {
       createdByAi: false,
       creatorName: 'Admin',
       platforms: [AdPlatform.META, AdPlatform.GOOGLE_ADS],
+      version: 1,
     });
   });
 
@@ -771,6 +794,63 @@ describe('AdsAlertsService', () => {
       `Meta needs to be connected again: Main account. ${FRONTEND}/ads/connections`
     );
     expect(expired).not.toMatch(amount);
+  });
+
+  it('in-app proposal alerts carry no money', async () => {
+    const campaignId = await ctx.seedCampaign(ctx.a.id, {
+      name: 'Summer sale',
+    });
+    const amount = /[$%€£]|R\$|ROAS|\d[.,]\d|→/;
+    const base = { proposalId: 'proposal-1', version: 2 };
+
+    const texts: string[] = [];
+    for (const [kind, data] of [
+      [AdAlertKind.PROPOSAL_V1_OFF, { ...base, platforms: [AdPlatform.META] }],
+      [
+        AdAlertKind.PROPOSAL_READY,
+        {
+          ...base,
+          summary: { kept: 2, rewritten: 1, replaced: 2, new: 0, removed: 0 },
+          fromDailyCents: 5000,
+          dailyCents: 4000,
+          currency: AdCurrency.USD,
+        },
+      ],
+      [
+        AdAlertKind.PROPOSAL_FAILED,
+        {
+          ...base,
+          state: 'STOPPED',
+          step: 3,
+          key: 'COPIES',
+          platform: null,
+          reason: 'ERROR',
+          label: null,
+          notOff: [],
+        },
+      ],
+    ] as const) {
+      inAppNotification.mockClear();
+      await seedAlert(
+        ctx.a.id,
+        kind,
+        data as unknown as Prisma.InputJsonValue,
+        {
+          adCampaignId: campaignId,
+        }
+      );
+      await service.deliver();
+      const [[, title, text]] = inAppOf(ctx.a.id);
+      expect(title).not.toMatch(amount);
+      expect(text).not.toMatch(amount);
+      texts.push(text as string);
+    }
+
+    expect(texts).toEqual([
+      `V1 is off: Summer sale. ${FRONTEND}/ads/${campaignId}/proposal`,
+      `V2 proposal is ready: Summer sale. ${FRONTEND}/ads/${campaignId}/proposal`,
+      `V2 proposal could not be finished: Summer sale. ${FRONTEND}/ads/${campaignId}/proposal`,
+    ]);
   });
 
   it('a blocked chat is unlinked', async () => {

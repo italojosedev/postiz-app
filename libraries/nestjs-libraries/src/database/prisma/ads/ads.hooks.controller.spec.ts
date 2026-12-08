@@ -144,6 +144,7 @@ describe('AdsHooksController', () => {
         failing as never,
         failing as never,
         failing as never,
+        failing as never,
         failing as never
       )
     );
