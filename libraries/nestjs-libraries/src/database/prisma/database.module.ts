@@ -70,6 +70,7 @@ import { AdsOrdersService } from '@gitroom/nestjs-libraries/database/prisma/ads/
 import { AdsSourcesService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sources.service';
 import { AdsTelegramClient } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.client';
 import { AdsTelegramRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/telegram/ads.telegram.repository';
+import { AdsTelegramService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.telegram.service';
 import { AdsProviderManager } from '@gitroom/nestjs-libraries/ads/providers/ads.provider.manager';
 import { MetaAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/meta.ads.provider';
 import { GoogleAdsProvider } from '@gitroom/nestjs-libraries/ads/providers/google.ads.provider';
@@ -163,6 +164,7 @@ import { SalesChannelModule } from '@gitroom/nestjs-libraries/sales-channels/sal
     AdsSourcesService,
     AdsTelegramClient,
     AdsTelegramRepository,
+    AdsTelegramService,
     AdsProviderManager,
     MetaAdsProvider,
     GoogleAdsProvider,

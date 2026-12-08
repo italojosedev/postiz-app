@@ -23,7 +23,7 @@ Last update: 2026-12-07
 | # | Task | Status | Commits |
 |---|---|---|---|
 | 1 | Data model, Telegram client, link repository | Done, review pending | |
-| 2 | Linking from Settings and the webhook | Not started | |
+| 2 | Linking from Settings and the webhook | Done, review pending | |
 | 3 | Loss alert stays current; expired connection alert | Not started | |
 | 4 | Delivering alerts in the app and on Telegram | Not started | |
 | 5 | Answering alerts from the chat | Not started | |
@@ -156,6 +156,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C3: on a real Mercado Pago account, confirm the webhook secret signature stays the same after replacing the webhook address with the Postiz one (the connect steps rely on it)
 - [ ] C3: on a real Mercado Pago account, confirm a chargeback (`charged_back`) arrives as a status change and is counted as a full refund
 - [ ] C3: run ESLint on the changed files (the repo's ESLint 8.57 config fails to load here: circular JSON in the react plugin config)
+- [ ] C4: with a real "Postiz Ads" bot, boot the backend on a public URL, confirm setWebhook succeeds, then open the link of `POST /ads/telegram/link`, press Start and see the chat linked; a second press of the same link gets the expired reply (needs the bot)
 
 ## Known open items (accepted, can wait)
 

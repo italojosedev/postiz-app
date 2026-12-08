@@ -39,6 +39,8 @@ import { BrandHubController } from '@gitroom/backend/api/routes/brand-hub.contro
 import { CampaignsController } from '@gitroom/backend/api/routes/campaigns.controller';
 import { AdsAccountsController } from '@gitroom/backend/api/routes/ads.accounts.controller';
 import { AdsSourcesController } from '@gitroom/backend/api/routes/ads.sources.controller';
+import { AdsTelegramController } from '@gitroom/backend/api/routes/ads.telegram.controller';
+import { AdsTelegramRegister } from '@gitroom/nestjs-libraries/ads/telegram/ads.telegram.register';
 import { AdsController } from '@gitroom/backend/api/routes/ads.controller';
 import { SalesController } from '@gitroom/backend/api/routes/sales.controller';
 import { BrandFilesController } from '@gitroom/backend/api/routes/brand-files.controller';
@@ -81,10 +83,11 @@ const authenticatedController = [
   SignatureController,
   BrandHubController,
   CampaignsController,
-  // before AdsController: its /ads/:id would capture /ads/accounts and
-  // /ads/sales-sources
+  // before AdsController: its /ads/:id would capture /ads/accounts,
+  // /ads/sales-sources and /ads/telegram
   AdsAccountsController,
   AdsSourcesController,
+  AdsTelegramController,
   AdsController,
   SalesController,
   AutopostController,
@@ -146,6 +149,7 @@ const authenticatedController = [
     FarcasterProvider,
     WalletProvider,
     OauthProvider,
+    AdsTelegramRegister,
   ],
   get exports() {
     return [...this.imports, ...this.providers];
