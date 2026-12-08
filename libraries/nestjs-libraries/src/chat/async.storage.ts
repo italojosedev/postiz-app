@@ -5,6 +5,8 @@ import type { SelfHostedInstance } from '@gitroom/nestjs-libraries/chat/mcp.rela
 type Ctx = {
   requestId: string;
   auth: any; // replace with your org type if you have it, e.g. Organization
+  // the user behind an OAuth connection; API-key connections have none
+  userId?: string;
   // a self-hosted connection: where its tool calls are relayed to
   relay?: SelfHostedInstance & { id: string };
 };
@@ -25,6 +27,10 @@ export function getAuth<T = any>(): T | undefined {
 
 export function getRequestId(): string | undefined {
   return als.getStore()?.requestId;
+}
+
+export function getUserId(): string | undefined {
+  return als.getStore()?.userId;
 }
 
 export function getRelay(): Ctx['relay'] {

@@ -14,7 +14,8 @@ import {
   copilotRuntimeNodeHttpEndpoint,
 } from '@copilotkit/runtime';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
-import { Organization } from '@prisma/client';
+import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
+import { Organization, User } from '@prisma/client';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { MastraAgent } from '@ag-ui/mastra';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
@@ -29,6 +30,7 @@ import { RequireLoadedOrg } from '@gitroom/backend/services/auth/loaded.org.guar
 export type ChannelsContext = {
   integrations: string;
   organization: string;
+  user: string;
   ui: string;
 };
 
@@ -93,7 +95,8 @@ export class CopilotController {
   async agent(
     @Req() req: Request,
     @Res() res: Response,
-    @GetOrgFromRequest() organization: Organization
+    @GetOrgFromRequest() organization: Organization,
+    @GetUserFromRequest() user: User
   ) {
     const openAi = await this._agentSettingsService.getOpenAi(organization.id);
     if (!openAi.apiKey) {
@@ -108,6 +111,7 @@ export class CopilotController {
     );
 
     requestContext.set('organization', JSON.stringify(organization));
+    requestContext.set('user', user.id);
     requestContext.set('ui', 'true');
 
     const agents = MastraAgent.getLocalAgents({

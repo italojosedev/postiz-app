@@ -54,14 +54,23 @@ export const startMcp = async (app: INestApplication) => {
   const loadToolsService = app.get(LoadToolsService, { strict: false });
   const mcpRelayService = app.get(McpRelayService, { strict: false });
 
-  const resolveAuth = async (token: string) => {
+  const resolveSession = async (token: string) => {
     if (token.startsWith('pos_')) {
       const authorization = await oauthService.getOrgByOAuthToken(token);
       if (!authorization) return null;
-      return authorization.organization;
+      return {
+        organization: authorization.organization,
+        userId: authorization.userId as string | undefined,
+      };
     }
-    return organizationService.getOrgByApiKey(token);
+    const organization = await organizationService.getOrgByApiKey(token);
+    return organization
+      ? { organization, userId: undefined as string | undefined }
+      : null;
   };
+
+  const resolveAuth = async (token: string) =>
+    (await resolveSession(token))?.organization ?? null;
 
   // psh_ tokens: a self-hosted Postiz this server relays to (McpRelayService)
   const resolveSelfHosted = (token: string) =>
@@ -385,7 +394,8 @@ export const startMcp = async (app: INestApplication) => {
     // a self-hosted connection has no organization here
     const selfHosted = token!.startsWith('psh_');
     const relay = selfHosted ? await resolveSelfHosted(token!) : undefined;
-    const auth = selfHosted ? undefined : await resolveAuth(token!);
+    const session = selfHosted ? null : await resolveSession(token!);
+    const auth = session?.organization;
     if (!auth && !(relay && selfHostedServer)) {
       res.status(401).json({ error: 'invalid_token', error_description: 'Could not resolve organization' });
       return;
@@ -393,7 +403,7 @@ export const startMcp = async (app: INestApplication) => {
 
     endListenStream(req, res);
     fixAcceptHeader(req);
-    await runWithContext({ requestId: token!, auth, relay: relay || undefined }, async () => {
+    await runWithContext({ requestId: token!, auth, userId: session?.userId, relay: relay || undefined }, async () => {
       await (relay ? selfHostedServer! : mcpServer).startHTTP({
         url: url,
         httpPath: url.pathname,
@@ -430,8 +440,9 @@ export const startMcp = async (app: INestApplication) => {
       return;
     }
 
+    const session = await resolveSession(token);
     // @ts-ignore
-    req.auth = await resolveAuth(token);
+    req.auth = session?.organization;
     // @ts-ignore
     if (!req.auth) {
       res.status(401).send('Invalid API Key or OAuth token');
@@ -443,7 +454,7 @@ export const startMcp = async (app: INestApplication) => {
     endListenStream(req, res);
     fixAcceptHeader(req);
     // @ts-ignore
-    await runWithContext({ requestId: token, auth: req.auth }, async () => {
+    await runWithContext({ requestId: token, auth: req.auth, userId: session?.userId }, async () => {
       await server.startHTTP({
         url,
         httpPath: url.pathname,
