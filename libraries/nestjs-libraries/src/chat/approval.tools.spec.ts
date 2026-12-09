@@ -1,5 +1,13 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { RequestContext } from '@mastra/core/request-context';
 import { CampaignStatus } from '@prisma/client';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
@@ -45,7 +53,11 @@ describe('approvals tools', () => {
 
   beforeAll(async () => {
     ctx = await createCampaignOrgs();
-    const campaigns = new CampaignsService(ctx.repository, posts as any);
+    const campaigns = new CampaignsService(
+      ctx.repository,
+      posts as any,
+      ctx.ads
+    );
     list = new ApprovalsListTool(campaigns).run();
     approve = new ApprovalApproveTool(
       campaigns,
@@ -151,11 +163,7 @@ describe('approvals tools', () => {
     });
 
     it('needs an admin for a member who is not an admin, an API key and an admin of another organization', async () => {
-      for (const session of [
-        { user: ctx.a.user },
-        {},
-        { user: ctx.b.admin },
-      ]) {
+      for (const session of [{ user: ctx.a.user }, {}, { user: ctx.b.admin }]) {
         const out = await call(list, {}, session);
         expect(out.state).toBe('needs_admin');
         expect(out.message).toEqual(expect.any(String));
@@ -211,7 +219,6 @@ describe('approvals tools', () => {
         '2030-05-06T09:15:00.000Z',
         '2030-05-06T18:00:00.000Z',
       ]);
-
     });
 
     it('a second approve of the same post is refused', async () => {
@@ -243,7 +250,10 @@ describe('approvals tools', () => {
       const id = await seed();
       const input = { campaignId: id };
       const { output } = await call(approve, input, { user: ctx.a.admin });
-      const withToken = { ...input, confirmationToken: output.confirmation.token };
+      const withToken = {
+        ...input,
+        confirmationToken: output.confirmation.token,
+      };
       await call(approve, withToken, { user: ctx.a.admin });
 
       const again = await call(approve, withToken, { user: ctx.a.admin });
@@ -351,11 +361,7 @@ describe('approvals tools', () => {
     it('refuses a member, an API key and an admin of another organization, even with a token', async () => {
       const id = await seed();
 
-      for (const session of [
-        { user: ctx.a.user },
-        {},
-        { user: ctx.b.admin },
-      ]) {
+      for (const session of [{ user: ctx.a.user }, {}, { user: ctx.b.admin }]) {
         const out = await call(
           approve,
           { campaignId: id, confirmationToken: 'a'.repeat(64) },

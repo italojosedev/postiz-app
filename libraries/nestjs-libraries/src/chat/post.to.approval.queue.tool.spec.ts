@@ -64,7 +64,7 @@ describe('postToApprovalQueueTool', () => {
       null as any
     );
     tool = new PostToApprovalQueueTool(
-      new CampaignsService(ctx.repository, posts)
+      new CampaignsService(ctx.repository, posts, ctx.ads)
     ).run();
     // LinkedIn and Facebook need no channel settings, Pinterest needs a board
     linkedin = await addIntegration(ctx.a.id, 'linkedin', 'LinkedIn');
