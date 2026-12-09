@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => ({
       'libraries/nestjs-libraries/src/prospect-sources/**/*.spec.ts',
       'libraries/nestjs-libraries/src/sales-channels/**/*.spec.ts',
       'libraries/helpers/src/utils/accept.svg.spec.ts',
+      'libraries/helpers/src/subdomain/subdomain.management.spec.ts',
       'apps/frontend/src/components/approvals/**/*.spec.ts',
       'apps/frontend/src/components/approvals/**/*.spec.tsx',
       'apps/frontend/src/components/ads/**/*.spec.ts',
