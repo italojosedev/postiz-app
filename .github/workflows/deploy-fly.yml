@@ -1,0 +1,69 @@
+name: Deploy to Fly
+
+# Builds this commit with Dockerfile.fly on the GitHub runner, pushes the image
+# to Fly's registry and deploys it to the Fly app "impulsa" (fly.toml at the
+# repository root). Fly's remote builders take about 25 minutes for this image
+# and lose their registry login before a push of this size finishes, so the
+# image is built here instead.
+#
+# Needs the secret FLY_API_TOKEN: a deploy token limited to that app
+# (`fly tokens create deploy -a impulsa`).
+# Postgres, Temporal and Redis are separate Fly apps and are not deployed here.
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+      - 'apps/extension/**'
+      - 'apps/sdk/**'
+      - 'apps/commands/**'
+      - 'Jenkins/**'
+      - 'reports/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-fly
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'italojosedev/postiz-app'
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      IMAGE: registry.fly.io/impulsa:${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The build stage and the runtime image together need more disk than the
+      # runner has free by default.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Log in to the Fly registry
+        run: flyctl auth docker
+
+      - name: Build the image
+        run: |
+          docker build \
+            -f Dockerfile.fly \
+            --build-arg NEXT_PUBLIC_VERSION=${{ github.sha }} \
+            -t "$IMAGE" .
+
+      - name: Push the image
+        run: docker push "$IMAGE"
+
+      - name: Deploy
+        run: flyctl deploy --image "$IMAGE" --ha=false
