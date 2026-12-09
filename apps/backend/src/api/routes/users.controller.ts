@@ -118,6 +118,8 @@ export class UsersController {
         : organization?.isTrailing,
       allowTrial: organization?.allowTrial,
       streakSince: organization?.streakSince || null,
+      salesEnabled:
+        !process.env.STRIPE_PUBLISHABLE_KEY || !!organization?.salesEnabled,
       publicApi:
         // @ts-ignore
         organization?.users[0]?.role === 'SUPERADMIN' ||

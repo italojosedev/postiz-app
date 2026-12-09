@@ -50,6 +50,33 @@ model Organization {
   brandFiles          BrandFile[]
   products            Product[]
   brandEditorGrants   BrandEditorGrant[]
+  adsMonthlyLimitCents Int?
+  adsWarnPercent      Int                  @default(80)
+  adsCurrency         AdCurrency           @default(USD)
+  adCampaigns         AdCampaign[]
+  adAccounts          AdAccount[]
+  adSalesSources      AdSalesSource[]
+  adLeadSources       AdLeadSource[]
+  campaigns           Campaign[]
+  campaignRenderWorker CampaignRenderWorker?
+  salesEnabled        Boolean              @default(false)
+  prospectSourceAccounts ProspectSourceAccount[]
+  prospectUsage       ProspectUsage[]
+  prospectSearches    ProspectSearch[]
+  prospectCandidates  ProspectCandidate[]
+  salesCompanies      SalesCompany[]
+  salesContacts       SalesContact[]
+  salesDeals          SalesDeal[]
+  salesActivities     SalesActivity[]
+  salesSuppressions   SalesSuppression[]
+  salesPlans          SalesPlan[]
+  salesSettings       SalesSettings?
+  salesMailboxes      SalesMailbox[]
+  salesSequences      SalesSequence[]
+  salesEnrollments    SalesEnrollment[]
+  salesOutbox         SalesOutboxMessage[]
+  salesReplies        SalesReply[]
+  salesErasures       SalesErasure[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -128,6 +155,13 @@ model User {
   visualIdentityUpdates BrandDna[]           @relation("visualIdentityUpdatedBy")
   productUpdates        Product[]            @relation("productUpdatedBy")
   brandEditorGrants     BrandEditorGrant[]
+  campaignDecisions     Campaign[]           @relation("campaignDecidedBy")
+  adCampaignsCreated    AdCampaign[]         @relation("adCampaignCreatedBy")
+  adCampaignsApproved   AdCampaign[]         @relation("adCampaignApprovedBy")
+  adAccounts            AdAccount[]
+  adSalesSources        AdSalesSource[]
+  adLeadSources         AdLeadSource[]
+  adTelegramLink        AdTelegramLink?
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -244,6 +278,7 @@ model Media {
   agencies           SocialMediaAgency[]
   userPicture        User[]
   oauthApps          OAuthApp[]
+  adAssets           AdAsset[]
 
   // The media library: the count is answered from this index alone and the
   // newest-first page is read in index order. With organizationId only, both
@@ -488,6 +523,8 @@ model Post {
   submittedForOrganizationId String?
   approvedSubmitForOrder     APPROVED_SUBMIT_FOR_ORDER @default(NO)
   creationMethod             CreationMethod            @default(UNKNOWN)
+  // user id of who approved it in the conversation (MCP), no relation on purpose: adding a foreign key scans Post
+  approvedById               String?
   lastMessageId              String?
   intervalInDays             Int?
   error                      String?
@@ -761,6 +798,9 @@ model BrandDna {
   visualIdentity            Json?
   visualIdentityUpdatedAt   DateTime?
   visualIdentityUpdatedById String?
+  audienceAgeMin            Int?
+  audienceAgeMax            Int?
+  audienceInterests         String[]     @default([])
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @updatedAt
   organization              Organization @relation(fields: [organizationId], references: [id])
@@ -798,6 +838,7 @@ model Product {
   name               String
   description        String       @default("")
   valuePropositionMd String
+  landingUrl         String?
   active             Boolean      @default(true)
   updatedById        String?
   createdAt          DateTime     @default(now())
@@ -1955,4 +1996,1012 @@ enum BrandFileSlot {
   ELEMENT
   PRODUCT_REFERENCE
   PRODUCT_CUTOUT
+}
+
+enum CampaignStatus {
+  AWAITING
+  REWORKING
+  APPROVED
+  BOOSTED
+  PASSED
+  FAILED
+}
+
+enum CampaignPassReason {
+  BUDGET_TOO_HIGH
+  COPY_NOT_GOOD
+  WRONG_BRAND_VOICE
+}
+
+model Campaign {
+  id              String              @id @default(uuid())
+  organizationId  String
+  organization    Organization        @relation(fields: [organizationId], references: [id])
+  name            String
+  status          CampaignStatus      @default(AWAITING)
+  publishDate     DateTime
+  currentVersion  Int                 @default(1)
+  passReason      CampaignPassReason?
+  reworkNote      String?
+  decidedAt       DateTime?
+  decidedById     String?
+  decidedBy       User?               @relation("campaignDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  failure         Json?
+  postGroup       String?
+  renderQueuedAt  DateTime?
+  renderPriority  Int                 @default(0)
+  renderedAt      DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  deletedAt       DateTime?
+  versions        CampaignVersion[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([deletedAt])
+  @@index([decidedAt])
+}
+
+model CampaignRenderWorker {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  lastSeenAt     DateTime
+}
+
+model CampaignVersion {
+  id            String   @id @default(uuid())
+  campaignId    String
+  campaign      Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  version       Int
+  copy          String
+  imagePrompt   String?
+  imageUrl      String?
+  budgetCents   Int
+  videoSeconds  Int?
+  renderMinutes Int?
+  channels      Json
+  changes       Json?
+  reworkNote    String?
+  createdAt     DateTime @default(now())
+
+  @@unique([campaignId, version])
+}
+
+enum AdObjective {
+  SALES
+  LEAD_GENERATION
+  AWARENESS
+}
+
+enum AdPlatform {
+  META
+  GOOGLE_ADS
+}
+
+enum AdAuthor {
+  HUMAN
+  AI
+}
+
+enum AdAssetKind {
+  IMAGE
+  VIDEO
+}
+
+enum AdCurrency {
+  USD
+  BRL
+}
+
+enum AdCampaignStatus {
+  DRAFTING
+  DRAFT
+  AWAITING_APPROVAL
+  APPROVED
+  ACTIVE
+  PAUSED
+  OFF_LIMIT
+  ENDED
+}
+
+enum AdAccountStatus {
+  CONNECTED
+  EXPIRED
+}
+
+enum AdSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+}
+
+model AdAccount {
+  id             String          @id @default(uuid())
+  organizationId String
+  platform       AdPlatform
+  externalId     String
+  name           String
+  currency       AdCurrency
+  country        String
+  pageId         String?
+  pageName       String?
+  fundingOk      Boolean?
+  userName       String
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  status         AdAccountStatus @default(CONNECTED)
+  expiredAt      DateTime?
+  connectedById  String?
+  connectedAt    DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  connectedBy    User?           @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  deployments    AdDeployment[]
+
+  @@index([organizationId])
+  @@index([deletedAt])
+}
+
+model AdDeployment {
+  id               String       @id @default(uuid())
+  adCampaignId     String
+  adAccountId      String
+  platform         AdPlatform
+  dailyBudgetCents Int
+  nativeType       String       @default("")
+  externalIds      Json         @default("{}")
+  texts            Json         @default("[]")
+  interests        Json         @default("[]")
+  syncStatus       AdSyncStatus @default(PENDING)
+  syncError        String?
+  syncedAt         DateTime?
+  metricsPulledAt  DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  adCampaign       AdCampaign   @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  adAccount        AdAccount    @relation(fields: [adAccountId], references: [id])
+
+  @@unique([adCampaignId, platform])
+  @@index([adAccountId])
+}
+
+model AdCampaign {
+  id                      String           @id @default(uuid())
+  organizationId          String
+  name                    String           @default("")
+  objective               AdObjective?
+  status                  AdCampaignStatus @default(DRAFT)
+  trackingKey             String           @unique
+  landingUrl              String           @default("")
+  platforms               AdPlatform[]
+  audience                Json
+  dailyBudgetCents        Int              @default(0)
+  pendingDailyBudgetCents Int?
+  version                 Int              @default(1)
+  createdByAi             Boolean          @default(false)
+  createdById             String?
+  editedByIds             String[]
+  brief                   String?
+  draftLines              Json?
+  draftFailure            Json?
+  approvedAt              DateTime?
+  approvedById            String?
+  startedAt               DateTime?
+  endedAt                 DateTime?
+  offLimitAt              DateTime?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  deletedAt               DateTime?
+  organization            Organization     @relation(fields: [organizationId], references: [id])
+  createdBy               User?            @relation("adCampaignCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy              User?            @relation("adCampaignApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  copies                  AdCopy[]
+  assets                  AdAsset[]
+  variants                AdVariant[]
+  deployments             AdDeployment[]
+  metrics                 AdMetricHour[]
+  orders                  AdOrder[]
+  leads                   AdLead[]
+  proposals               AdProposal[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+enum AdAlertKind {
+  LIMIT_WARNING
+  LIMIT_REACHED
+  TURN_OFF_FAILED
+  LOSING_MONEY
+  CONNECTION_EXPIRED
+  PROPOSAL_V1_OFF
+  PROPOSAL_READY
+  PROPOSAL_FAILED
+}
+
+model AdMetricHour {
+  id               String     @id @default(uuid())
+  organizationId   String
+  adCampaignId     String
+  platform         AdPlatform
+  // '' = the platform total (no variant)
+  variantCode      String
+  // start of the hour, UTC
+  hour             DateTime
+  spendCents       Int
+  impressions      Int
+  clicks           Int
+  claimedPurchases Int
+  updatedAt        DateTime   @updatedAt
+  adCampaign       AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@unique([adCampaignId, platform, variantCode, hour])
+  @@index([organizationId, hour])
+}
+
+model AdAlert {
+  id             String      @id @default(uuid())
+  organizationId String
+  adCampaignId   String?
+  kind           AdAlertKind
+  key            String      @unique
+  data           Json        @default("{}")
+  choice         String?
+  choiceById     String?
+  choiceAt       DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime    @default(now())
+
+  @@index([organizationId, kind, createdAt])
+  @@index([deliveredAt, createdAt])
+}
+
+model AdTelegramLink {
+  id            String    @id @default(uuid())
+  userId        String    @unique
+  chatId        String?   @unique
+  chatName      String?
+  code          String?   @unique
+  codeExpiresAt DateTime?
+  linkedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum AdSalesGateway {
+  STRIPE
+  PAGARME
+  MERCADOPAGO
+}
+
+enum AdMatch {
+  MATCHED
+  NO_TRACKING
+  NOT_FROM_POSTIZ
+  VARIANT_MISSING
+  OTHER_CURRENCY
+}
+
+model AdSalesSource {
+  id             String         @id @default(uuid())
+  organizationId String
+  gateway        AdSalesGateway
+  // account label shown on screen
+  name           String
+  externalId     String         @default("")
+  hookToken      String         @unique
+  // encrypted (Stripe restricted key, Mercado Pago token)
+  apiKey         String?
+  // encrypted (Stripe whsec, Mercado Pago signature secret)
+  hookSecret     String?
+  // Stripe webhook endpoint id
+  remoteHookId   String?
+  connectedById  String?
+  connectedAt    DateTime       @default(now())
+  lastOrderAt    DateTime?
+  deletedAt      DateTime?
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  connectedBy    User?          @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  orders         AdOrder[]
+
+  @@index([organizationId])
+}
+
+model AdOrder {
+  id             String        @id @default(uuid())
+  organizationId String
+  salesSourceId  String
+  externalId     String
+  paidAt         DateTime
+  amountCents    Int
+  // ISO upper case, as the gateway sent it
+  currency       String
+  refundedCents  Int           @default(0)
+  utmSource      String?
+  utmCampaign    String?
+  utmContent     String?
+  referrer       String?
+  match          AdMatch
+  adCampaignId   String?
+  platform       AdPlatform?
+  // '' = the campaign on a platform that does not track variants
+  variantCode    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  salesSource    AdSalesSource @relation(fields: [salesSourceId], references: [id])
+  adCampaign     AdCampaign?   @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@unique([salesSourceId, externalId])
+  @@index([organizationId, paidAt])
+  @@index([adCampaignId, paidAt])
+}
+
+model AdLeadSource {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  hookToken      String       @unique
+  connectedById  String?
+  connectedAt    DateTime     @default(now())
+  lastLeadAt     DateTime?
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  connectedBy    User?        @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+  leads          AdLead[]
+
+  @@index([organizationId])
+}
+
+model AdLead {
+  id             String       @id @default(uuid())
+  organizationId String
+  leadSourceId   String
+  leadId         String
+  createdAt      DateTime
+  utmSource      String?
+  utmCampaign    String?
+  utmContent     String?
+  match          AdMatch
+  adCampaignId   String?
+  platform       AdPlatform?
+  variantCode    String?
+  receivedAt     DateTime     @default(now())
+  leadSource     AdLeadSource @relation(fields: [leadSourceId], references: [id])
+  adCampaign     AdCampaign?  @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@unique([leadSourceId, leadId])
+  @@index([organizationId, createdAt])
+  @@index([adCampaignId, createdAt])
+}
+
+model AdCopy {
+  id             String     @id @default(uuid())
+  adCampaignId   String
+  version        Int        @default(1)
+  position       Int
+  name           String
+  text           String
+  author         AdAuthor
+  authorId       String?
+  originalAiText String?
+  enabled        Boolean    @default(true)
+  pending        Boolean    @default(false)
+  ranAt          DateTime?
+  deletedAt      DateTime?
+  adCampaign     AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  variants       AdVariant[]
+
+  @@index([adCampaignId])
+}
+
+model AdAsset {
+  id           String      @id @default(uuid())
+  adCampaignId String
+  version      Int         @default(1)
+  position     Int
+  label        String
+  mediaId      String
+  kind         AdAssetKind
+  enabled      Boolean     @default(true)
+  pending      Boolean     @default(false)
+  deletedAt    DateTime?
+  adCampaign   AdCampaign  @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  media        Media       @relation(fields: [mediaId], references: [id])
+  variants     AdVariant[]
+
+  @@index([adCampaignId])
+  @@index([mediaId])
+}
+
+model AdVariant {
+  id           String     @id @default(uuid())
+  adCampaignId String
+  version      Int
+  code         String
+  copyId       String
+  assetId      String
+  createdAt    DateTime   @default(now())
+  adCampaign   AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  copy         AdCopy     @relation(fields: [copyId], references: [id])
+  asset        AdAsset    @relation(fields: [assetId], references: [id])
+
+  @@unique([adCampaignId, code])
+  @@index([copyId])
+  @@index([assetId])
+}
+
+enum AdProposalStatus {
+  WORKING
+  ON_HOLD
+  STOPPED
+  READY
+  DISCARDED
+  APPROVED
+}
+
+// C5: the next version of a campaign the agent proposes. Open while WORKING,
+// ON_HOLD, STOPPED or READY; a campaign has at most one open proposal
+model AdProposal {
+  id                    String           @id @default(uuid())
+  organizationId        String
+  adCampaignId          String
+  // the version it proposes: campaign.version + 1
+  version               Int
+  status                AdProposalStatus @default(WORKING)
+  // new per run; activities of an older run change nothing
+  runId                 String
+  // AdProposalStep[]
+  steps                 Json             @default("[]")
+  // AdProposalFailure
+  failure               Json?
+  // AdProposalResults
+  results               Json?
+  // AdProposalFinding[]
+  findings              Json             @default("[]")
+  // AdProposalPlan
+  plan                  Json?
+  // AdProposalPart[]
+  parts                 Json             @default("[]")
+  // AdProposalCut
+  cut                   Json?
+  // the last "tell the agent what to change"
+  note                  String?
+  dailyBudgetCents      Int
+  agentDailyBudgetCents Int?
+  startedById           String?
+  editedByIds           String[]
+  decidedById           String?
+  decidedAt             DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  adCampaign            AdCampaign       @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@index([adCampaignId, status])
+  @@index([organizationId, status])
+}
+
+enum SalesStage {
+  NEW
+  IN_SEQUENCE
+  REPLIED
+  MEETING
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum SalesWinBackStage {
+  ELIGIBLE
+  REQUALIFY
+  NEW_OFFER
+  IN_SEQUENCE
+  REENGAGED
+  REOPENED
+  CLOSED
+}
+
+enum SalesPipeline {
+  NEW_BUSINESS
+  WIN_BACK
+}
+
+enum SalesReview {
+  PENDING
+  ACCEPTED
+  DISCARDED
+}
+
+enum SalesSuppressionKind {
+  EMAIL
+  PHONE
+  DOMAIN
+}
+
+enum SalesLostReason {
+  PRICE
+  TIMING
+  NO_ANSWER
+  COMPETITOR
+  NOT_ICP
+  OTHER
+  OPTED_OUT
+}
+
+enum SalesMailboxStatus {
+  ACTIVE
+  PAUSED
+  INVALID
+}
+
+enum SalesEnrollmentStatus {
+  ACTIVE
+  STOPPED
+  DONE
+}
+
+enum SalesOutboxStatus {
+  WAITING_APPROVAL
+  APPROVED
+  SENDING
+  SENT
+  SKIPPED
+  BLOCKED
+  BOUNCED
+  FAILED
+}
+
+enum SalesReplyKind {
+  NEW
+  INTERESTED
+  NOT_NOW
+  OPT_OUT
+  OUT_OF_OFFICE
+  BOUNCE
+}
+
+enum ProspectSearchStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum ProspectSourceStatus {
+  CONNECTED
+  INVALID
+}
+
+model ProspectSourceAccount {
+  id              String               @id @default(uuid())
+  organizationId  String
+  provider        String
+  credentials     String
+  status          ProspectSourceStatus
+  scraperOptInAt  DateTime?
+  scraperOptInById String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deletedAt       DateTime?
+  organization    Organization         @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, provider])
+}
+
+model ProspectUsage {
+  id             String       @id @default(uuid())
+  organizationId String
+  provider       String
+  sku            String
+  month          String
+  count          Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, provider, sku, month])
+}
+
+model ProspectSearch {
+  id             String               @id @default(uuid())
+  organizationId String
+  planId         String?
+  provider       String
+  query          Json
+  status         ProspectSearchStatus @default(RUNNING)
+  found          Int                  @default(0)
+  failure        String?
+  createdById    String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  finishedAt     DateTime?
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+  candidates     ProspectCandidate[]
+
+  @@index([organizationId, createdAt])
+}
+
+model ProspectCandidate {
+  id                String         @id @default(uuid())
+  searchId          String
+  organizationId    String
+  sourceRef         String
+  companyId         String?
+  duplicateOfDealId String?
+  raw               Json
+  fitScore          Int            @default(0)
+  fitParts          Json?
+  review            SalesReview    @default(PENDING)
+  reviewedById      String?
+  reviewedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  organization      Organization   @relation(fields: [organizationId], references: [id])
+  search            ProspectSearch @relation(fields: [searchId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, searchId, review])
+  @@index([organizationId, sourceRef])
+}
+
+model SalesCompany {
+  id              String       @id @default(uuid())
+  organizationId  String
+  name            String
+  legalName       String?
+  cnpj            String?
+  placeId         String?
+  address         String?
+  city            String?
+  lat             Float?
+  lng             Float?
+  phone           String?
+  phoneKey        String?
+  website         String?
+  domainKey       String?
+  rating          Float?
+  reviewsCount    Int?
+  categories      String[]
+  cnae            String?
+  openedAt        DateTime?
+  signals         Json         @default("{}")
+  source          String
+  sourceRef       String?
+  sourceFetchedAt DateTime     @default(now())
+  legalBasis      String
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  deletedAt       DateTime?
+  erasedAt        DateTime?
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  contacts        SalesContact[]
+  deals           SalesDeal[]
+
+  @@unique([organizationId, placeId])
+  @@unique([organizationId, cnpj])
+  @@index([organizationId, phoneKey])
+  @@index([organizationId, domainKey])
+}
+
+model SalesContact {
+  id                  String        @id @default(uuid())
+  organizationId      String
+  companyId           String?
+  name                String?
+  role                String?
+  email               String?
+  emailKey            String?
+  emailStatus         String?
+  phone               String?
+  phoneKey            String?
+  whatsappOptInAt     DateTime?
+  whatsappOptInSource String?
+  source              String
+  legalBasis          String
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  deletedAt           DateTime?
+  erasedAt            DateTime?
+  organization        Organization  @relation(fields: [organizationId], references: [id])
+  company             SalesCompany? @relation(fields: [companyId], references: [id])
+  deals               SalesDeal[]
+  activities          SalesActivity[]
+  enrollments         SalesEnrollment[]
+  outbox              SalesOutboxMessage[]
+
+  @@index([organizationId, companyId])
+}
+
+model SalesDeal {
+  id             String             @id @default(uuid())
+  organizationId String
+  companyId      String
+  contactId      String?
+  planId         String?
+  pipeline       SalesPipeline
+  stage          SalesStage?
+  furthestStage  SalesStage         @default(NEW)
+  winBackStage   SalesWinBackStage?
+  valueCents     Int?
+  currency       String             @default("BRL")
+  ownerId        String
+  nextActionAt   DateTime?
+  nextAction     String?
+  stageChangedAt DateTime           @default(now())
+  lostReason     SalesLostReason?
+  lostNote       String?
+  reopenedFromId String?
+  winBackOfId    String?            @unique
+  fitScore       Int                @default(0)
+  fitParts       Json?
+  engagement     Int                @default(0)
+  engagementAt   DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deletedAt      DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  company        SalesCompany       @relation(fields: [companyId], references: [id])
+  contact        SalesContact?      @relation(fields: [contactId], references: [id])
+  plan           SalesPlan?         @relation(fields: [planId], references: [id])
+  winBackOf      SalesDeal?         @relation("salesWinBack", fields: [winBackOfId], references: [id])
+  winBack        SalesDeal?         @relation("salesWinBack")
+  activities     SalesActivity[]
+  enrollments    SalesEnrollment[]
+  outbox         SalesOutboxMessage[]
+
+  @@index([organizationId, pipeline, stage])
+  @@index([organizationId, planId])
+  @@index([organizationId, companyId])
+}
+
+model SalesActivity {
+  id             String        @id @default(uuid())
+  organizationId String
+  dealId         String?
+  contactId      String?
+  kind           String
+  body           String?
+  meta           Json?
+  byId           String?
+  at             DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  deal           SalesDeal?    @relation(fields: [dealId], references: [id])
+  contact        SalesContact? @relation(fields: [contactId], references: [id])
+
+  @@index([organizationId, dealId, at])
+}
+
+model SalesSuppression {
+  id             String               @id @default(uuid())
+  organizationId String
+  kind           SalesSuppressionKind
+  valueHash      String
+  valueHint      String
+  reason         String
+  replyId        String?
+  byId           String?
+  at             DateTime             @default(now())
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, kind, valueHash])
+  @@index([replyId])
+}
+
+model SalesPlan {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  preset         String?
+  goalCents      Int?
+  currency       String       @default("BRL")
+  period         String
+  ticketCents    Int?
+  cycleDays      Int?
+  rates          Json
+  icp            Json
+  markdown       String       @default("")
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  deals          SalesDeal[]
+
+  @@index([organizationId, deletedAt])
+}
+
+model SalesSettings {
+  id              String       @id @default(uuid())
+  organizationId  String       @unique
+  currency        String       @default("BRL")
+  readyFit        Int          @default(70)
+  readyEngagement Int          @default(60)
+  staleDays       Json         @default("{}")
+  winBackDays     Json         @default("{}")
+  skuLimits       Json         @default("{}")
+  cnpjProvider    String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  organization    Organization @relation(fields: [organizationId], references: [id])
+}
+
+model SalesMailbox {
+  id             String             @id @default(uuid())
+  organizationId String
+  channel        String
+  address        String
+  fromName       String
+  credentials    String
+  dailyCap       Int                @default(30)
+  timezone       String             @default("America/Sao_Paulo")
+  status         SalesMailboxStatus @default(ACTIVE)
+  statusReason   String?
+  dns            Json               @default("{}")
+  dkimSelector   String?
+  lastUid        Int?
+  lastPolledAt   DateTime?
+  createdById    String
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deletedAt      DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  enrollments    SalesEnrollment[]
+  outbox         SalesOutboxMessage[]
+  replies        SalesReply[]
+
+  @@index([organizationId, deletedAt])
+}
+
+model SalesSequence {
+  id             String              @id @default(uuid())
+  organizationId String
+  name           String
+  locale         String              @default("pt")
+  planId         String?
+  createdById    String
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  deletedAt      DateTime?
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  steps          SalesSequenceStep[]
+  enrollments    SalesEnrollment[]
+}
+
+model SalesSequenceStep {
+  id         String        @id @default(uuid())
+  sequenceId String
+  position   Int
+  kind       String
+  dayOffset  Int
+  subject    String?
+  body       String
+  asReply    Boolean       @default(false)
+  sequence   SalesSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+
+  @@unique([sequenceId, position])
+}
+
+model SalesEnrollment {
+  id             String                @id @default(uuid())
+  organizationId String
+  dealId         String
+  sequenceId     String
+  contactId      String
+  mailboxId      String
+  status         SalesEnrollmentStatus @default(ACTIVE)
+  position       Int                   @default(0)
+  stoppedReason  String?
+  startedAt      DateTime              @default(now())
+  lastStepAt     DateTime?
+  createdById    String
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  organization   Organization          @relation(fields: [organizationId], references: [id])
+  deal           SalesDeal             @relation(fields: [dealId], references: [id])
+  sequence       SalesSequence         @relation(fields: [sequenceId], references: [id])
+  contact        SalesContact          @relation(fields: [contactId], references: [id])
+  mailbox        SalesMailbox          @relation(fields: [mailboxId], references: [id])
+  outbox         SalesOutboxMessage[]
+
+  @@unique([dealId, sequenceId])
+  @@index([organizationId, status])
+  @@index([contactId, status])
+}
+
+// stepId is a plain string on purpose: no relation to SalesSequenceStep, so
+// editing or removing steps never blocks or cascades into the sent history
+model SalesOutboxMessage {
+  id             String            @id @default(uuid())
+  organizationId String
+  enrollmentId   String
+  dealId         String
+  contactId      String
+  mailboxId      String
+  stepId         String
+  position       Int
+  toEmail        String
+  subject        String
+  body           String
+  status         SalesOutboxStatus @default(WAITING_APPROVAL)
+  reason         String?
+  problem        String?
+  links          Json              @default("[]")
+  edited         Boolean           @default(false)
+  dueAt          DateTime
+  approvedById   String?
+  approvedAt     DateTime?
+  sendingAt      DateTime?
+  sentAt         DateTime?
+  messageId      String?
+  inReplyTo      String?
+  clicks         Int               @default(0)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  organization   Organization      @relation(fields: [organizationId], references: [id])
+  enrollment     SalesEnrollment   @relation(fields: [enrollmentId], references: [id])
+  deal           SalesDeal         @relation(fields: [dealId], references: [id])
+  contact        SalesContact      @relation(fields: [contactId], references: [id])
+  mailbox        SalesMailbox      @relation(fields: [mailboxId], references: [id])
+
+  @@unique([enrollmentId, stepId])
+  @@index([organizationId, status])
+  @@index([mailboxId, status, sentAt])
+  @@index([messageId])
+}
+
+model SalesReply {
+  id              String         @id @default(uuid())
+  organizationId  String
+  mailboxId       String
+  dealId          String?
+  contactId       String?
+  enrollmentId    String?
+  outboxMessageId String?
+  messageId       String
+  fromEmail       String
+  subject         String
+  snippet         String
+  kind            SalesReplyKind
+  detected        String?
+  receivedAt      DateTime
+  classifiedById  String?
+  createdAt       DateTime       @default(now())
+  organization    Organization   @relation(fields: [organizationId], references: [id])
+  mailbox         SalesMailbox   @relation(fields: [mailboxId], references: [id])
+
+  @@unique([mailboxId, messageId])
+  @@index([organizationId, receivedAt])
+}
+
+enum SalesErasureKind {
+  PERSON
+  DELETED_ROWS
+  EVERYTHING
+}
+
+enum SalesErasureStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// One LGPD erasure: hint holds a masked value only, never the value itself
+model SalesErasure {
+  id             String             @id @default(uuid())
+  organizationId String
+  kind           SalesErasureKind
+  hint           String?
+  counts         Json               @default("{}")
+  status         SalesErasureStatus @default(RUNNING)
+  failure        String?
+  byId           String
+  createdAt      DateTime           @default(now())
+  finishedAt     DateTime?
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
 }

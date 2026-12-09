@@ -60,9 +60,10 @@ import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.conte
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 
-type PostWithConditionals = Post & {
+// the approver stays out of the responses (the repository omits it)
+type PostWithConditionals = Omit<Post, 'approvedById'> & {
   integration?: Integration;
-  childrenPost: Post[];
+  childrenPost: Omit<Post, 'approvedById'>[];
 };
 
 @Injectable()
@@ -1137,7 +1138,8 @@ export class PostsService {
     orgId: string,
     body: CreatePostDto,
     creationMethod: CreationMethod,
-    keepGroup = false
+    keepGroup = false,
+    approvedById?: string
   ): Promise<any[]> {
     const postList = [];
     const batchId = uuidv4();
@@ -1187,7 +1189,8 @@ export class PostsService {
         creationMethod,
         body.inter,
         keepGroup,
-        batchId
+        batchId,
+        approvedById
       );
 
       if (!posts?.length) {

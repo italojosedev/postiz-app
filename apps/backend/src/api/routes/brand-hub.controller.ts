@@ -17,6 +17,7 @@ import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.reque
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
+import { BrandAudienceDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.audience.dto';
 import { BrandDocumentDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.document.dto';
 import { EditorGrantDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/editor.grant.dto';
 import {
@@ -87,6 +88,16 @@ export class BrandHubController {
     @Body() body: BrandDocumentDto
   ) {
     return this._brandHubService.saveBrandVoice(org.id, user.id, body.markdown);
+  }
+
+  @Put('/audience')
+  @RequireLoadedOrg()
+  async saveAudience(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: BrandAudienceDto
+  ) {
+    return this._brandHubService.saveAudience(org.id, user.id, body);
   }
 
   @Put('/positioning')

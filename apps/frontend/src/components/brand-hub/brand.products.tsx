@@ -62,13 +62,19 @@ const ACCEPT =
 const VALUE_PROPOSITION_TEMPLATE = '## Pains it solves\n-';
 
 // The fields the server maps back to a form field
-const FIELDS = ['name', 'description', 'valueProposition'] as const;
+const FIELDS = [
+  'name',
+  'description',
+  'valueProposition',
+  'landingUrl',
+] as const;
 type ProductField = (typeof FIELDS)[number];
 
 interface ProductFields {
   name: string;
   description: string;
   valueProposition: string;
+  landingUrl: string;
 }
 
 // A file waiting to be uploaded, error is the message of a refused upload
@@ -83,6 +89,7 @@ const fieldsOf = (product: BrandProduct): ProductFields => ({
   name: product.name,
   description: product.description || '',
   valueProposition: product.valueProposition,
+  landingUrl: product.landingUrl || '',
 });
 
 // What the client can know is wrong with each queued file before sending it,
@@ -510,6 +517,7 @@ export const AddProductModal: FC<{
       name: '',
       description: '',
       valueProposition: VALUE_PROPOSITION_TEMPLATE,
+      landingUrl: '',
       active: true,
     },
     resolver,
@@ -547,6 +555,8 @@ export const AddProductModal: FC<{
             name: values.name,
             description: values.description,
             valueProposition: values.valueProposition,
+            // the form value is null once the server rules clear it
+            landingUrl: values.landingUrl ?? '',
             active: values.active,
           }),
         });
@@ -692,6 +702,20 @@ export const AddProductModal: FC<{
           {...form.register('description')}
         />
         <ErrorText message={errors.description?.message} />
+      </div>
+      <div className="flex flex-col gap-[6px]">
+        <FieldLabel>
+          {t('brand_product_landing_page', 'Landing page')}
+        </FieldLabel>
+        <input
+          type="url"
+          aria-label={t('brand_product_landing_page', 'Landing page')}
+          placeholder="https://"
+          maxLength={2048}
+          className={clsx('h-[40px]', inputClass(errors.landingUrl?.message))}
+          {...form.register('landingUrl')}
+        />
+        <ErrorText message={errors.landingUrl?.message} />
       </div>
       <div className="flex flex-col gap-[6px]">
         <FieldLabel
@@ -875,6 +899,7 @@ const ProductEditor: FC<{
               name: values.name,
               description: values.description,
               valueProposition: values.valueProposition,
+              landingUrl: values.landingUrl ?? '',
             }),
           });
           if (!response.ok) {
@@ -991,6 +1016,21 @@ const ProductEditor: FC<{
           {...form.register('description')}
         />
         <ErrorText message={errors.description?.message} />
+      </div>
+      <div className="flex flex-col gap-[6px]">
+        <FieldLabel>
+          {t('brand_product_landing_page', 'Landing page')}
+        </FieldLabel>
+        <input
+          type="url"
+          aria-label={t('brand_product_landing_page', 'Landing page')}
+          placeholder="https://"
+          maxLength={2048}
+          readOnly={!editable}
+          className={clsx('h-[40px]', inputClass(errors.landingUrl?.message))}
+          {...form.register('landingUrl')}
+        />
+        <ErrorText message={errors.landingUrl?.message} />
       </div>
 
       <div className="flex flex-col gap-[6px]">

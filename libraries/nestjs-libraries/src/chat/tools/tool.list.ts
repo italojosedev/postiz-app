@@ -1,6 +1,9 @@
 import { IntegrationValidationTool } from '@gitroom/nestjs-libraries/chat/tools/integration.validation.tool';
 import { IntegrationTriggerTool } from '@gitroom/nestjs-libraries/chat/tools/integration.trigger.tool';
 import { IntegrationSchedulePostTool } from './integration.schedule.post';
+import { PostToApprovalQueueTool } from '@gitroom/nestjs-libraries/chat/tools/post.to.approval.queue.tool';
+import { ApprovalsListTool } from '@gitroom/nestjs-libraries/chat/tools/approvals.list.tool';
+import { ApprovalApproveTool } from '@gitroom/nestjs-libraries/chat/tools/approval.approve.tool';
 import { GenerateVideoOptionsTool } from '@gitroom/nestjs-libraries/chat/tools/generate.video.options.tool';
 import { VideoFunctionTool } from '@gitroom/nestjs-libraries/chat/tools/video.function.tool';
 import { GenerateVideoTool } from '@gitroom/nestjs-libraries/chat/tools/generate.video.tool';
@@ -25,6 +28,13 @@ import { UploadWidgetTool } from '@gitroom/nestjs-libraries/chat/tools/upload.wi
 import { UploadWidgetTicketTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.ticket.tool';
 import { UploadWidgetStatusTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.status.tool';
 import { BrandContextTool } from '@gitroom/nestjs-libraries/chat/tools/brand.context.tool';
+import { SetupStatusTool } from '@gitroom/nestjs-libraries/chat/tools/setup.status.tool';
+import { AdAccountsTool } from '@gitroom/nestjs-libraries/chat/tools/ad.accounts.tool';
+import { BrandVoiceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.voice.write.tool';
+import { BrandPositioningWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.positioning.write.tool';
+import { BrandAudienceWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.audience.write.tool';
+import { BrandVisualIdentityWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.visual.identity.write.tool';
+import { BrandProductWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.product.write.tool';
 
 export const toolList = [
   IntegrationListTool,
@@ -33,6 +43,9 @@ export const toolList = [
   IntegrationValidationTool,
   IntegrationTriggerTool,
   IntegrationSchedulePostTool,
+  PostToApprovalQueueTool,
+  ApprovalsListTool,
+  ApprovalApproveTool,
   PostsListTool,
   PostSettingsTool,
   PostAttachmentsTool,
@@ -40,6 +53,13 @@ export const toolList = [
   IntegrationAnalyticsTool,
   PostAnalyticsTool,
   BrandContextTool,
+  BrandVoiceWriteTool,
+  BrandPositioningWriteTool,
+  BrandAudienceWriteTool,
+  BrandVisualIdentityWriteTool,
+  BrandProductWriteTool,
+  SetupStatusTool,
+  AdAccountsTool,
   GenerateVideoOptionsTool,
   VideoFunctionTool,
   GenerateVideoTool,

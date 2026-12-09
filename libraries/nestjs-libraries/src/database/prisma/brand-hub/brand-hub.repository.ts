@@ -40,6 +40,7 @@ const productSelect = (organizationId: string) => ({
   name: true,
   description: true,
   valuePropositionMd: true,
+  landingUrl: true,
   active: true,
   createdAt: true,
   updatedAt: true,
@@ -69,6 +70,8 @@ export interface ProductFields {
   name: string;
   description: string;
   valuePropositionMd: string;
+  // undefined leaves the stored page as it is
+  landingUrl?: string | null;
 }
 
 const VISUAL_IDENTITY_SLOTS = [
@@ -261,6 +264,9 @@ export class BrandHubRepository {
         visualIdentity: true,
         visualIdentityUpdatedAt: true,
         visualIdentityUpdatedBy: saverSelect,
+        audienceAgeMin: true,
+        audienceAgeMax: true,
+        audienceInterests: true,
       },
     });
   }
@@ -299,6 +305,44 @@ export class BrandHubRepository {
         brandVoiceMd: markdown,
         brandVoiceUpdatedAt: new Date(),
         brandVoiceUpdatedById: userId,
+      },
+      select: { id: true },
+    });
+  }
+
+  // The Audience as the locked transaction sees it
+  async getAudience(organizationId: string, tx: Prisma.TransactionClient) {
+    const brandDna = await tx.brandDna.findUnique({
+      where: { organizationId },
+      select: {
+        audienceAgeMin: true,
+        audienceAgeMax: true,
+        audienceInterests: true,
+      },
+    });
+
+    return {
+      ageMin: brandDna?.audienceAgeMin ?? null,
+      ageMax: brandDna?.audienceAgeMax ?? null,
+      interests: brandDna?.audienceInterests ?? [],
+    };
+  }
+
+  saveAudience(
+    organizationId: string,
+    audience: {
+      ageMin: number | null;
+      ageMax: number | null;
+      interests: string[];
+    },
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandDna.update({
+      where: { organizationId },
+      data: {
+        audienceAgeMin: audience.ageMin,
+        audienceAgeMax: audience.ageMax,
+        audienceInterests: audience.interests,
       },
       select: { id: true },
     });
@@ -605,6 +649,7 @@ export class BrandHubRepository {
         name: product.name,
         description: product.description,
         valuePropositionMd: product.valuePropositionMd,
+        landingUrl: product.landingUrl,
         updatedById: userId,
       },
       select: { id: true },

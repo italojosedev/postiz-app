@@ -7,7 +7,7 @@ export const Title = () => {
   const path = usePathname();
   const { all: menuItems } = useMenuItem();
   const currentTitle = useMemo(() => {
-    const item = menuItems.find((item) => path.indexOf(item.path) > -1);
+    const item = menuItems.find((item) => path.startsWith(item.path));
     return item?.title ?? item?.name;
   }, [path]);
 

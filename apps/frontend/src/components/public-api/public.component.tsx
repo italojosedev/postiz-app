@@ -11,6 +11,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useDecisionModal } from '@gitroom/frontend/components/layout/new-modal';
 import { McpClientIcon } from '@gitroom/frontend/components/public-api/mcp.client.icons';
 import clsx from 'clsx';
+import Link from 'next/link';
 
 // Remote clients can't set headers, they get a URL to paste (hint = where)
 export const remoteMcpClients = {
@@ -357,6 +358,9 @@ const McpSection = ({
               'Connect Postiz MCP server to your client (Http streaming) to schedule your posts faster.'
             )}
           </div>
+          <Link href="/help/mcp-acoes" className="text-[13px] underline">
+            {t('mcp_help_link', 'See everything the MCP can do')}
+          </Link>
         </div>
         <div className="flex flex-wrap gap-[6px] shrink-0 pt-[2px]">
           {officialConnectors && (

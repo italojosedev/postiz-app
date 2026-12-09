@@ -5,6 +5,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import dynamic from 'next/dynamic';
 import AuthenticationComponent from '@gitroom/frontend/components/settings/authentication.component';
 import EmailNotificationsComponent from '@gitroom/frontend/components/settings/email-notifications.component';
+import TelegramAlertsComponent from '@gitroom/frontend/components/settings/telegram-alerts.component';
 import ShortlinkPreferenceComponent from '@gitroom/frontend/components/settings/shortlink-preference.component';
 import AgentSettingsComponent from '@gitroom/frontend/components/settings/agent-settings.component';
 import DeleteAccountComponent from '@gitroom/frontend/components/settings/delete-account.component';
@@ -24,6 +25,7 @@ export const GlobalSettings = () => {
       <AuthenticationComponent />
       <MetricComponent />
       <EmailNotificationsComponent />
+      <TelegramAlertsComponent />
       <ShortlinkPreferenceComponent />
       <AgentSettingsComponent />
       <DeleteAccountComponent />

@@ -9,6 +9,8 @@ import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { ExtractContentService } from '@gitroom/nestjs-libraries/openai/extract.content.service';
 import { CodesService } from '@gitroom/nestjs-libraries/services/codes.service';
 import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes/v1/public.integrations.controller';
+import { PublicCampaignsController } from '@gitroom/backend/public-api/routes/v1/public.campaigns.controller';
+import { PublicAdsController } from '@gitroom/backend/public-api/routes/v1/public.ads.controller';
 import { PublicContextController } from '@gitroom/backend/public-api/routes/v1/public.context.controller';
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { RefuseTenantOverrideMiddleware } from '@gitroom/backend/services/auth/refuse.tenant.override.middleware';
@@ -19,7 +21,12 @@ const authenticatedController = [PublicIntegrationsController];
   imports: [UploadModule],
   controllers: process.env.MCP_ONLY
     ? []
-    : [...authenticatedController, PublicContextController],
+    : [
+        ...authenticatedController,
+        PublicCampaignsController,
+        PublicAdsController,
+        PublicContextController,
+      ],
   providers: [
     AuthService,
     StripeService,
@@ -38,10 +45,13 @@ const authenticatedController = [PublicIntegrationsController];
 export class PublicApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(PublicAuthMiddleware).forRoutes(...authenticatedController);
+    // The render worker contract never accepts an Organization override
+    consumer
+      .apply(RefuseTenantOverrideMiddleware, PublicAuthMiddleware)
+      .forRoutes(PublicCampaignsController, PublicAdsController);
     // The context export never accepts an Organization override
     consumer
       .apply(RefuseTenantOverrideMiddleware, PublicAuthMiddleware)
       .forRoutes(PublicContextController);
   }
 }
-

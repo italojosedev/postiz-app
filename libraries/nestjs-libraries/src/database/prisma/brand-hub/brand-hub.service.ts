@@ -45,11 +45,21 @@ import {
   MAX_PRODUCTS,
   ProductDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
+import { BrandAudienceDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.audience.dto';
 import { EditorGrantDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/editor.grant.dto';
 import { acceptSvg } from '@gitroom/helpers/utils/accept.svg';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeFromBuffer } = require('file-type');
+
+export type BrandPart =
+  | 'voice'
+  | 'positioning'
+  | 'audience'
+  | 'colors'
+  | 'fonts'
+  | 'logo'
+  | 'products';
 
 type Saver = { name: string | null; lastName: string | null } | null;
 
@@ -71,7 +81,7 @@ export type BrandFilePart = Pick<
   'fieldname' | 'originalname' | 'buffer'
 >;
 
-interface KitError {
+export interface KitError {
   path: string;
   message: string;
 }
@@ -172,6 +182,7 @@ type ProductRow = {
   name: string;
   description: string;
   valuePropositionMd: string;
+  landingUrl: string | null;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -197,8 +208,10 @@ const byCreatedAt = (a: BrandSnapshotProduct, b: BrandSnapshotProduct) =>
   a.createdAt.getTime() - b.createdAt.getTime() ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// class-validator errors with their full property path, like colors.primary
-const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
+// class-validator errors with their full property path, like colors.primary,
+// and the first message of each. The Brand Hub screen and the MCP tools show
+// these same messages
+export const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
   errors.flatMap((error) => {
     const path = parent ? `${parent}.${error.property}` : error.property;
     return [
@@ -405,6 +418,11 @@ export class BrandHubService {
         updatedAt: brandDna?.positioningUpdatedAt ?? null,
         updatedBy: this.displayName(brandDna?.positioningUpdatedBy ?? null),
       },
+      audience: {
+        ageMin: brandDna?.audienceAgeMin ?? null,
+        ageMax: brandDna?.audienceAgeMax ?? null,
+        interests: brandDna?.audienceInterests ?? [],
+      },
       visualIdentity: {
         colors: kit.colors,
         fonts: kit.fonts,
@@ -418,6 +436,49 @@ export class BrandHubService {
         updatedAt: brandDna?.visualIdentityUpdatedAt ?? null,
         updatedBy: this.displayName(brandDna?.visualIdentityUpdatedBy ?? null),
       },
+    };
+  }
+
+  // What the brand still lacks, for the setup status. Products are optional
+  async completeness(organizationId: string) {
+    const [dna, products] = await Promise.all([
+      this.getBrandDna(organizationId),
+      this.getProducts(organizationId),
+    ]);
+    const filled = (markdown: string | null) => !!markdown?.trim();
+    const { colors, fonts, logos } = dna.visualIdentity;
+    const parts: { key: BrandPart; filled: boolean; required: boolean }[] = [
+      { key: 'voice', filled: filled(dna.brandVoice.markdown), required: true },
+      {
+        key: 'positioning',
+        filled: filled(dna.positioning.markdown),
+        required: true,
+      },
+      {
+        key: 'audience',
+        filled:
+          dna.audience.ageMin != null ||
+          dna.audience.ageMax != null ||
+          dna.audience.interests.length > 0,
+        required: true,
+      },
+      { key: 'colors', filled: !!colors.primary, required: true },
+      {
+        key: 'fonts',
+        filled: !!fonts.headings || !!fonts.body,
+        required: true,
+      },
+      { key: 'logo', filled: !!logos.primary, required: true },
+      {
+        key: 'products',
+        filled: products.some((product) => product.active),
+        required: false,
+      },
+    ];
+
+    return {
+      parts,
+      complete: parts.every((part) => !part.required || part.filled),
     };
   }
 
@@ -446,6 +507,80 @@ export class BrandHubService {
     );
 
     return this.getBrandDna(organizationId);
+  }
+
+  async saveAudience(
+    organizationId: string,
+    userId: string,
+    body: BrandAudienceDto
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => this.writeAudience(organizationId, body, tx)
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  // Saves only the Audience fields that are sent, merged inside the write lock
+  // with the stored ones, and checked with the rules of BrandAudienceDto
+  async saveAudienceFields(
+    organizationId: string,
+    userId: string,
+    fields: Partial<BrandAudienceDto>
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const stored = await this._brandHubRepository.getAudience(
+          organizationId,
+          tx
+        );
+        const body = plainToInstance(BrandAudienceDto, {
+          ageMin: fields.ageMin !== undefined ? fields.ageMin : stored.ageMin,
+          ageMax: fields.ageMax !== undefined ? fields.ageMax : stored.ageMax,
+          interests: fields.interests ?? stored.interests,
+        });
+        const errors = shapeErrors(await validate(body));
+        if (errors.length) {
+          this.refuse(errors);
+        }
+
+        return this.writeAudience(organizationId, body, tx);
+      }
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  // The write of an Audience, inside withOrgWriteLock: an interest repeated
+  // with another case is kept once
+  private writeAudience(
+    organizationId: string,
+    body: BrandAudienceDto,
+    tx: Prisma.TransactionClient
+  ) {
+    const seen = new Set<string>();
+    const interests = body.interests.filter((interest) => {
+      const key = interest.toLowerCase();
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+
+    return this._brandHubRepository.saveAudience(
+      organizationId,
+      {
+        ageMin: body.ageMin ?? null,
+        ageMax: body.ageMax ?? null,
+        interests,
+      },
+      tx
+    );
   }
 
   async savePositioning(
@@ -542,6 +677,14 @@ export class BrandHubService {
       this.refuse([{ path: 'kit', message: 'Send the kit as a JSON object.' }]);
     }
 
+    return this.checkKitObject(raw, parts);
+  }
+
+  // The checks of checkKit on a kit already parsed
+  private async checkKitObject(
+    raw: object,
+    parts: BrandFilePart[]
+  ): Promise<CheckedKit> {
     const dto = plainToInstance(VisualIdentityDto, raw, {
       enableImplicitConversion: false,
     });
@@ -854,12 +997,73 @@ export class BrandHubService {
     return this.getBrandDna(organizationId);
   }
 
+  // Saves only the colors and fonts, merged inside the write lock with the
+  // stored ones: a role left out keeps its value, null clears it. Checked as
+  // saveVisualIdentity checks them; the logos and Graphic Elements are kept
+  async saveColorsAndFonts(
+    organizationId: string,
+    userId: string,
+    sent: {
+      colors?: Partial<BrandVisualIdentity['colors']>;
+      fonts?: Partial<BrandVisualIdentity['fonts']>;
+    }
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        const stored = snapshot.visualIdentity;
+        const colors: Record<string, string | null | undefined> =
+          sent.colors || {};
+        const fonts: Record<string, unknown> = sent.fonts || {};
+        // a kit without elements: this save never touches the files
+        const { visualIdentity } = await this.checkKitObject(
+          {
+            colors: Object.fromEntries(
+              COLOR_ROLES.map((role) => [
+                role,
+                colors[role] !== undefined
+                  ? colors[role]
+                  : stored?.colors[role] ?? null,
+              ])
+            ),
+            fonts: Object.fromEntries(
+              FONT_ROLES.map((role) => [
+                role,
+                fonts[role] !== undefined
+                  ? fonts[role]
+                  : stored?.fonts[role] ?? null,
+              ])
+            ),
+            elements: [],
+          },
+          []
+        );
+
+        this.assertWithinCap(snapshot, { ...snapshot, visualIdentity });
+        return this._brandHubRepository.saveVisualIdentity(
+          organizationId,
+          userId,
+          visualIdentity,
+          tx
+        );
+      }
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
   private toProduct(row: ProductRow) {
     return {
       id: row.id,
       name: row.name,
       description: row.description,
       valueProposition: row.valuePropositionMd,
+      landingUrl: row.landingUrl,
       active: row.active,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -887,6 +1091,7 @@ export class BrandHubService {
       name: body.name,
       description: body.description ?? '',
       valuePropositionMd: body.valueProposition,
+      landingUrl: body.landingUrl,
     };
   }
 

@@ -46,7 +46,7 @@ export const BottomSheetButton: FC<{
 
 // slides up from the bottom of the screen, opened from the mobile layout
 export const BottomSheet: FC<{
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   // the main action under the content, like Done or Save

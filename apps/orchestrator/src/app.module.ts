@@ -8,6 +8,8 @@ import { IntegrationsActivity } from '@gitroom/orchestrator/activities/integrati
 import { VideoActivity } from '@gitroom/orchestrator/activities/video.activity';
 import { MediaActivity } from '@gitroom/orchestrator/activities/media.activity';
 import { ClippingActivity } from '@gitroom/orchestrator/activities/clipping.activity';
+import { SalesTasksActivity } from '@gitroom/orchestrator/activities/sales.activity';
+import { AdsActivity } from '@gitroom/orchestrator/activities/ads.activity';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
 import { HealthController } from '@gitroom/orchestrator/health.controller';
 
@@ -19,6 +21,8 @@ const activities = [
   VideoActivity,
   MediaActivity,
   ClippingActivity,
+  SalesTasksActivity,
+  AdsActivity,
 ];
 @Module({
   imports: [

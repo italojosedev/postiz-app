@@ -1,0 +1,63 @@
+# Fly deployment of the app: nginx, frontend, backend and orchestrator in one
+# machine, built from Dockerfile.fly. Deployed by
+# .github/workflows/deploy-fly.yml on every push to main.
+#
+# Postgres (impulsa-db), Temporal (var/fly/temporal.fly.toml) and Redis
+# (var/fly/redis.fly.toml) are separate Fly apps, deployed by hand.
+#
+# Secrets, set with `fly secrets`: DATABASE_URL, REDIS_URL, JWT_SECRET and the
+# provider keys listed in .env.example.
+
+app = "impulsa"
+primary_region = "iad"
+swap_size_mb = 2048
+
+[build]
+  dockerfile = "Dockerfile.fly"
+
+[env]
+  MAIN_URL = "https://impulsa.fly.dev"
+  FRONTEND_URL = "https://impulsa.fly.dev"
+  NEXT_PUBLIC_BACKEND_URL = "https://impulsa.fly.dev/api"
+  BACKEND_INTERNAL_URL = "http://localhost:3000"
+  TEMPORAL_ADDRESS = "impulsa-temporal.internal:7233"
+  IS_GENERAL = "true"
+  STORAGE_PROVIDER = "local"
+  UPLOAD_DIRECTORY = "/uploads"
+  NEXT_PUBLIC_UPLOAD_DIRECTORY = "/uploads"
+  NX_ADD_PLUGINS = "false"
+  # On a 1 GB machine Node limits each process's heap to about a quarter of
+  # the RAM, too little for the backend. Swap absorbs what goes over.
+  NODE_OPTIONS = "--max-old-space-size=512"
+
+# Boot runs `prisma db push` and starts three Node processes on one shared
+# vCPU, so a deploy waits longer than the default 5 minutes for the health check.
+[deploy]
+  wait_timeout = "15m"
+
+[[mounts]]
+  source = "uploads"
+  destination = "/uploads"
+  initial_size = "1gb"
+
+# The orchestrator must run all the time for scheduled posts, so the machine
+# never stops on idle.
+[http_service]
+  internal_port = 5000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  # nginx forwards /api/ to the backend root, which answers 200. One minute is
+  # the longest grace period Fly accepts; [deploy] wait_timeout covers the rest.
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/"
+    interval = "30s"
+    timeout = "10s"
+    grace_period = "1m"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1024mb"

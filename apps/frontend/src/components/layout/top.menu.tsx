@@ -19,6 +19,7 @@ interface MenuItemInterface {
 
 export const useMenuItem = () => {
   const { isGeneral } = useVariables();
+  const user = useUser();
   const t = useT();
 
   const firstMenu = [
@@ -102,6 +103,90 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/media',
+    },
+    {
+      name: t('ads', 'Ads'),
+      title: t('ads', 'Ads'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M4 10v4a1 1 0 0 0 1 1h2.5L14 19V5L7.5 9H5a1 1 0 0 0-1 1Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M17.5 9.5a3.5 3.5 0 0 1 0 5M8 15l1 4.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      ),
+      path: '/ads',
+      role: ['ADMIN', 'SUPERADMIN'],
+    },
+    {
+      name: t('sales', 'Sales'),
+      title: t('sales', 'Sales'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M3.5 4.5h17l-6.5 7.5v6l-4 2v-8L3.5 4.5Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/sales',
+      role: ['ADMIN', 'USER', 'SUPERADMIN'],
+      // a superadmin still sees it while it is off, to turn it on
+      hide: !user?.salesEnabled && !user?.isSuperAdmin,
+    },
+    {
+      name: t('approvals', 'Approvals'),
+      title: t('approvals', 'Approvals'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <rect
+            x="3"
+            y="3"
+            width="18"
+            height="18"
+            rx="4"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+          <path
+            d="m8 12.5 3 3 5-6"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/approvals',
+      role: ['ADMIN', 'SUPERADMIN'],
     },
     {
       name: t('brand', 'Brand'),
@@ -210,6 +295,44 @@ export const useMenuItem = () => {
       path: '/billing',
       role: ['ADMIN', 'SUPERADMIN'],
       requireBilling: true,
+    },
+    {
+      name: t('help', 'Help'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 22 22"
+          fill="none"
+        >
+          <circle
+            cx="11"
+            cy="11"
+            r="8.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M8.75 8.5C8.75 7.26 9.76 6.25 11 6.25C12.24 6.25 13.25 7.26 13.25 8.5C13.25 9.74 12.24 10.25 11 11V12"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M11 14.5V14.75"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/help',
+      role: ['ADMIN', 'USER', 'SUPERADMIN'],
     },
     {
       name: t('settings', 'Settings'),

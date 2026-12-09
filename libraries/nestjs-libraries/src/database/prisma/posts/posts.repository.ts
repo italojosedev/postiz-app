@@ -472,6 +472,9 @@ export class PostsRepository {
         ...(orgId ? { organizationId: orgId } : {}),
         deletedAt: null,
       },
+      omit: {
+        approvedById: true,
+      },
       include: {
         integration: true,
         tags: {
@@ -507,6 +510,9 @@ export class PostsRepository {
       orderBy: {
         createdAt: 'asc',
       },
+      omit: {
+        approvedById: true,
+      },
     });
   }
 
@@ -521,6 +527,9 @@ export class PostsRepository {
         id,
         ...(orgId ? { organizationId: orgId } : {}),
         deletedAt: null,
+      },
+      omit: {
+        approvedById: true,
       },
       include: {
         ...(includeIntegration
@@ -538,7 +547,11 @@ export class PostsRepository {
               },
             }
           : {}),
-        childrenPost: true,
+        childrenPost: {
+          omit: {
+            approvedById: true,
+          },
+        },
       },
     });
 
@@ -573,6 +586,9 @@ export class PostsRepository {
       data: {
         releaseId: String(releaseId),
         ...(releaseURL ? { releaseURL } : {}),
+      },
+      omit: {
+        approvedById: true,
       },
     });
   }
@@ -665,6 +681,9 @@ export class PostsRepository {
             }
           : {}),
       },
+      omit: {
+        approvedById: true,
+      },
     });
   }
 
@@ -717,7 +736,10 @@ export class PostsRepository {
     keepGroup = false,
     // Shared by the posts saved together for several channels, so opening one
     // of them in the editor brings the others.
-    batchId?: string
+    batchId?: string,
+    // The user who approved the post in the conversation (MCP), written only
+    // when the post is created
+    approvedById?: string
   ) {
     const posts: Post[] = [];
     const uuid = uuidv4();
@@ -779,6 +801,7 @@ export class PostsRepository {
         intervalInDays: inter ? +inter : null,
         approvedSubmitForOrder: APPROVED_SUBMIT_FOR_ORDER.NO,
         ...(type === 'create' ? { creationMethod } : {}),
+        ...(type === 'create' && approvedById ? { approvedById } : {}),
         ...(state === 'update'
           ? {}
           : {

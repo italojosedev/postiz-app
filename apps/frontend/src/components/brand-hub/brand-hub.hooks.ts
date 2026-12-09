@@ -41,9 +41,16 @@ export interface BrandVisualIdentity {
   updatedBy: string | null;
 }
 
+export interface BrandAudience {
+  ageMin: number | null;
+  ageMax: number | null;
+  interests: string[];
+}
+
 export interface BrandDna {
   brandVoice: BrandDocument;
   positioning: BrandDocument;
+  audience: BrandAudience;
   visualIdentity: BrandVisualIdentity;
 }
 
@@ -60,6 +67,7 @@ export interface BrandProduct {
   name: string;
   description: string;
   valueProposition: string;
+  landingUrl: string | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
