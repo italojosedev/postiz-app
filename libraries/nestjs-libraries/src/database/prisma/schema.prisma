@@ -45,6 +45,11 @@ model Organization {
   webhooks            Webhooks[]
   oauthApp            OAuthApp[]
   oauthAuthorizations OAuthAuthorization[]
+  agentSettings       AgentSettings?
+  brandDna            BrandDna?
+  brandFiles          BrandFile[]
+  products            Product[]
+  brandEditorGrants   BrandEditorGrant[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -118,6 +123,11 @@ model User {
   sendFailureEmails     Boolean              @default(true)
   sendStreakEmails      Boolean              @default(true)
   oauthAuthorizations   OAuthAuthorization[]
+  brandVoiceUpdates     BrandDna[]           @relation("brandVoiceUpdatedBy")
+  positioningUpdates    BrandDna[]           @relation("positioningUpdatedBy")
+  visualIdentityUpdates BrandDna[]           @relation("visualIdentityUpdatedBy")
+  productUpdates        Product[]            @relation("productUpdatedBy")
+  brandEditorGrants     BrandEditorGrant[]
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -726,6 +736,98 @@ model ThirdParty {
   @@unique([organizationId, internalId])
   @@index([organizationId])
   @@index([deletedAt])
+}
+
+model AgentSettings {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  apiKey         String?
+  model          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id])
+}
+
+model BrandDna {
+  id                        String       @id @default(uuid())
+  organizationId            String       @unique
+  brandVoiceMd              String?
+  positioningMd             String?
+  revision                  Int          @default(0)
+  brandVoiceUpdatedAt       DateTime?
+  brandVoiceUpdatedById     String?
+  positioningUpdatedAt      DateTime?
+  positioningUpdatedById    String?
+  visualIdentity            Json?
+  visualIdentityUpdatedAt   DateTime?
+  visualIdentityUpdatedById String?
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  organization              Organization @relation(fields: [organizationId], references: [id])
+  brandVoiceUpdatedBy       User?        @relation("brandVoiceUpdatedBy", fields: [brandVoiceUpdatedById], references: [id], onDelete: SetNull)
+  positioningUpdatedBy      User?        @relation("positioningUpdatedBy", fields: [positioningUpdatedById], references: [id], onDelete: SetNull)
+  visualIdentityUpdatedBy   User?        @relation("visualIdentityUpdatedBy", fields: [visualIdentityUpdatedById], references: [id], onDelete: SetNull)
+
+  @@index([brandVoiceUpdatedById])
+  @@index([positioningUpdatedById])
+  @@index([visualIdentityUpdatedById])
+}
+
+model BrandFile {
+  id             String        @id @default(uuid())
+  organizationId String
+  slot           BrandFileSlot
+  name           String
+  contentType    String
+  svgToken       String?       @unique
+  svgContent     String?
+  storagePath    String?
+  publicUrl      String?
+  productId      String?
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  product        Product?      @relation(fields: [productId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([organizationId, productId])
+}
+
+model Product {
+  id                 String       @id @default(uuid())
+  organizationId     String
+  name               String
+  description        String       @default("")
+  valuePropositionMd String
+  active             Boolean      @default(true)
+  updatedById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  deletedAt          DateTime?
+  organization       Organization @relation(fields: [organizationId], references: [id])
+  updatedBy          User?        @relation("productUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  files              BrandFile[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([deletedAt])
+  @@index([updatedById])
+}
+
+// A Brand Editor grant: either the USER Role or one member of the
+// Organization, never both. Postgres treats NULLs as distinct, so an
+// Organization holds one role grant and any number of member grants
+model BrandEditorGrant {
+  id             String       @id @default(uuid())
+  organizationId String
+  role           Role?
+  userId         String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  user           User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, role])
+  @@unique([organizationId, userId])
+  @@index([userId])
 }
 
 model Errors {
@@ -1843,4 +1945,14 @@ model Announcement {
   description String
   color       AnnouncementColor @default(INFO)
   createdAt   DateTime          @default(now())
+}
+
+enum BrandFileSlot {
+  LOGO_PRIMARY
+  LOGO_ICON
+  LOGO_LIGHT
+  LOGO_MONO
+  ELEMENT
+  PRODUCT_REFERENCE
+  PRODUCT_CUTOUT
 }

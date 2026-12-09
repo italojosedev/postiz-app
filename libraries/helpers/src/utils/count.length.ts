@@ -49,3 +49,6 @@ export const countLength = (integrationType: string, text: string): number => {
 
   return text.length;
 };
+
+export const countWords = (text: string) =>
+  text.split(/\s+/).filter(Boolean).length;

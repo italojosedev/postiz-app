@@ -15,6 +15,8 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { AddTeamMemberDto } from '@gitroom/nestjs-libraries/dtos/settings/add.team.member.dto';
 import { AdminAddTeamMemberDto } from '@gitroom/nestjs-libraries/dtos/settings/admin.add.team.member.dto';
 import { ShortlinkPreferenceDto } from '@gitroom/nestjs-libraries/dtos/settings/shortlink-preference.dto';
+import { AgentSettingsDto } from '@gitroom/nestjs-libraries/dtos/settings/agent.settings.dto';
+import { AgentSettingsService } from '@gitroom/nestjs-libraries/database/prisma/agent-settings/agent.settings.service';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
@@ -22,8 +24,21 @@ import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/p
 @Controller('/settings')
 export class SettingsController {
   constructor(
-    private _organizationService: OrganizationService
+    private _organizationService: OrganizationService,
+    private _agentSettingsService: AgentSettingsService
   ) {}
+
+  // The policies are not checked on an instance without billing, and the key
+  // of the agent must stay with the admins there too
+  private adminOnly(org: Organization) {
+    // @ts-ignore
+    if (!['ADMIN', 'SUPERADMIN'].includes(org?.users?.[0]?.role)) {
+      throw new HttpException(
+        'Only an admin of this organization can do this.',
+        403
+      );
+    }
+  }
 
   @Get('/team')
   @CheckPolicies(
@@ -87,5 +102,29 @@ export class SettingsController {
       org.id,
       body.shortlink
     );
+  }
+
+  @Get('/agent')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async getAgentSettings(@GetOrgFromRequest() org: Organization) {
+    this.adminOnly(org);
+    return this._agentSettingsService.getSettings(org.id);
+  }
+
+  @Post('/agent')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async updateAgentSettings(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: AgentSettingsDto
+  ) {
+    this.adminOnly(org);
+    return this._agentSettingsService.saveSettings(org.id, body);
+  }
+
+  @Delete('/agent')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async deleteAgentSettings(@GetOrgFromRequest() org: Organization) {
+    this.adminOnly(org);
+    return this._agentSettingsService.deleteSettings(org.id);
   }
 }

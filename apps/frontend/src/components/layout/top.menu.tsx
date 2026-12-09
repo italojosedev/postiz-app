@@ -8,6 +8,7 @@ import { MenuItem } from '@gitroom/frontend/components/new-layout/menu-item';
 
 interface MenuItemInterface {
   name: string;
+  title?: string;
   icon: ReactNode;
   path: string;
   role?: string[];
@@ -101,6 +102,30 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/media',
+    },
+    {
+      name: t('brand', 'Brand'),
+      title: t('brand_hub', 'Brand Hub'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.3-4-7.8-9-7.8Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <circle cx="7.5" cy="11.5" r="1.2" fill="currentColor" />
+          <circle cx="10.5" cy="7.5" r="1.2" fill="currentColor" />
+          <circle cx="15" cy="7.8" r="1.2" fill="currentColor" />
+        </svg>
+      ),
+      path: '/brand',
     },
   ] satisfies MenuItemInterface[] as MenuItemInterface[];
 

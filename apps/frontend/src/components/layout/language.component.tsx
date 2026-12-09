@@ -31,6 +31,8 @@ const getCountryCodeForFlag = (languageCode: string) => {
   if (languageCode === 'ja') return 'JP';
   if (languageCode === 'ko') return 'KR';
   if (languageCode === 'vi') return 'VN';
+  // the pt translation is written in Brazilian Portuguese
+  if (languageCode === 'pt') return 'BR';
 
   // Check if language code itself is a valid country code
   try {

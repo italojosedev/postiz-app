@@ -3,6 +3,7 @@
 import { FC, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Logo } from '@gitroom/frontend/components/new-layout/logo';
 import { OAuthSelfHosted } from '@gitroom/frontend/components/oauth/self.hosted.component';
 import useSWR from 'swr';
@@ -26,6 +27,7 @@ const useOrganizations = (logged: boolean) => {
 export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const searchParams = useSearchParams();
   const fetch = useFetch();
+  const t = useT();
   const [appInfo, setAppInfo] = useState<any>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -263,6 +265,12 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
                   <li>Access your integrations and channels</li>
                   <li>Create and schedule posts on your behalf</li>
                   <li>Read your post analytics</li>
+                  <li>
+                    {t(
+                      'oauth_scope_brand_context',
+                      'Read your brand context (voice, positioning and products)'
+                    )}
+                  </li>
                 </ul>
               </div>
 

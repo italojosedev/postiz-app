@@ -5,6 +5,7 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { OAuthService } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import { extractBearerToken } from '@gitroom/nestjs-libraries/chat/oauth-types';
 
 @Injectable()
 export class PublicAuthMiddleware implements NestMiddleware {
@@ -21,8 +22,10 @@ export class PublicAuthMiddleware implements NestMiddleware {
   }
 
   async use(req: Request, res: Response, next: NextFunction) {
-    const auth = (req.headers.authorization ||
+    const header = (req.headers.authorization ||
       req.headers.Authorization) as string;
+    // Accept both a bare credential and "Bearer <credential>"
+    const auth = extractBearerToken(header) || header;
     if (!auth) {
       res.status(HttpStatus.UNAUTHORIZED).json({ msg: 'No API Key found' });
       return;

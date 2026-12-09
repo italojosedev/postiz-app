@@ -7,6 +7,8 @@ import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
+import { AgentSettingsRepository } from '@gitroom/nestjs-libraries/database/prisma/agent-settings/agent.settings.repository';
+import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 
 @Injectable()
 export class UsersService {
@@ -14,7 +16,9 @@ export class UsersService {
     private _usersRepository: UsersRepository,
     private _organizationRepository: OrganizationRepository,
     private _integrationRepository: IntegrationRepository,
-    private _notificationService: NotificationService
+    private _notificationService: NotificationService,
+    private _agentSettingsRepository: AgentSettingsRepository,
+    private _brandHubService: BrandHubService
   ) {}
 
   private readonly _logger = new Logger(UsersService.name);
@@ -135,6 +139,10 @@ export class UsersService {
         }
 
         await this._integrationRepository.deleteIntegrationsForAccount(org.id);
+        // the organization is only soft-deleted, its own AI key must not stay
+        await this._agentSettingsRepository.deleteSettings(org.id);
+        // never throws: a failed purge is logged and the deletion goes on
+        await this._brandHubService.purgeOrganization(org.id);
         await this._organizationRepository.deleteOrganization(org.id);
       } else {
         await this._organizationRepository.deleteTeamMember(org.id, userId);

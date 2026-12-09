@@ -1,15 +1,30 @@
 'use client';
 
-import React, { FC, useCallback, useMemo } from 'react';
+import React, { FC, useCallback, useMemo, useState } from 'react';
+import { useClickOutside } from '@mantine/hooks';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import clsx from 'clsx';
-export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
-  asOpenSelect,
-}) => {
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { CreateOrganization } from '@gitroom/frontend/components/layout/create.organization.component';
+export const OrganizationSelector: FC<{
+  asOpenSelect?: boolean;
+  noCreate?: boolean;
+}> = ({ asOpenSelect, noCreate }) => {
   const fetch = useFetch();
   const user = useUser();
+  const modals = useModals();
+  const t = useT();
+  // the menu also opens on click, so touch screens can reach it
+  const [open, setOpen] = useState(false);
+  const ref = useClickOutside(() => {
+    if (!open) {
+      return;
+    }
+    setOpen(false);
+  });
   const load = useCallback(async () => {
     return await (await fetch('/user/organizations')).json();
   }, []);
@@ -38,18 +53,37 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
     },
     []
   );
-  if (isLoading || (!isLoading && data?.length === 1)) {
+  const createOrganization = useCallback(() => {
+    setOpen(false);
+    modals.openModal({
+      classNames: {
+        modal: 'bg-transparent text-textColor',
+      },
+      title: t('create_organization', 'Create Organization'),
+      withCloseButton: true,
+      children: <CreateOrganization currentName={current?.name || ''} />,
+    });
+  }, [current, t]);
+  // a single organization still gets the switcher, so the create row stays
+  // reachable; placements without the create row hide it, as before
+  if (
+    isLoading ||
+    ((asOpenSelect || noCreate) && data?.length === 1)
+  ) {
     return null;
   }
   return (
     <>
       <div className="hover:text-newTextColor">
-        <div className="group text-[12px] relative">
+        <div ref={ref} className="group text-[12px] relative">
           {asOpenSelect && (
             <div className="bg-btnPrimary !flex !relative max-w-[500px] mx-auto py-[12px] px-[12px]">Select Organization</div>
           )}
           {!asOpenSelect && (
-            <div className="flex items-center gap-[6px]">
+            <div
+              className="flex items-center gap-[6px] cursor-pointer"
+              onClick={() => setOpen((prev) => !prev)}
+            >
               <svg
                 className={user?.tier.current === 'FREE' ? 'animate-bounce drop-shadow-glow': ''}
                 width="24"
@@ -68,13 +102,22 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
               )}
             </div>
           )}
-          {data?.length > 1 && (
+          {data?.length > 0 && (
             <div
               className={clsx(
-                'hidden py-[12px] px-[12px] group-hover:flex absolute top-[100%] end-0 w-max max-w-[400px] bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
+                'hidden py-[12px] px-[12px] group-hover:flex absolute top-[100%] end-0 z-[999] w-max max-w-[400px] bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
                 asOpenSelect ? '!flex !relative max-w-[500px] mx-auto mb-[10px]' : '',
+                open && '!flex',
               )}
             >
+              {!withoutCurrent?.length && !!current?.name && (
+                <div className="whitespace-nowrap truncate text-textItemBlur cursor-default">
+                  {t('only_organization', '{{name}} is your only organization', {
+                    name: current.name,
+                    interpolation: { escapeValue: false },
+                  })}
+                </div>
+              )}
               {withoutCurrent?.map(
                 (org: {
                   name: string;
@@ -101,6 +144,33 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                     )}
                   </div>
                 )
+              )}
+              {!asOpenSelect && !noCreate && (
+                <>
+                  <div className="h-[1px] -mx-[12px] bg-blockSeparator" />
+                  <div
+                    onClick={createOrganization}
+                    className="flex items-center gap-[8px] px-[6px] py-[4px] -mx-[6px] rounded-[6px] font-[600] whitespace-nowrap hover:bg-boxHover"
+                  >
+                    <div className="w-[18px] h-[18px] rounded-[4px] bg-btnPrimary text-white flex items-center justify-center">
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 10 10"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="M5 1V9M1 5H9"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+                    {t('create_organization_row', 'Create organization')}
+                  </div>
+                </>
               )}
             </div>
           )}

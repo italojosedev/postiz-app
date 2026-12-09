@@ -65,6 +65,7 @@ export class IntegrationSchedulePostTool implements AgentToolInterface {
     private _integrationService: IntegrationService
   ) {}
   name = 'integrationSchedulePostTool';
+  destructive = true;
 
   run() {
     return createTool({
