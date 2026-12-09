@@ -736,6 +736,12 @@ export const ProposalEdit: FC<{
           ],
         ]}
       />
+      <span className="text-[12px] leading-[1.5] text-textItemBlur">
+        {t(
+          'ads_proposal_edit_approvals_card',
+          'The card in Approvals is updated when you save, so anyone reviewing it there sees the same version.'
+        )}
+      </span>
     </div>
   );
 

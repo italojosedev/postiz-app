@@ -32,7 +32,7 @@ describe('CampaignsService approve', () => {
 
   beforeAll(async () => {
     ctx = await createCampaignOrgs();
-    service = new CampaignsService(ctx.repository, posts as any);
+    service = new CampaignsService(ctx.repository, posts as any, ctx.ads);
   });
 
   afterAll(async () => {

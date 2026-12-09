@@ -353,6 +353,16 @@ describe('ProposalSteps', () => {
     expect(screen.queryByText('Approve and launch V2')).toBeNull();
   });
 
+  it('while the agent works, the aside names the card in Approvals', () => {
+    render(<ProposalSteps campaign={campaign()} proposal={proposal()} />);
+    expect(screen.getByText('You can leave this page.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'When the proposal is ready you get a notification, a message on Telegram and a card in Approvals.'
+      )
+    ).toBeTruthy();
+  });
+
   it('on hold offers try again and reconnect', async () => {
     state.limits = [
       {

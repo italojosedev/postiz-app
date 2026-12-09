@@ -943,7 +943,7 @@ export const ProposalSteps: FC<{
             t('ads_proposal_leave', 'You can leave this page.'),
             t(
               'ads_proposal_leave_text',
-              'When the proposal is ready you get a notification and a message on Telegram.'
+              'When the proposal is ready you get a notification, a message on Telegram and a card in Approvals.'
             )
           )}
           <span className="text-[12px] leading-[1.5] text-textItemBlur">

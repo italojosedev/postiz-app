@@ -67,7 +67,6 @@ export class CampaignsRepository {
     private _campaignRenderWorker: PrismaRepository<'campaignRenderWorker'>,
     private _userOrganization: PrismaRepository<'userOrganization'>,
     private _integration: PrismaRepository<'integration'>,
-    private _organization: PrismaRepository<'organization'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -196,52 +195,6 @@ export class CampaignsRepository {
       where: { organizationId: orgId, id: { in: ids } },
       select: integrationSelect,
     });
-  }
-
-  // The Meta Ads budget of the current version, doubled when BOOSTED
-  async spentThisMonth(orgIds: string[], monthStart: Date) {
-    const campaigns = await this._campaign.model.campaign.findMany({
-      where: {
-        organizationId: { in: orgIds },
-        status: { in: [CampaignStatus.APPROVED, CampaignStatus.BOOSTED] },
-        decidedAt: { gte: monthStart },
-        deletedAt: null,
-      },
-      select: {
-        organizationId: true,
-        status: true,
-        currentVersion: true,
-        versions: { select: { version: true, budgetCents: true } },
-      },
-    });
-
-    const spent: Record<string, number> = Object.fromEntries(
-      orgIds.map((id) => [id, 0])
-    );
-    for (const campaign of campaigns) {
-      const current = campaign.versions.find(
-        ({ version }) => version === campaign.currentVersion
-      );
-      const multiplier = campaign.status === CampaignStatus.BOOSTED ? 2 : 1;
-      spent[campaign.organizationId] +=
-        (current?.budgetCents ?? 0) * multiplier;
-    }
-
-    return spent;
-  }
-
-  async monthlyLimits(orgIds: string[]) {
-    const organizations = await this._organization.model.organization.findMany({
-      where: { id: { in: orgIds } },
-      select: { id: true, adsMonthlyLimitCents: true },
-    });
-
-    return Object.fromEntries(
-      organizations.map(({ id, adsMonthlyLimitCents }) => [
-        id,
-        adsMonthlyLimitCents,
-      ])
-    ) as Record<string, number | null>;
   }
 
   // The queue of Spec §4 rule 6, with what the render worker needs of each campaign

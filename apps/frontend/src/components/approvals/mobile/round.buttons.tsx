@@ -76,36 +76,50 @@ export const RoundButtons: FC<{
   releases?: Record<SwipeDirection, string>;
   // The deck shows the labels under the buttons, the sheet keeps them for screen readers
   showLabels?: boolean;
-}> = ({ onDecide, labels, disabled, active, releases, showLabels }) => (
+  // The directions the card offers (C6-3); all four when left out
+  allowed?: SwipeDirection[];
+}> = ({
+  onDecide,
+  labels,
+  disabled,
+  active,
+  releases,
+  showLabels,
+  allowed,
+}) => (
   <div className="flex items-end justify-between px-[4px]">
-    {roundActions.map((action) => {
-      const isActive = active === action.dir;
-      const size = action.size + (isActive ? 12 : 0);
-      return (
-        <button
-          key={action.dir}
-          type="button"
-          aria-label={labels[action.dir]}
-          disabled={disabled}
-          onClick={() => onDecide(action.dir)}
-          className="flex flex-col items-center gap-[6px] text-[12px] text-textItemBlur disabled:opacity-60"
-        >
-          <span
-            style={{ width: size, height: size }}
-            className={clsx(
-              'rounded-full border-2 flex items-center justify-center transition-all',
-              isActive ? action.fill : action.ring
-            )}
+    {roundActions
+      .filter((action) => !allowed || allowed.includes(action.dir))
+      .map((action) => {
+        const isActive = active === action.dir;
+        const size = action.size + (isActive ? 12 : 0);
+        return (
+          <button
+            key={action.dir}
+            type="button"
+            aria-label={labels[action.dir]}
+            disabled={disabled}
+            onClick={() => onDecide(action.dir)}
+            className="flex flex-col items-center gap-[6px] text-[12px] text-textItemBlur disabled:opacity-60"
           >
-            <ActionIcon dir={action.dir} />
-          </span>
-          {showLabels && (
-            <span className={clsx(isActive && action.ring)}>
-              {isActive && releases ? releases[action.dir] : labels[action.dir]}
+            <span
+              style={{ width: size, height: size }}
+              className={clsx(
+                'rounded-full border-2 flex items-center justify-center transition-all',
+                isActive ? action.fill : action.ring
+              )}
+            >
+              <ActionIcon dir={action.dir} />
             </span>
-          )}
-        </button>
-      );
-    })}
+            {showLabels && (
+              <span className={clsx(isActive && action.ring)}>
+                {isActive && releases
+                  ? releases[action.dir]
+                  : labels[action.dir]}
+              </span>
+            )}
+          </button>
+        );
+      })}
   </div>
 );

@@ -1,35 +1,91 @@
 'use client';
 
-import { FC, ReactNode } from 'react';
+import { FC } from 'react';
 import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  AdApprovalItem,
   CampaignView,
   useProviderNames,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
-import { CampaignChanges } from '@gitroom/frontend/components/approvals/campaign.card';
+import {
+  CampaignChanges,
+  Stat,
+} from '@gitroom/frontend/components/approvals/campaign.card';
 import {
   formatMoney,
   formatRender,
+  limitNote,
   providerLabel,
   whatGetsMade,
 } from '@gitroom/frontend/components/approvals/campaign.format';
+import {
+  AdPanelBody,
+  adGestures,
+} from '@gitroom/frontend/components/approvals/ad.approval';
 
 export type PanelAction = 'pass' | 'rework' | 'boost' | 'approve';
 
-const Stat: FC<{ label: string; children: ReactNode; note?: string }> = ({
-  label,
-  children,
-  note,
-}) => (
-  <div className="bg-newTableHeader border border-newTableBorder rounded-[12px] px-3 py-[10px]">
-    <small className="block text-[12px] text-textItemBlur">{label}</small>
-    <b className="block text-[26px] leading-[32px] font-semibold">{children}</b>
-    {!!note && (
-      <i className="block not-italic text-[11px] text-textItemBlur">{note}</i>
-    )}
-  </div>
-);
+const allActions: PanelAction[] = ['pass', 'rework', 'boost', 'approve'];
+
+// The decision buttons under a panel; an action not offered is absent
+const DecisionButtons: FC<{
+  offered: PanelAction[];
+  busy: boolean;
+  onAction: (action: PanelAction) => void;
+}> = ({ offered, busy, onAction }) => {
+  const t = useT();
+  const actions: {
+    action: PanelAction;
+    label: string;
+    arrow: string;
+    className: string;
+  }[] = [
+    {
+      action: 'pass',
+      label: t('campaign_pass', 'Pass'),
+      arrow: '←',
+      className: 'border-[#f97066] text-[#f97066]',
+    },
+    {
+      action: 'rework',
+      label: t('campaign_rework', 'Rework'),
+      arrow: '↓',
+      className: 'border-[#ffac30] text-[#ffac30]',
+    },
+    {
+      action: 'boost',
+      label: t('campaign_boost', 'Boost ×2'),
+      arrow: '↑',
+      className: 'border-newTableTextFocused text-newTableTextFocused',
+    },
+    {
+      action: 'approve',
+      label: t('campaign_approve', 'Approve'),
+      arrow: '→',
+      className: 'border-[#32d583] bg-[#32d583] text-black',
+    },
+  ];
+
+  return (
+    <div className="border-t border-newTableBorder p-[20px] flex gap-[8px]">
+      {actions
+        .filter((item) => offered.includes(item.action))
+        .map((item) => (
+          <button
+            key={item.action}
+            type="button"
+            disabled={busy}
+            onClick={() => onAction(item.action)}
+            className={`flex-1 h-[52px] rounded-[8px] border text-[13px] font-semibold flex flex-col items-center justify-center leading-tight disabled:opacity-60 ${item.className}`}
+          >
+            {item.label}
+            <small className="text-[10px]">{item.arrow}</small>
+          </button>
+        ))}
+    </div>
+  );
+};
 
 const FailureBox: FC<{
   campaign: CampaignView;
@@ -114,39 +170,6 @@ export const CampaignPanel: FC<{
   const disconnected = campaign.failure?.channels.find(
     (channel) => channel.problem === 'DISCONNECTED'
   );
-  const remaining = campaign.remainingCents;
-
-  const actions: {
-    action: PanelAction;
-    label: string;
-    arrow: string;
-    className: string;
-  }[] = [
-    {
-      action: 'pass',
-      label: t('campaign_pass', 'Pass'),
-      arrow: '←',
-      className: 'border-[#f97066] text-[#f97066]',
-    },
-    {
-      action: 'rework',
-      label: t('campaign_rework', 'Rework'),
-      arrow: '↓',
-      className: 'border-[#ffac30] text-[#ffac30]',
-    },
-    {
-      action: 'boost',
-      label: t('campaign_boost', 'Boost ×2'),
-      arrow: '↑',
-      className: 'border-newTableTextFocused text-newTableTextFocused',
-    },
-    {
-      action: 'approve',
-      label: t('campaign_approve', 'Approve'),
-      arrow: '→',
-      className: 'border-[#32d583] bg-[#32d583] text-black',
-    },
-  ];
 
   return (
     <aside className="w-[420px] shrink-0 bg-newBgColorInner flex flex-col text-newTextColor min-h-0">
@@ -198,21 +221,7 @@ export const CampaignPanel: FC<{
           <div className="grid grid-cols-2 gap-[10px]">
             <Stat
               label={t('campaign_budget', 'Meta Ads budget')}
-              note={
-                remaining === null
-                  ? undefined
-                  : remaining < 0
-                  ? t(
-                      'campaign_over_limit',
-                      "{{amount}} over this month's limit",
-                      { amount: formatMoney(-remaining) }
-                    )
-                  : t(
-                      'campaign_left_this_month',
-                      'of {{amount}} left this month',
-                      { amount: formatMoney(remaining) }
-                    )
-              }
+              note={limitNote(t, campaign.remainingCents, campaign.currency)}
             >
               {formatMoney(campaign.budgetCents)}
             </Stat>
@@ -282,22 +291,32 @@ export const CampaignPanel: FC<{
         </div>
       ) : (
         decidable && (
-          <div className="border-t border-newTableBorder p-[20px] flex gap-[8px]">
-            {actions.map((item) => (
-              <button
-                key={item.action}
-                type="button"
-                disabled={busy}
-                onClick={() => onAction(item.action)}
-                className={`flex-1 h-[52px] rounded-[8px] border text-[13px] font-semibold flex flex-col items-center justify-center leading-tight disabled:opacity-60 ${item.className}`}
-              >
-                {item.label}
-                <small className="text-[10px]">{item.arrow}</small>
-              </button>
-            ))}
-          </div>
+          <DecisionButtons
+            offered={allActions}
+            busy={busy}
+            onAction={onAction}
+          />
         )
       )}
     </aside>
   );
 };
+
+// C6-3: an ad item offers only the gestures of its kind
+export const AdPanel: FC<{
+  item: AdApprovalItem;
+  busy: boolean;
+  onAction: (action: PanelAction) => void;
+  onDetails: () => void;
+}> = ({ item, busy, onAction, onDetails }) => (
+  <aside className="w-[420px] shrink-0 bg-newBgColorInner flex flex-col text-newTextColor min-h-0">
+    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+      <AdPanelBody item={item} onDetails={onDetails} />
+    </div>
+    <DecisionButtons
+      offered={adGestures[item.kind]}
+      busy={busy}
+      onAction={onAction}
+    />
+  </aside>
+);

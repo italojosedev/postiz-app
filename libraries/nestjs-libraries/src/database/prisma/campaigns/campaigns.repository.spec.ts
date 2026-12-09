@@ -146,40 +146,6 @@ describe('CampaignsRepository', () => {
     ).toEqual([boosted, first, second]);
   });
 
-  it('spentThisMonth doubles BOOSTED and ignores older or undecided campaigns', async () => {
-    const monthStart = new Date('2031-03-01T00:00:00Z');
-    const decidedAt = new Date('2031-03-05T00:00:00Z');
-    await ctx.seedCampaign(ctx.a.id, {
-      status: CampaignStatus.APPROVED,
-      decidedAt,
-      budgetCents: 1000,
-    });
-    await ctx.seedCampaign(ctx.a.id, {
-      status: CampaignStatus.BOOSTED,
-      decidedAt,
-      budgetCents: 2500,
-    });
-    await ctx.seedCampaign(ctx.a.id, {
-      status: CampaignStatus.APPROVED,
-      decidedAt: new Date('2031-02-28T23:59:59Z'),
-      budgetCents: 9999,
-    });
-    await ctx.seedCampaign(ctx.a.id, { budgetCents: 7777 });
-
-    expect(
-      await ctx.repository.spentThisMonth([ctx.a.id, ctx.b.id], monthStart)
-    ).toEqual({ [ctx.a.id]: 6000, [ctx.b.id]: 0 });
-
-    await ctx.prisma.organization.update({
-      where: { id: ctx.a.id },
-      data: { adsMonthlyLimitCents: 100000 },
-    });
-    expect(await ctx.repository.monthlyLimits([ctx.a.id, ctx.b.id])).toEqual({
-      [ctx.a.id]: 100000,
-      [ctx.b.id]: null,
-    });
-  });
-
   it('channelIntegrations never selects token', async () => {
     const rows = await ctx.repository.channelIntegrations(ctx.a.id, [
       ctx.integrations.a.x,

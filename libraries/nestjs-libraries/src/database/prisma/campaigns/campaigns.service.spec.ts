@@ -3,7 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CampaignPassReason, CampaignStatus } from '@prisma/client';
+import {
+  AdCampaignStatus,
+  AdCurrency,
+  AdPlatform,
+  CampaignPassReason,
+  CampaignStatus,
+} from '@prisma/client';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import {
   CampaignOrgs,
@@ -20,7 +27,33 @@ describe('CampaignsService', () => {
 
   beforeAll(async () => {
     ctx = await createCampaignOrgs();
-    service = new CampaignsService(ctx.repository, {} as any);
+    service = new CampaignsService(ctx.repository, {} as any, ctx.ads);
+
+    // org B runs one ad campaign at 5.00 a day and has spent 30.00 this month
+    const { id } = await ctx.prisma.adCampaign.create({
+      data: {
+        organizationId: ctx.b.id,
+        name: 'Running ad',
+        status: AdCampaignStatus.ACTIVE,
+        trackingKey: `uc_${makeId(6).toLowerCase()}`,
+        audience: { ageMin: null, ageMax: null, interests: [] },
+        dailyBudgetCents: 500,
+      },
+      select: { id: true },
+    });
+    await ctx.prisma.adMetricHour.create({
+      data: {
+        organizationId: ctx.b.id,
+        adCampaignId: id,
+        platform: AdPlatform.META,
+        variantCode: '',
+        hour: new Date(),
+        spendCents: 3000,
+        impressions: 0,
+        clicks: 0,
+        claimedPurchases: 0,
+      },
+    });
   });
 
   afterAll(async () => {
@@ -127,25 +160,58 @@ describe('CampaignsService', () => {
     );
   });
 
-  it('remainingCents is limit minus approved budgets, boosted counted twice', async () => {
-    await ctx.prisma.organization.update({
-      where: { id: ctx.b.id },
-      data: { adsMonthlyLimitCents: 20000 },
+  const setLimit = (orgId: string, adsMonthlyLimitCents: number | null) =>
+    ctx.prisma.organization.update({
+      where: { id: orgId },
+      data: { adsMonthlyLimitCents },
     });
+
+  it('remainingCents is the ads available amount', async () => {
+    await setLimit(ctx.b.id, 20000);
+    const { daysLeft } = await ctx.ads.limitView(ctx.b.id);
     await ctx.seedCampaign(ctx.b.id, {
       status: CampaignStatus.APPROVED,
       decidedAt: new Date(),
       budgetCents: 5000,
     });
+
+    const [view] = await service.list(ctx.b.admin, [CampaignStatus.APPROVED]);
+
+    expect(view.remainingCents).toBe(20000 - 3000 - 500 * daysLeft);
+  });
+
+  it('approved post campaigns no longer count', async () => {
     await ctx.seedCampaign(ctx.b.id, {
       status: CampaignStatus.BOOSTED,
       decidedAt: new Date(),
       budgetCents: 3000,
     });
+    const { daysLeft } = await ctx.ads.limitView(ctx.b.id);
 
-    const [view] = await service.list(ctx.b.admin, [CampaignStatus.APPROVED]);
+    const views = await service.list(ctx.b.admin, [
+      CampaignStatus.APPROVED,
+      CampaignStatus.BOOSTED,
+    ]);
 
-    expect(view.remainingCents).toBe(20000 - 5000 - 6000);
+    expect(views.length).toBeGreaterThan(1);
+    expect(
+      views.every(
+        ({ remainingCents }) => remainingCents === 20000 - 3000 - 500 * daysLeft
+      )
+    ).toBe(true);
+  });
+
+  it("the limit line carries the organization's ads currency", async () => {
+    await ctx.prisma.organization.update({
+      where: { id: ctx.b.id },
+      data: { adsCurrency: AdCurrency.BRL },
+    });
+
+    const [viewB] = await service.list(ctx.b.admin, [CampaignStatus.APPROVED]);
+    const [viewA] = await service.list(ctx.a.admin, [CampaignStatus.AWAITING]);
+
+    expect(viewB.currency).toBe(AdCurrency.BRL);
+    expect(viewA.currency).toBe(AdCurrency.USD);
   });
 
   it('remainingCents is null without a limit', async () => {
@@ -220,15 +286,13 @@ describe('CampaignsService', () => {
   });
 
   it('remainingCents goes negative without clamping', async () => {
-    await ctx.prisma.organization.update({
-      where: { id: ctx.b.id },
-      data: { adsMonthlyLimitCents: 1000 },
-    });
+    await setLimit(ctx.b.id, 1000);
+    const { daysLeft } = await ctx.ads.limitView(ctx.b.id);
 
     const [view] = await service.list(ctx.b.admin, [CampaignStatus.BOOSTED]);
 
-    // org B holds two APPROVED (5000 each) and one BOOSTED (3000 x 2)
-    expect(view.remainingCents).toBe(1000 - 5000 - 5000 - 6000);
+    expect(view.remainingCents).toBe(1000 - 3000 - 500 * daysLeft);
+    expect(view.remainingCents).toBeLessThan(0);
   });
 
   it('pass, rework and addVersion give 404 for a foreign or unknown id', async () => {

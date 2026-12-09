@@ -6,7 +6,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { CampaignPassReason, CampaignStatus, Prisma } from '@prisma/client';
+import {
+  AdCurrency,
+  CampaignPassReason,
+  CampaignStatus,
+  Prisma,
+} from '@prisma/client';
 import { escape } from 'lodash';
 import {
   CampaignChange,
@@ -14,6 +19,7 @@ import {
   CampaignRow,
   CampaignsRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.repository';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
@@ -65,6 +71,7 @@ export interface CampaignView {
   decidedAt: string | null;
   failure: CampaignFailure | null;
   remainingCents: number | null;
+  currency: AdCurrency;
   renderPosition: number | null;
   workerLastSeenAt: string | null;
   renderWaiting: boolean;
@@ -93,7 +100,8 @@ export class CampaignsService {
 
   constructor(
     private _campaignsRepository: CampaignsRepository,
-    private _postsService: PostsService
+    private _postsService: PostsService,
+    private _adsService: AdsService
   ) {}
 
   organizations(userId: string) {
@@ -540,16 +548,14 @@ export class CampaignsService {
       return [];
     }
 
-    // the month starts on the first day of the current calendar month, UTC
     const now = new Date();
-    const monthStart = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-    );
-    const [limits, spent, workers] = await Promise.all([
-      this._campaignsRepository.monthlyLimits(orgIds),
-      this._campaignsRepository.spentThisMonth(orgIds, monthStart),
+    const [limitViews, workers] = await Promise.all([
+      Promise.all(orgIds.map((orgId) => this._adsService.limitView(orgId))),
       this._campaignsRepository.workersLastSeen(orgIds),
     ]);
+    const limits = Object.fromEntries(
+      limitViews.map((limit) => [limit.organization.id, limit])
+    );
 
     const queues = Object.fromEntries(
       await Promise.all(
@@ -595,7 +601,7 @@ export class CampaignsService {
 
     return rows.map((row) => {
       const version = row.versions[0];
-      const limit = limits[row.organizationId] ?? null;
+      const limit = limits[row.organizationId];
       const position = (queues[row.organizationId] ?? []).indexOf(row.id);
       const lastSeen = workers[row.organizationId] ?? null;
       const offline =
@@ -639,8 +645,8 @@ export class CampaignsService {
         passReason: row.passReason,
         decidedAt: row.decidedAt?.toISOString() ?? null,
         failure: row.failure as unknown as CampaignFailure | null,
-        remainingCents:
-          limit === null ? null : limit - spent[row.organizationId],
+        remainingCents: this._adsService.available(limit),
+        currency: limit.currency,
         renderPosition: position === -1 ? null : position + 1,
         workerLastSeenAt: lastSeen?.toISOString() ?? null,
         renderWaiting:

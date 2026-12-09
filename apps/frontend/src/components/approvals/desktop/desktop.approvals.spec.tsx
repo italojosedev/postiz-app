@@ -65,6 +65,8 @@ vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
     },
   }),
   useCampaignDecision: () => decisions,
+  useAdApprovals: () => ({ data: [] as any[] }),
+  useAdApprovalDecision: () => ({}),
 }));
 
 import { DesktopApprovals } from '@gitroom/frontend/components/approvals/desktop/desktop.approvals';
@@ -92,12 +94,16 @@ const campaign = (over: any = {}) => ({
   budgetCents: 5000,
   videoSeconds: null,
   renderMinutes: 45,
-  channels: [channel('i1', 'Acme X', 'x'), channel('i2', 'Acme Meta', 'facebook')],
+  channels: [
+    channel('i1', 'Acme X', 'x'),
+    channel('i2', 'Acme Meta', 'facebook'),
+  ],
   changes: [],
   reworkNote: null,
   passReason: null,
   decidedAt: null,
   failure: null,
+  currency: 'USD',
   remainingCents: 12000,
   renderPosition: null,
   workerLastSeenAt: null,
@@ -107,7 +113,11 @@ const campaign = (over: any = {}) => ({
 
 const two = () => [
   campaign(),
-  campaign({ id: 'c2', name: 'City services', organization: { id: 'o2', name: 'Gamelo' } }),
+  campaign({
+    id: 'c2',
+    name: 'City services',
+    organization: { id: 'o2', name: 'Gamelo' },
+  }),
 ];
 
 beforeEach(() => {
@@ -133,7 +143,9 @@ describe('DesktopApprovals', () => {
     expect(screen.getByText('12')).toBeTruthy();
     fireEvent.click(screen.getByText('Boosted'));
     expect(useCampaigns).toHaveBeenLastCalledWith(['BOOSTED'], null);
-    expect(screen.queryByText('Arrow keys decide the selected campaign')).toBeNull();
+    expect(
+      screen.queryByText('Arrow keys decide the selected campaign')
+    ).toBeNull();
   });
 
   it('unchecking an organization removes it from the hook filter', () => {
@@ -174,7 +186,10 @@ describe('DesktopApprovals', () => {
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowUp' });
     await waitFor(() =>
-      expect(show).toHaveBeenCalledWith('Boosted · ALYA Holiday Drop', 'success')
+      expect(show).toHaveBeenCalledWith(
+        'Boosted · ALYA Holiday Drop',
+        'success'
+      )
     );
   });
 
@@ -184,7 +199,10 @@ describe('DesktopApprovals', () => {
         status: 'FAILED',
         decidedAt: '2026-12-01T09:42:00',
         channels: [
-          { ...channel('i1', 'Disconnected channel', ''), providerIdentifier: '' },
+          {
+            ...channel('i1', 'Disconnected channel', ''),
+            providerIdentifier: '',
+          },
         ],
         failure: {
           at: '2026-12-01T09:42:00',
@@ -193,21 +211,32 @@ describe('DesktopApprovals', () => {
       }),
     ];
     const { container } = render(<DesktopApprovals />);
-    expect(screen.getByText('Approve without Disconnected channel')).toBeTruthy();
+    expect(
+      screen.getByText('Approve without Disconnected channel')
+    ).toBeTruthy();
     expect(screen.getByText('Reconnect Disconnected channel')).toBeTruthy();
-    expect(container.querySelector('img[src="/icons/platforms/.png"]')).toBeNull();
+    expect(
+      container.querySelector('img[src="/icons/platforms/.png"]')
+    ).toBeNull();
   });
 
   it('ArrowRight approves the selected campaign and selects the next', async () => {
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    await waitFor(() => expect(decisions.approve).toHaveBeenCalledWith('c1', undefined));
     await waitFor(() =>
-      expect(show).toHaveBeenCalledWith('Approved · ALYA Holiday Drop', 'success')
+      expect(decisions.approve).toHaveBeenCalledWith('c1', undefined)
+    );
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(
+        'Approved · ALYA Holiday Drop',
+        'success'
+      )
     );
     expect(mutate).toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    await waitFor(() => expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined));
+    await waitFor(() =>
+      expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined)
+    );
   });
 
   it('a 409 toasts, revalidates and selects the next row', async () => {
@@ -221,7 +250,9 @@ describe('DesktopApprovals', () => {
       )
     );
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    await waitFor(() => expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined));
+    await waitFor(() =>
+      expect(decisions.approve).toHaveBeenLastCalledWith('c2', undefined)
+    );
   });
 
   it('a 409 on a retry clears the failure view', async () => {
@@ -252,20 +283,31 @@ describe('DesktopApprovals', () => {
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() =>
-      expect(show).toHaveBeenCalledWith('Could not save your decision', 'warning')
+      expect(show).toHaveBeenCalledWith(
+        'Could not save your decision',
+        'warning'
+      )
     );
     await waitFor(() =>
-      expect((screen.getByText('Approve').closest('button') as HTMLButtonElement).disabled).toBe(false)
+      expect(
+        (screen.getByText('Approve').closest('button') as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
     );
   });
 
   it('ignores arrow keys while a request is in flight', async () => {
     let release: (value: any) => void = () => undefined;
-    decisions.approve.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    decisions.approve.mockReturnValueOnce(
+      new Promise((resolve) => (release = resolve))
+    );
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() =>
-      expect((screen.getByText('Approve').closest('button') as HTMLButtonElement).disabled).toBe(true)
+      expect(
+        (screen.getByText('Approve').closest('button') as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
     );
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(decisions.approve).toHaveBeenCalledTimes(1);
@@ -310,7 +352,10 @@ describe('DesktopApprovals', () => {
     render(<DesktopApprovals />);
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() =>
-      expect(show).toHaveBeenCalledWith('Could not save your decision', 'warning')
+      expect(show).toHaveBeenCalledWith(
+        'Could not save your decision',
+        'warning'
+      )
     );
   });
 
@@ -362,7 +407,9 @@ describe('DesktopApprovals', () => {
 
   it('Failed tab shows the worker banner and the Render waiting pill', () => {
     const lastSeen = new Date(Date.now() - 40 * 60 * 1000).toISOString();
-    state.rows = [campaign({ id: 'f1', name: 'Holiday Drop', status: 'FAILED' })];
+    state.rows = [
+      campaign({ id: 'f1', name: 'Holiday Drop', status: 'FAILED' }),
+    ];
     state.waiting = [
       campaign({
         id: 'w1',
@@ -378,9 +425,13 @@ describe('DesktopApprovals', () => {
 
     fireEvent.click(screen.getByText('Failed'));
 
-    expect(screen.getByText('The local render worker is offline.')).toBeTruthy();
     expect(
-      screen.getByText(/It last checked in 40 minutes ago\. 1 video is waiting; approvals still schedule the posts\./)
+      screen.getByText('The local render worker is offline.')
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /It last checked in 40 minutes ago\. 1 video is waiting; approvals still schedule the posts\./
+      )
     ).toBeTruthy();
     expect(screen.getByText('Not scheduled')).toBeTruthy();
     expect(screen.getAllByText('Render waiting').length).toBeGreaterThan(0);

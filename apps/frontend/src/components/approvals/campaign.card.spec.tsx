@@ -25,7 +25,12 @@ import {
 import { CampaignCard } from '@gitroom/frontend/components/approvals/campaign.card';
 import type { CampaignView } from '@gitroom/frontend/components/approvals/approvals.hooks';
 
-const channel = (id: string, name: string, kind: any, providerIdentifier: string) => ({
+const channel = (
+  id: string,
+  name: string,
+  kind: any,
+  providerIdentifier: string
+) => ({
   integrationId: id,
   kind,
   time: '2026-12-01T10:00:00',
@@ -58,6 +63,7 @@ const campaign = (over: Partial<CampaignView> = {}): CampaignView => ({
   passReason: null,
   decidedAt: null,
   failure: null,
+  currency: 'USD',
   remainingCents: 12570,
   renderPosition: null,
   workerLastSeenAt: null,
@@ -108,7 +114,7 @@ describe('CampaignCard', () => {
     expect(screen.getByText('of $125.70 left this month')).toBeTruthy();
   });
 
-  it("shows the overspend for a negative remainder", () => {
+  it('shows the overspend for a negative remainder', () => {
     render(<CampaignCard campaign={campaign({ remainingCents: -2000 })} />);
     expect(screen.getByText("$20 over this month's limit")).toBeTruthy();
   });

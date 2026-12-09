@@ -4,6 +4,13 @@ import { useCallback } from 'react';
 import useSWR from 'swr';
 import dayjs from 'dayjs';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import type {
+  AdAssetKind,
+  AdCheck,
+  AdCurrency,
+  AdObjective,
+  AdPlatform,
+} from '@gitroom/frontend/components/ads/ads.hooks';
 
 export type CampaignStatus =
   | 'AWAITING'
@@ -60,10 +67,38 @@ export interface CampaignView {
   passReason: CampaignPassReason | null;
   decidedAt: string | null;
   failure: CampaignFailure | null;
+  // C6-4: the Ads amount left this month, in the organization's ads currency
+  currency: AdCurrency;
   remainingCents: number | null;
   renderPosition: number | null;
   workerLastSeenAt: string | null;
   renderWaiting: boolean;
+}
+
+export type AdApprovalKind = 'CAMPAIGN' | 'PROPOSAL' | 'CHANGES';
+
+// Mirrors AdApprovalItem of the backend AdsService (C6-2): one Ads decision
+// waiting in Approvals. id is the campaign, for every Ads endpoint
+export interface AdApprovalItem {
+  kind: AdApprovalKind;
+  key: string;
+  id: string;
+  organization: { id: string; name: string };
+  name: string;
+  currency: AdCurrency;
+  objective: AdObjective | null;
+  platforms: AdPlatform[];
+  createdByAi: boolean;
+  version: number;
+  dailyBudgetCents: number;
+  copy: string | null;
+  image: { path: string; thumbnail: string | null; kind: AdAssetKind } | null;
+  copies: number;
+  assets: number;
+  changes: { key: 'budget' | 'copies' | 'assets'; from: number; to: number }[];
+  remainingCents: number | null;
+  waitingSince: string;
+  expectedUpdatedAt: string;
 }
 
 export interface ApprovalOrganization {
@@ -76,6 +111,18 @@ export type CampaignCounts = Record<CampaignStatus, number>;
 export type CampaignDecisionResult =
   | { ok: true; campaign: CampaignView }
   | { ok: false; status: number };
+
+// An approve Ads refused before anything changed, or a start refused after
+export type AdApprovalRefusal =
+  | { reason: 'OVER_LIMIT'; maxDailyCents: number | null }
+  | { reason: 'NO_ACCOUNT' }
+  | { reason: 'SYNC_UNAVAILABLE' }
+  | { checks: AdCheck[] };
+
+export type AdApprovalResult =
+  | { ok: true }
+  | { ok: false; status: number }
+  | { ok: false; refusal: AdApprovalRefusal };
 
 // null means "no filter" (the orgs param is left out); an empty list means
 // every organization is unchecked, so the hooks below skip the request
@@ -180,6 +227,32 @@ export const useCampaignSummary = (orgIds: string[] | null) => {
   );
 };
 
+// The key of useAdApprovals. An ad decision revalidates it through the hook's
+// own mutate, which answers the list it fetched, and leaves it out of the
+// "campaigns-" mutate so it is fetched once
+export const isAdApprovalsKey = (key: unknown) =>
+  typeof key === 'string' && key.startsWith('campaigns-ads-');
+
+// C6-1: the Ads decisions waiting, oldest first. C6-9: the key starts with
+// "campaigns-", so a post-campaign decision refreshes them too; an ad
+// decision uses the hook's own mutate (isAdApprovalsKey). A failed answer is
+// an SWR error, never data: the post campaigns still show
+export const useAdApprovals = (orgIds: string[] | null) => {
+  const fetch = useFetch();
+  const url = withQuery('/ads/approvals', orgsQuery(orgIds));
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The ads approvals answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<AdApprovalItem[]>(
+    noOrgs(orgIds) ? null : `campaigns-ads-${url}`,
+    load
+  );
+};
+
 // Does not mutate SWR and shows no toast: callers revalidate with SWR `mutate`
 // (the keys of the list, counts and summary hooks above start with
 // "campaigns-"; the organizations and provider names keys do not, so a decision
@@ -209,5 +282,61 @@ export const useCampaignDecision = () => {
     pass: (id: string, reason: CampaignPassReason) =>
       decide(`${id}/pass`, { reason }),
     rework: (id: string, note: string) => decide(`${id}/rework`, { note }),
+  };
+};
+
+const adApprovePaths: Record<AdApprovalKind, string> = {
+  CAMPAIGN: 'approve',
+  PROPOSAL: 'proposal/approve',
+  CHANGES: 'changes/approve',
+};
+
+const adPassPaths: Record<AdApprovalKind, string> = {
+  CAMPAIGN: 'back-to-draft',
+  PROPOSAL: 'proposal/discard',
+  CHANGES: 'changes/discard',
+};
+
+// C6-3: the Ads endpoint of each gesture, per kind; the same methods the Ads
+// screens call. Same contract as useCampaignDecision: no mutate, no toast
+export const useAdApprovalDecision = () => {
+  const fetch = useFetch();
+
+  const decide = useCallback(
+    async (path: string, body?: object): Promise<AdApprovalResult> => {
+      const response = await fetch(`/ads/${path}`, {
+        method: 'POST',
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      if (!response.ok) {
+        return { ok: false, status: response.status };
+      }
+      // an approve answers an AdDecision; the others the campaign or proposal
+      const data = await response.json();
+      if (data?.ok !== false) {
+        return { ok: true };
+      }
+      if ('checks' in data) {
+        return { ok: false, refusal: { checks: data.checks } };
+      }
+      return {
+        ok: false,
+        refusal:
+          data.reason === 'OVER_LIMIT'
+            ? { reason: 'OVER_LIMIT', maxDailyCents: data.maxDailyCents }
+            : { reason: data.reason },
+      };
+    },
+    []
+  );
+
+  return {
+    // the item as it showed it: 409 when it changed since
+    approve: ({ kind, id, expectedUpdatedAt }: AdApprovalItem) =>
+      decide(`${id}/${adApprovePaths[kind]}`, { expectedUpdatedAt }),
+    pass: ({ kind, id }: AdApprovalItem) =>
+      decide(`${id}/${adPassPaths[kind]}`),
+    rework: ({ id }: AdApprovalItem, note: string) =>
+      decide(`${id}/proposal/rewrite`, { note }),
   };
 };

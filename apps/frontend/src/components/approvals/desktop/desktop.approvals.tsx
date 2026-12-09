@@ -8,9 +8,14 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import {
+  AdApprovalItem,
+  AdApprovalResult,
   CampaignDecisionResult,
   CampaignStatus,
   CampaignView,
+  isAdApprovalsKey,
+  useAdApprovalDecision,
+  useAdApprovals,
   useApprovalOrganizations,
   useCampaignCounts,
   useCampaignDecision,
@@ -23,9 +28,18 @@ import {
 } from '@gitroom/frontend/components/approvals/desktop/approvals.rail';
 import { CampaignTable } from '@gitroom/frontend/components/approvals/desktop/campaign.table';
 import {
+  AdPanel,
   CampaignPanel,
   PanelAction,
 } from '@gitroom/frontend/components/approvals/desktop/campaign.panel';
+import {
+  AdGesture,
+  AdPassConfirm,
+  adGesture,
+  adHref,
+  adPassCopy,
+  useAdOutcome,
+} from '@gitroom/frontend/components/approvals/ad.approval';
 import { PassReasons } from '@gitroom/frontend/components/approvals/mobile/pass.sheet';
 import { ReworkForm } from '@gitroom/frontend/components/approvals/mobile/rework.sheet';
 
@@ -40,6 +54,10 @@ const keyActions: Record<string, PanelAction> = {
 
 const isCampaignKey = (key: unknown) =>
   typeof key === 'string' && key.startsWith('campaigns-');
+
+// The campaign lists but the ads one, which an ad decision fetches itself
+const isPostCampaignKey = (key: unknown) =>
+  isCampaignKey(key) && !isAdApprovalsKey(key);
 
 const isTyping = (target: EventTarget | null) => {
   const element = target as HTMLElement | null;
@@ -113,6 +131,8 @@ export const DesktopApprovals: FC = () => {
   const { mutate } = useSWRConfig();
   const labels = useTabLabels();
   const decisions = useCampaignDecision();
+  const adDecisions = useAdApprovalDecision();
+  const adOutcome = useAdOutcome();
   const [tab, setTab] = useState<CampaignStatus>('AWAITING');
   const [unchecked, setUnchecked] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
@@ -133,6 +153,10 @@ export const DesktopApprovals: FC = () => {
   const { data: renderWaiting, mutate: checkWorker } =
     useRenderWaitingCampaigns(orgIds);
   const waiting = tab === 'FAILED' && !nothing ? renderWaiting || [] : [];
+  // C6-5: the Ads decisions count in Awaiting approval and show only there
+  const { data: adData, mutate: recheckAds } = useAdApprovals(orgIds);
+  const ads = nothing ? [] : adData || [];
+  const adRows = tab === 'AWAITING' ? ads : [];
 
   const rows = useMemo(() => {
     if (nothing) {
@@ -153,9 +177,25 @@ export const DesktopApprovals: FC = () => {
       ...Object.values(failed).filter((c) => !list.some((r) => r.id === c.id)),
     ];
   }, [data, failed, tab, renderWaiting, nothing]);
-  const selected = rows.find((c) => c.id === selectedId) || rows[0];
+  // the campaigns, then the ad items (selected by their key)
+  const order = [...rows.map((c) => c.id), ...adRows.map((item) => item.key)];
+  const selectedAd = adRows.find((item) => item.key === selectedId);
+  const selected = selectedAd
+    ? undefined
+    : rows.find((c) => c.id === selectedId) || rows[0];
+  const selectedItem = selectedAd || (selected ? undefined : adRows[0]);
   // A campaign waiting for the render worker is already decided
   const decidable = decidableTabs.includes(tab) && !selected?.renderWaiting;
+  const railCounts = counts && {
+    ...counts,
+    AWAITING: counts.AWAITING + ads.length,
+  };
+
+  // The row selected once this one is decided
+  const nextAfter = (id: string) => {
+    const index = order.indexOf(id);
+    return order[index + 1] || order[index - 1];
+  };
 
   const changeTab = (status: CampaignStatus) => {
     setTab(status);
@@ -174,8 +214,7 @@ export const DesktopApprovals: FC = () => {
     message: string
   ) => {
     setBusy(true);
-    const index = rows.findIndex((c) => c.id === campaign.id);
-    const next = rows[index + 1] || rows[index - 1];
+    const next = nextAfter(campaign.id);
     const dropFailed = () =>
       setFailed(({ [campaign.id]: _dropped, ...rest }) => rest);
     try {
@@ -186,12 +225,12 @@ export const DesktopApprovals: FC = () => {
           setSelectedId(campaign.id);
         } else {
           dropFailed();
-          setSelectedId(next?.id);
+          setSelectedId(next);
           toaster.show(message, 'success');
         }
       } else if ((result as { status: number }).status === 409) {
         dropFailed();
-        setSelectedId(next?.id);
+        setSelectedId(next);
         toaster.show(
           t('campaign_already_decided', 'This campaign was already decided.'),
           'warning'
@@ -211,6 +250,97 @@ export const DesktopApprovals: FC = () => {
       await mutate(isCampaignKey);
       setBusy(false);
     }
+  };
+
+  // C6-6 and R2: a refused approve keeps the item selected; whatever the
+  // answer, the server list is fetched again and says whether it still
+  // waits: a 409 on an item still listed changed since it loaded, and a
+  // refused V2 that left the list was approved but did not start
+  const settleAd = async (
+    item: AdApprovalItem,
+    gesture: AdGesture,
+    request: Promise<AdApprovalResult>
+  ) => {
+    setBusy(true);
+    const next = nextAfter(item.key);
+    try {
+      const result = await request.catch(() => undefined);
+      const [fresh] = await Promise.all([
+        recheckAds(),
+        mutate(isPostCampaignKey),
+      ]);
+      const listed = !!fresh?.some(({ key }) => key === item.key);
+      if (result?.ok) {
+        setSelectedId(next);
+        toaster.show(adOutcome.decided(item, gesture).title, 'success');
+      } else if (result && 'refusal' in result) {
+        toaster.show(
+          item.kind === 'PROPOSAL' && !listed
+            ? adOutcome.notStarted(item)
+            : adOutcome.refused(item, result.refusal),
+          'warning'
+        );
+      } else if ((result as { status: number } | undefined)?.status === 409) {
+        if (!listed) {
+          setSelectedId(next);
+        }
+        toaster.show(adOutcome.conflict(listed), 'warning');
+      } else {
+        toaster.show(
+          t('campaign_decision_failed', 'Could not save your decision'),
+          'warning'
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // C6-3: hidden gestures do nothing; a pass is confirmed first (C6-7)
+  const actAd = (item: AdApprovalItem, action: PanelAction) => {
+    const gesture = adGesture(item, action);
+    if (!gesture) {
+      return;
+    }
+    if (gesture === 'approve') {
+      return settleAd(item, gesture, adDecisions.approve(item));
+    }
+    modalOpen.current = true;
+    const onClose = () => {
+      modalOpen.current = false;
+    };
+    if (gesture === 'pass') {
+      modals.openModal({
+        title: adPassCopy(t, item).title,
+        withCloseButton: true,
+        onClose,
+        children: (close) => (
+          <AdPassConfirm
+            item={item}
+            onCancel={close}
+            onConfirm={() => {
+              close();
+              settleAd(item, gesture, adDecisions.pass(item));
+            }}
+          />
+        ),
+      });
+      return;
+    }
+    modals.openModal({
+      title: t('campaign_rework_title', 'What should be changed?'),
+      withCloseButton: true,
+      onClose,
+      children: (close) => (
+        <ReworkForm
+          onCancel={close}
+          onSend={(note) => {
+            close();
+            settleAd(item, gesture, adDecisions.rework(item, note));
+          }}
+        />
+      ),
+    });
   };
 
   const vars = (campaign: CampaignView) => ({
@@ -242,7 +372,13 @@ export const DesktopApprovals: FC = () => {
     );
 
   const act = (action: PanelAction) => {
-    if (!selected || busy) {
+    if (busy) {
+      return;
+    }
+    if (selectedItem) {
+      return actAd(selectedItem, action);
+    }
+    if (!selected) {
       return;
     }
     if (action === 'approve' || action === 'boost') {
@@ -318,13 +454,14 @@ export const DesktopApprovals: FC = () => {
       ) {
         return;
       }
-      if (!selected) {
+      // C6-3: an arrow the ad item hides is left to the page
+      if (selectedItem ? !adGesture(selectedItem, action) : !selected) {
         return;
       }
       event.preventDefault();
       act(action);
     },
-    [decidable, busy, selected, rows]
+    [decidable, busy, selected, selectedItem, rows, adRows]
   );
 
   useEffect(() => {
@@ -337,7 +474,7 @@ export const DesktopApprovals: FC = () => {
       <ApprovalsRail
         tab={tab}
         onTab={changeTab}
-        counts={counts}
+        counts={railCounts}
         organizations={organizations || []}
         unchecked={unchecked}
         onToggle={toggleOrganization}
@@ -345,7 +482,7 @@ export const DesktopApprovals: FC = () => {
       <section className="flex-1 min-w-0 bg-newBgColorInner p-[20px] flex flex-col gap-[16px] overflow-y-auto">
         <div className="flex items-center justify-between text-newTextColor">
           <h2 className="text-[20px] font-semibold">
-            {labels[tab]} ({rows.length})
+            {labels[tab]} ({order.length})
           </h2>
           {decidable && (
             <span className="text-[12px] text-textItemBlur">
@@ -359,11 +496,12 @@ export const DesktopApprovals: FC = () => {
         {!!waiting.length && (
           <WorkerBanner campaigns={waiting} onCheck={() => checkWorker()} />
         )}
-        {rows.length ? (
+        {order.length ? (
           <CampaignTable
             rows={rows}
+            adRows={adRows}
             status={tab}
-            selectedId={selected?.id}
+            selectedId={selected?.id || selectedItem?.key}
             onSelect={setSelectedId}
           />
         ) : (
@@ -380,6 +518,14 @@ export const DesktopApprovals: FC = () => {
           onAction={act}
           onApproveWithout={(ids) => approve(selected, false, ids)}
           onReconnect={() => router.push('/launches')}
+        />
+      )}
+      {!!selectedItem && (
+        <AdPanel
+          item={selectedItem}
+          busy={busy}
+          onAction={act}
+          onDetails={() => router.push(adHref(selectedItem))}
         />
       )}
     </div>

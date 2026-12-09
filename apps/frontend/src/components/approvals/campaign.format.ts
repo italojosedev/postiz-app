@@ -1,6 +1,8 @@
 import { capitalize } from 'lodash';
 import type { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type { CampaignView } from '@gitroom/frontend/components/approvals/approvals.hooks';
+import type { AdCurrency } from '@gitroom/frontend/components/ads/ads.hooks';
+import { formatAdMoney } from '@gitroom/frontend/components/ads/ads.format';
 
 export type Translate = ReturnType<typeof useT>;
 
@@ -8,6 +10,27 @@ export const formatMoney = (cents: number) => {
   const value = cents / 100;
   return `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
 };
+
+// C6-4: the Ads amount left this month, in the organization's ads currency
+const formatLimit = (cents: number, currency: AdCurrency) =>
+  formatAdMoney(cents, currency, { whole: true });
+
+// The limit line under a budget; undefined without a limit. It may be
+// negative: then it says how much is over
+export const limitNote = (
+  t: Translate,
+  remaining: number | null,
+  currency: AdCurrency
+) =>
+  remaining === null
+    ? undefined
+    : remaining < 0
+    ? t('campaign_over_limit', "{{amount}} over this month's limit", {
+        amount: formatLimit(-remaining, currency),
+      })
+    : t('campaign_left_this_month', 'of {{amount}} left this month', {
+        amount: formatLimit(remaining, currency),
+      });
 
 export const formatRender = (t: Translate, minutes: number | null) => {
   if (minutes === null) {

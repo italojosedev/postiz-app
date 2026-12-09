@@ -292,6 +292,15 @@ describe('ProposalReady', () => {
     expect(screen.getByText('You, Lena Park')).toBeTruthy();
   });
 
+  it('says the proposal also waits as a card in Approvals', () => {
+    render(<ProposalReady campaign={campaign} proposal={proposal()} />);
+    expect(
+      screen.getByText(
+        'This proposal is also waiting as a card in Approvals. Approving it in either place launches V2.'
+      )
+    ).toBeTruthy();
+  });
+
   it('a ready proposal finished without its cut shows no failed cut', () => {
     render(
       <ProposalReady

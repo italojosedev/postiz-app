@@ -25,7 +25,8 @@ const decisions = vi.hoisted(() => ({
 }));
 const mutate = vi.hoisted(() => vi.fn());
 const recheckWorker = vi.hoisted(() => vi.fn());
-const state = vi.hoisted(() => ({ rows: [] as any[] }));
+// ads stays the same array, as SWR keeps its data between renders
+const state = vi.hoisted(() => ({ rows: [] as any[], ads: [] as any[] }));
 
 vi.mock('swr', () => ({
   useSWRConfig: () => ({ mutate }),
@@ -42,7 +43,10 @@ vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
   useCampaigns: () => ({ data: state.rows }),
   useRenderWaitingCampaigns: () => ({ mutate: recheckWorker }),
   useCampaignDecision: () => decisions,
+  useAdApprovals: () => ({ data: state.ads }),
+  useAdApprovalDecision: () => ({}),
 }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 vi.mock('@gitroom/frontend/components/approvals/mobile/pass.sheet', () => ({
   PassSheet: () => <div>pass-sheet</div>,

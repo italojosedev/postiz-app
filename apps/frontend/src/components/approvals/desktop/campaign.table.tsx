@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
+  AdApprovalItem,
   CampaignStatus,
   CampaignView,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
@@ -12,6 +13,8 @@ import {
   formatMoney,
   formatRender,
 } from '@gitroom/frontend/components/approvals/campaign.format';
+import { LimitLine } from '@gitroom/frontend/components/approvals/campaign.card';
+import { AdRowCells } from '@gitroom/frontend/components/approvals/ad.approval';
 
 const columns =
   'grid grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-[12px]';
@@ -33,12 +36,14 @@ const Problem: FC<{ campaign: CampaignView }> = ({ campaign }) => {
   );
 };
 
+// adRows: the Ads items, after the campaigns, selected by their key
 export const CampaignTable: FC<{
   rows: CampaignView[];
+  adRows?: AdApprovalItem[];
   status: CampaignStatus;
   selectedId?: string;
   onSelect: (id: string) => void;
-}> = ({ rows, status, selectedId, onSelect }) => {
+}> = ({ rows, adRows = [], status, selectedId, onSelect }) => {
   const t = useT();
   const failedTab = status === 'FAILED';
 
@@ -109,13 +114,10 @@ export const CampaignTable: FC<{
               <b className="text-[16px] font-semibold">
                 {formatMoney(campaign.budgetCents)}
               </b>
-              {campaign.remainingCents !== null && (
-                <small className="text-[11px] text-textItemBlur">
-                  {t('campaign_of_left', 'of {{amount}} left', {
-                    amount: formatMoney(campaign.remainingCents),
-                  })}
-                </small>
-              )}
+              <LimitLine
+                remaining={campaign.remainingCents}
+                currency={campaign.currency}
+              />
             </span>
             <span className="text-[16px] font-semibold">
               {formatRender(t, campaign.renderMinutes)}
@@ -145,6 +147,22 @@ export const CampaignTable: FC<{
           </button>
         );
       })}
+      {adRows.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          onClick={() => onSelect(item.key)}
+          className={clsx(
+            columns,
+            'p-[12px] rounded-[12px] border bg-newBgColorInner text-newTextColor text-start',
+            item.key === selectedId
+              ? 'border-btnPrimary'
+              : 'border-newTableBorder'
+          )}
+        >
+          <AdRowCells item={item} />
+        </button>
+      ))}
     </div>
   );
 };

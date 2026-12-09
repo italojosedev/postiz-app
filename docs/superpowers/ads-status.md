@@ -15,10 +15,22 @@ Last update: 2026-12-08
 | C2 | Hourly metrics, hard spending limit, monthly reset | Done, merged into `dev` (`78a4f89a`). Plan: `docs/superpowers/plans/2026-12-07-ads-c2-metrics.md` |
 | C3 | Stripe / Pagar.me / Mercado Pago, lead webhook, orders without tracking, ROAS alert | Done, merged into `dev` (`dfe80206`). Plan: `docs/superpowers/plans/2026-12-07-ads-c3-sales.md` |
 | C4 | Telegram alerts (separate "Postiz Ads" bot, /start link) and in-app notifications | Done, merged into `dev` (`ebad8b82`). Plan: `docs/superpowers/plans/2026-12-07-ads-c4-alerts.md` |
-| C5 | V2 proposals | Done on `feat/ads-c5-v2`, final review and its fix wave reviewed clean; not merged into `dev` yet. Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
-| C6 | Approvals reads ad campaigns | Not started |
+| C5 | V2 proposals | Done, merged into `dev` (`5d746600`). Plan: `docs/superpowers/plans/2026-12-08-ads-c5-v2.md` |
+| C6 | Approvals reads ad campaigns | Done on `feat/ads-c6-approvals`, final review and its fix wave reviewed clean; not merged into `dev` yet. Plan: `docs/superpowers/plans/2026-12-08-ads-c6-approvals.md` |
 
-## C5 tasks (branch `feat/ads-c5-v2`)
+## C6 tasks (branch `feat/ads-c6-approvals`)
+
+User decisions 2026-12-08: ad items join the same Approvals queue (→ approve, ← back to draft / discard with a confirm, ↓ rewrite only for V2, ↑ Boost hidden); the "left this month" line uses the Ads math everywhere and post-campaign budgets stop counting.
+
+| # | Task | Status | Commits |
+|---|---|---|---|
+| 1 | What waits for a decision (backend) | Done, review clean | `d1124b05`, `1c51c4c9` |
+| 2 | One limit line for Approvals (backend) | Done, review clean | `18fca713` |
+| 3 | Ad items in Approvals on desktop | Done, review clean | `f80799f9`, `68414073` |
+| 4 | Ad cards in the mobile deck | Done, review clean | `df807f72` |
+| — | Final review fixes | Done, re-review clean | `37429059`, `b1cfd7e1` |
+
+## C5 tasks (branch `feat/ads-c5-v2`, merged)
 
 | # | Task | Status | Commits |
 |---|---|---|---|
@@ -194,9 +206,13 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C5: run a fake worker against the public API and see Video C arrive: heartbeat `POST /public/v1/campaigns/render-worker/heartbeat`, list `GET /public/v1/ads/render-cuts`, upload an .mp4 to `POST /public/v1/ads/render-cuts/:id` (it shows in the Media library and the proposal goes on to LIMITS and READY with Video C), then a second proposal answered with `POST /public/v1/ads/render-cuts/:id/failed` (tried once more, then stopped with "the render machine could not cut Video C"), and one with the worker off (stopped after the hour with "the render machine is offline") and "Propose without Video C"
 - [ ] C5: check #15, #26, #34 and the mobile column in a browser with the Doop design (loss banner "Turn off and propose V2", the campaign page's proposal banner, Cancel, Try again, Reconnect, Propose without, Open the editor)
 - [ ] C5: check #6 and #9 and the mobile column in a browser with the Doop design (#6: off box and "Open V1 telemetry" landing on the Telemetry tab, findings in 3 columns, the "What changes" table with its pills, the variants grid, Discard, Approve over the limit; #9: tags and "The agent wrote … Restore" on a copy, Replace and Add from Media, the budget Restore, "Your edits" with Undo, Save changes, Rewrite proposal, Approve with unsaved edits)
+- [ ] C6: Approvals cards show the Ads "left this month" amount in the organization currency (compare with the Ads Limits page)
+- [ ] C6: desktop Approvals — approve, pass and rework ad items of each kind in a browser (an awaiting campaign, a ready V2 proposal, running changes), with an over-limit case (the item stays with the max-fits toast), a stale proposal case (edit the V2 in Ads after Approvals loaded it, then approve there: "This changed since you opened it. Check it again.", the item stays and nothing launches) and an already decided case (approve it in Ads, then in Approvals: "This campaign was already decided." and the item leaves)
+- [ ] C6: mobile Approvals deck — swipe ad cards of each kind on a phone-sized browser
 
 ## Known open items (accepted, can wait)
 
+- C6: the backend tsc gate is `apps/backend/tsconfig.json` (baseline 4 errors).
 - B: a finish call from an ended agent run is not checked against the run id (one DB write window).
 - B: a failure stored by an ended run is not checked against the run id either.
 - B: the draft progress compares the backend clock with the orchestrator clock (display only).
@@ -238,7 +254,8 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: a ready proposal's LIMITS line is counted by the view from the copies of now (a V2 finished by hand never ran LIMITS, and an edit changes the count); the stored step is left as it was.
 - C5: a proposal stopped at CUT before its first try was stored (an error before `requestCut` wrote the cut) has no cut in the view, so #34 cannot name the video: it offers "Propose without the video".
 - C5: #15's cut line reads "Rendered locally." without C5-12's "about {{minutes}} minutes": nothing in the view says how long a cut takes.
-- C5: #6 and #9 leave out the frames' Approvals sentences ("This proposal is also waiting as a card in Approvals…", "The card in Approvals is updated when you save…") until C6; #6's cut line reads "A 10 second cut of Video A, rendered locally." without the frame's "in 4 min", and the carried-over note is C5-12's ("v2-01 carried over from V1. Results start again from zero."), not the frame's reason why.
+- C6: on desktop the ad toasts are one line (the app toaster has no body or action): the rework toast leaves out "The agent is rewriting V2 from your note." and the failing-checks toast has no "Open in Ads" action; the panel's "Open in Ads" is right there. Task 4's mobile toast shows both. On mobile a refused approve is one line (the Ads refusal text, plus "Open in Ads" for failing checks), with no "Could not approve" title, since a refused start after a V2 approve is already approved.
+- C5: #6's cut line reads "A 10 second cut of Video A, rendered locally." without the frame's "in 4 min", and the carried-over note is C5-12's ("v2-01 carried over from V1. Results start again from zero."), not the frame's reason why.
 - C5: approving V2 says NO_ACCOUNT in a toast ("Connect an ad account first"), not the campaign page's banner with the Connections link; an answer from Start after the switch (blocking checks, SYNC_UNAVAILABLE) is a toast and then the campaign page, where Start shows again.
 - C5: "Rewrite proposal" and "Approve and launch V2" in #9 save the unsaved edits first, so "keeps the lines you edited by hand" holds for what was just typed; Save changes goes back to #6.
 - C5: "Open V1 telemetry" opens `/ads/[id]?tab=telemetry`; the campaign page reads `tab=telemetry` once, as its first tab.
@@ -247,3 +264,5 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - C5: on a campaign without a LIMITS step, "Propose without {{label}}" with Temporal down stops the proposal at the CUT step (UNAVAILABLE); its "Try again" then asks for the cut again, so the admin presses "Propose without" once more.
 - C5: on an OFF failure #26 reads "{{platform}} refused the request: it refused the request." for ERROR, and the STOPPED alert reads "{{campaign}} of {{org}}: it refused the request." (final review ruling I-7 copy) — needs a wording pass.
 - C5: the agent may still cut Video C from a V1 video an admin turned off (the disabled row itself is not carried; the cut is a new V2 asset shown on #6 before approval).
+- C6: post-campaign cards read the limit with one `AdsService.limitView` per organization (about 4 queries each, before 2 in all); fine for the few organizations an admin has, batch it if Approvals gets slow (final review ruling R7).
+- C6: when the refetch after an ad decision fails, SWR keeps the old list, so a 409 reads "This changed since you opened it" and nothing is hidden; reloading shows the truth.

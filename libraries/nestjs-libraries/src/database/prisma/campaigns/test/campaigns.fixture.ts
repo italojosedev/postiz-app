@@ -5,6 +5,14 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { CampaignsRepository } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.repository';
+import {
+  buildAds,
+  buildAdsMetrics,
+  buildAdsSales,
+} from '@gitroom/nestjs-libraries/database/prisma/ads/test/ads.fixture';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import { AdsSyncService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.sync.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 export interface FixtureOrg {
@@ -31,6 +39,7 @@ export interface SeedOverrides {
 export interface CampaignOrgs {
   prisma: PrismaService;
   repository: CampaignsRepository;
+  ads: AdsService;
   a: FixtureOrg;
   b: FixtureOrg;
   integrations: { a: { x: string; meta: string; mail: string } };
@@ -46,7 +55,6 @@ export const buildCampaigns = (prisma: PrismaService) =>
     new PrismaRepository<'campaignRenderWorker'>(prisma),
     new PrismaRepository<'userOrganization'>(prisma),
     new PrismaRepository<'integration'>(prisma),
-    new PrismaRepository<'organization'>(prisma),
     new PrismaTransaction(prisma)
   );
 
@@ -139,6 +147,12 @@ export const createCampaignOrgs = async (): Promise<CampaignOrgs> => {
   const integrationIds: string[] = [];
 
   const cleanup = async () => {
+    await prisma.adMetricHour.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
+    await prisma.adCampaign.deleteMany({
+      where: { organizationId: { in: orgIds } },
+    });
     // versions go with their campaign (cascade)
     await prisma.campaign.deleteMany({
       where: { organizationId: { in: orgIds } },
@@ -159,10 +173,7 @@ export const createCampaignOrgs = async (): Promise<CampaignOrgs> => {
     await prisma.$disconnect();
   };
 
-  const seedCampaign = async (
-    orgId: string,
-    overrides: SeedOverrides = {}
-  ) => {
+  const seedCampaign = async (orgId: string, overrides: SeedOverrides = {}) => {
     const { id } = await prisma.campaign.create({
       data: {
         organizationId: orgId,
@@ -216,6 +227,13 @@ export const createCampaignOrgs = async (): Promise<CampaignOrgs> => {
     return {
       prisma,
       repository: buildCampaigns(prisma),
+      ads: new AdsService(
+        buildAds(prisma),
+        {} as MediaService,
+        { request: async () => undefined } as unknown as AdsSyncService,
+        buildAdsMetrics(prisma),
+        buildAdsSales(prisma)
+      ),
       a,
       b,
       integrations,

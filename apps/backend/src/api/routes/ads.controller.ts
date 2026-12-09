@@ -8,6 +8,9 @@ import { AdsMetricsService } from '@gitroom/nestjs-libraries/database/prisma/ads
 import { AdsLimitService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.limit.service';
 import { AdsRoasService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.roas.service';
 import {
+  AdApprovalsQueryDto,
+  AdApproveDto,
+  AdChangesApproveDto,
   AdCopyWriteDto,
   AdDraftDto,
   AdDraftStartDto,
@@ -117,6 +120,15 @@ export class AdsController {
     );
   }
 
+  // C6-1: what waits for an admin's decision, for Approvals. Before /:id
+  @Get('/approvals')
+  async approvals(
+    @GetUserFromRequest() user: User,
+    @Query() query: AdApprovalsQueryDto
+  ) {
+    return this._adsService.approvals(user.id, orgIdsOf(query.orgs));
+  }
+
   @Get('/:id')
   async get(@GetUserFromRequest() user: User, @Param('id') id: string) {
     return this._adsService.get(user.id, id);
@@ -160,8 +172,12 @@ export class AdsController {
   }
 
   @Post('/:id/approve')
-  async approve(@GetUserFromRequest() user: User, @Param('id') id: string) {
-    return this._adsService.approve(user.id, id);
+  async approve(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: AdApproveDto
+  ) {
+    return this._adsService.approve(user.id, id, body.expectedUpdatedAt);
   }
 
   // Approved campaigns go out to their connected platforms
@@ -203,9 +219,10 @@ export class AdsController {
   @Post('/:id/changes/approve')
   async approveChanges(
     @GetUserFromRequest() user: User,
-    @Param('id') id: string
+    @Param('id') id: string,
+    @Body() body: AdChangesApproveDto
   ) {
-    return this._adsService.approveChanges(user.id, id);
+    return this._adsService.approveChanges(user.id, id, body.expectedUpdatedAt);
   }
 
   @Post('/:id/changes/discard')
