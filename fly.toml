@@ -19,6 +19,9 @@ swap_size_mb = 2048
   MAIN_URL = "https://impulsa.fly.dev"
   FRONTEND_URL = "https://impulsa.fly.dev"
   NEXT_PUBLIC_BACKEND_URL = "https://impulsa.fly.dev/api"
+  # The MCP server and its OAuth discovery answer at the domain root (nginx
+  # sends those paths to the backend), so the guides show the root address
+  MCP_URL = "https://impulsa.fly.dev"
   BACKEND_INTERNAL_URL = "http://localhost:3000"
   TEMPORAL_ADDRESS = "impulsa-temporal.internal:7233"
   IS_GENERAL = "true"
