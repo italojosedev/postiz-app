@@ -1,5 +1,5 @@
 import { SocialCommentStatus } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -11,6 +11,9 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CommentsListQueryDto {
   @IsOptional()
@@ -30,6 +33,7 @@ export class CommentsListQueryDto {
 }
 
 export class CommentReplyDto {
+  @Transform(trim)
   @IsString()
   @IsNotEmpty()
   @MaxLength(2200)

@@ -16,6 +16,8 @@ import {
   CommentsFixture,
   createCommentsFixture,
 } from '@gitroom/nestjs-libraries/database/prisma/comments/test/comments.fixture';
+import { CommentsNetworkService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.network.service';
+import { CommentsProcessorService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.processor.service';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { AgentSettingsService } from '@gitroom/nestjs-libraries/database/prisma/agent-settings/agent.settings.service';
@@ -71,7 +73,9 @@ describe('comments monitors', () => {
         }),
       } as unknown as BrandHubService,
       { getOpenAi: async () => openAi } as unknown as AgentSettingsService,
-      temporal
+      temporal,
+      {} as unknown as CommentsNetworkService,
+      {} as unknown as CommentsProcessorService
     );
   });
 

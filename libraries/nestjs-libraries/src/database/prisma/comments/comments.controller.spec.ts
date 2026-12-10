@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { Organization } from '@prisma/client';
+import { CommentReplyDto } from '@gitroom/nestjs-libraries/dtos/comments/comments.dto';
 import { CommentsController } from '@gitroom/backend/api/routes/comments.controller';
 import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
 
@@ -33,5 +36,16 @@ describe('comments controller', () => {
     });
 
     expect(setMonitor).toHaveBeenCalledWith('org-1', 'channel-1', true);
+  });
+
+  it('a whitespace-only reply is refused', async () => {
+    const blank = await validate(
+      plainToInstance(CommentReplyDto, { text: '   ' })
+    );
+    const padded = plainToInstance(CommentReplyDto, { text: ' Hi ' });
+
+    expect(blank).toHaveLength(1);
+    expect(await validate(padded)).toHaveLength(0);
+    expect(padded.text).toBe('Hi');
   });
 });
