@@ -42,6 +42,8 @@ import { WebhooksService } from '@gitroom/nestjs-libraries/database/prisma/webho
 import { SignatureRepository } from '@gitroom/nestjs-libraries/database/prisma/signatures/signature.repository';
 import { SignatureService } from '@gitroom/nestjs-libraries/database/prisma/signatures/signature.service';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
+import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.repository';
+import { CommentsNetworkService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.network.service';
 import { CampaignsRepository } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.repository';
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import { AdsRepository } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.repository';
@@ -139,6 +141,8 @@ import { SalesChannelModule } from '@gitroom/nestjs-libraries/sales-channels/sal
     AutopostService,
     SignatureService,
     BrandHubRepository,
+    CommentsRepository,
+    CommentsNetworkService,
     CampaignsRepository,
     CampaignsService,
     AdsRepository,

@@ -18,6 +18,12 @@ class MockRedis {
     return 1;
   }
 
+  async incrby(key: string, by: number) {
+    const value = Number(this.data.get(key) ?? 0) + by;
+    this.data.set(key, value);
+    return value;
+  }
+
   async rpush(key: string, value: any) {
     this.data.set(key, [...(this.data.get(key) || []), value]);
     return this.data.get(key).length;
