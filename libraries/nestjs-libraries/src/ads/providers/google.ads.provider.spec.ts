@@ -80,9 +80,11 @@ describe('GoogleAdsProvider', () => {
     delete process.env.FRONTEND_URL;
   });
 
-  it('available needs the id, the secret and the developer token', () => {
+  it('available needs only the OAuth client id and secret', () => {
     expect(provider.available()).toBe(true);
     delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+    expect(provider.available()).toBe(true);
+    delete process.env.GOOGLE_ADS_CLIENT_SECRET;
     expect(provider.available()).toBe(false);
   });
 
@@ -335,7 +337,7 @@ describe('GoogleAdsProvider', () => {
     );
     expect(adsCalls).toHaveLength(3);
     for (const [, init] of adsCalls) {
-      expect(init.headers['developer-token']).toBe('dev-token');
+      expect(init.headers['developer-token']).toBeUndefined();
       expect(init.headers.Authorization).toBe('Bearer fresh-access');
     }
     const refresh = new URLSearchParams(fetchMock.mock.calls[0][1].body);
@@ -1160,7 +1162,7 @@ describe('GoogleAdsProvider', () => {
       for (const [, init] of sent) {
         expect(init.method).toBe('POST');
         expect(init.headers.Authorization).toBe('Bearer fresh-access');
-        expect(init.headers['developer-token']).toBe('dev-token');
+        expect(init.headers['developer-token']).toBeUndefined();
       }
     });
 
@@ -1264,7 +1266,7 @@ describe('GoogleAdsProvider', () => {
         ([url]) => url === SEARCH
       )) {
         expect(url).toBe(SEARCH);
-        expect(init.headers['developer-token']).toBe('dev-token');
+        expect(init.headers['developer-token']).toBeUndefined();
         expect(init.headers.Authorization).toBe('Bearer fresh-access');
       }
       expect(hours).toEqual([

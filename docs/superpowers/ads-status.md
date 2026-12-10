@@ -167,7 +167,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 ## Waiting on the user (credentials, needed only for real QA and production)
 
 - [ ] Meta app with Marketing API (`ads_management`, `ads_read`) approved in App Review
-- [ ] Google Ads developer token (Basic/Standard) and an OAuth client
+- [x] Google Ads OAuth client ("Postiz Ads" in the Cloud project "Postiz Local"). The developer token was sunset by Google on 2026-09-09: access now follows the Cloud project (Test → Explorer requested 2026-12-09 → Basic → Standard), and Postiz no longer reads `GOOGLE_ADS_DEVELOPER_TOKEN`
 - [ ] Stripe Connect platform account
 - [ ] Pagar.me and Mercado Pago credentials
 
@@ -179,7 +179,7 @@ Each task: implemented, then reviewed by a fresh reviewer; fixes reviewed again.
 - [ ] C1: compare frames #11, #12, #32 in a browser with the Doop design
 - [ ] C1: run a real campaign on Meta with a test ad account (needs the credentials)
 - [ ] C1: on a real Meta test ad account, confirm with validate_only the fields of campaign, ad set (awareness, traffic, sales), image and video creatives
-- [ ] C1: run a real Search campaign on a Google Ads test account (needs the developer token)
+- [ ] C1: run a real Search campaign on a Google Ads test account (needs Explorer access or a test account)
 - [ ] C1: run the orchestrator and Start a campaign end to end (real Temporal run)
 - [ ] C1: compare frames #3 and #29 in a browser with the Doop design
 - [ ] C2: run the orchestrator with RUN_CRON and confirm ads-metrics starts, pulls every hour and survives a failing pull (real Temporal run)
