@@ -2,6 +2,7 @@ import {
   AuthTokenDetails,
   PostDetails,
   PostResponse,
+  SocialCommentsPage,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
@@ -38,7 +39,7 @@ export class InstagramStandaloneProvider
     'instagram_business_manage_comments',
     'instagram_business_manage_insights',
   ];
-    override maxConcurrentJob = 200; // Instagram standalone has stricter limits
+  override maxConcurrentJob = 200; // Instagram standalone has stricter limits
   dto = InstagramDto;
 
   editor = 'normal' as const;
@@ -259,7 +260,11 @@ export class InstagramStandaloneProvider
     pendingData: any,
     integration: Integration
   ) {
-    return instagramProvider.finalizePost(accessToken, pendingData, integration);
+    return instagramProvider.finalizePost(
+      accessToken,
+      pendingData,
+      integration
+    );
   }
 
   async comment(
@@ -277,6 +282,36 @@ export class InstagramStandaloneProvider
       accessToken,
       postDetails,
       integration,
+      'graph.instagram.com'
+    );
+  }
+
+  async listComments(
+    integration: Integration,
+    accessToken: string,
+    since: Date,
+    cursor?: any
+  ): Promise<SocialCommentsPage> {
+    return instagramProvider.listComments(
+      integration,
+      accessToken,
+      since,
+      cursor,
+      'graph.instagram.com'
+    );
+  }
+
+  async replyToComment(
+    integration: Integration,
+    accessToken: string,
+    commentExternalId: string,
+    text: string
+  ) {
+    return instagramProvider.replyToComment(
+      integration,
+      accessToken,
+      commentExternalId,
+      text,
       'graph.instagram.com'
     );
   }

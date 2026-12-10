@@ -4,6 +4,7 @@ import {
   PendingCheckResponse,
   PostDetails,
   PostResponse,
+  SocialCommentsPage,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
@@ -49,6 +50,7 @@ export class InstagramProvider
     'instagram_manage_insights',
   ];
   override maxConcurrentJob = 400;
+  commentsPollMinutes = 10;
   editor = 'normal' as const;
   dto = InstagramDto;
   maxLength() {
@@ -426,8 +428,9 @@ export class InstagramProvider
     if (body.indexOf('too little or too many attachments') > -1) {
       return {
         type: 'bad-body' as const,
-        value: 'Instagram carousel should have between 2 and 20 media attachments',
-      }
+        value:
+          'Instagram carousel should have between 2 and 20 media attachments',
+      };
     }
 
     if (body.indexOf('2207027') > -1) {
@@ -441,7 +444,7 @@ export class InstagramProvider
       return {
         type: 'bad-body' as const,
         value:
-          "One of the collaborators could not be tagged, please check the username is correct, the account is public, and that it allows collaborator invites",
+          'One of the collaborators could not be tagged, please check the username is correct, the account is public, and that it allows collaborator invites',
       };
     }
 
@@ -745,7 +748,9 @@ export class InstagramProvider
           : { data: [] };
       const mediaId = data?.[0]?.id || '';
       console.log(
-        `Instagram blocked media_publish for container ${containerId}: status ${status}, media ${mediaId || 'none'}`
+        `Instagram blocked media_publish for container ${containerId}: status ${status}, media ${
+          mediaId || 'none'
+        }`
       );
       return mediaId;
     } catch (e) {
@@ -814,9 +819,9 @@ export class InstagramProvider
             ? isStory
               ? `video_url=${m.path}&media_type=STORIES`
               : m?.thumbnail
-              ? `video_url=${m.path}&media_type=REELS&cover_url=${encodeURIComponent(
-                  m.thumbnail
-                )}`
+              ? `video_url=${
+                  m.path
+                }&media_type=REELS&cover_url=${encodeURIComponent(m.thumbnail)}`
               : `video_url=${m.path}&media_type=REELS&thumb_offset=${
                   m?.thumbnailTimestamp || 0
                 }`
@@ -1053,7 +1058,9 @@ export class InstagramProvider
       // re-running this is safe)
       const { id: containerId } = await (
         await this.fetch(
-          `https://${pendingData.type}/${META_GRAPH_API_VERSION}/${igId}/media?caption=${encodeURIComponent(
+          `https://${
+            pendingData.type
+          }/${META_GRAPH_API_VERSION}/${igId}/media?caption=${encodeURIComponent(
             pendingData.message || ''
           )}&media_type=CAROUSEL&children=${encodeURIComponent(
             pendingData.containers.join(',')
@@ -1228,6 +1235,90 @@ export class InstagramProvider
         status: 'success',
       },
     ];
+  }
+
+  async listComments(
+    integration: Integration,
+    token: string,
+    since: Date,
+    cursor?: { seen?: string[] },
+    type = 'graph.facebook.com'
+  ): Promise<SocialCommentsPage> {
+    const [accessToken] = token.split('___');
+    const seen = new Set<string>(cursor?.seen || []);
+    const oldestMedia = dayjs().subtract(14, 'day');
+    let calls = 1;
+
+    const { data: media = [] } = await (
+      await this.fetch(
+        `https://${type}/${META_GRAPH_API_VERSION}/${integration.internalId}/media?fields=id,caption,permalink,timestamp&limit=25&access_token=${accessToken}`
+      )
+    ).json();
+
+    const comments: SocialCommentsPage['comments'] = [];
+    for (const item of media) {
+      if (dayjs(item.timestamp).isBefore(oldestMedia)) {
+        continue;
+      }
+
+      calls++;
+      const { data: found = [] } = await (
+        await this.fetch(
+          `https://${type}/${META_GRAPH_API_VERSION}/${item.id}/comments?fields=id,text,timestamp,username,from&access_token=${accessToken}`
+        )
+      ).json();
+
+      for (const comment of found) {
+        if (seen.has(comment.id) || !dayjs(comment.timestamp).isAfter(since)) {
+          continue;
+        }
+
+        comments.push({
+          externalId: comment.id,
+          externalPostId: item.id,
+          postUrl: item.permalink || null,
+          postText: item.caption || null,
+          authorExternalId: comment.from?.id || comment.username,
+          authorHandle: comment.username,
+          authorName: comment.username,
+          text: comment.text,
+          commentedAt: new Date(comment.timestamp),
+        });
+      }
+    }
+
+    return {
+      comments,
+      cursor: {
+        seen: [...seen, ...comments.map((comment) => comment.externalId)].slice(
+          -500
+        ),
+      },
+      calls,
+    };
+  }
+
+  async replyToComment(
+    integration: Integration,
+    token: string,
+    commentExternalId: string,
+    text: string,
+    type = 'graph.facebook.com'
+  ): Promise<{ replyExternalId: string }> {
+    const [accessToken] = token.split('___');
+
+    const { id } = await (
+      await this.fetch(
+        `https://${type}/${META_GRAPH_API_VERSION}/${commentExternalId}/replies?message=${encodeURIComponent(
+          text
+        )}&access_token=${accessToken}`,
+        {
+          method: 'POST',
+        }
+      )
+    ).json();
+
+    return { replyExternalId: id };
   }
 
   private setTitle(name: string) {

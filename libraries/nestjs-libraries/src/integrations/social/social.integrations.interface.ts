@@ -32,7 +32,7 @@ export interface IAuthenticator {
     integrationId: string,
     accessToken: string,
     postId: string,
-    fromDate: number,
+    fromDate: number
   ): Promise<AnalyticsData[]>;
   resolveReleaseId?(
     accessToken: string,
@@ -72,7 +72,6 @@ export interface AnalyticsData {
   data: Array<{ total: string; date: string }>;
   percentageChange: number;
 }
-
 
 export type GenerateAuthUrlResponse = {
   url: string;
@@ -121,7 +120,41 @@ export interface ISocialMediaIntegration {
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]>; // Schedules a new post
+
+  // New top-level comments on the channel since `since`. The cursor is opaque,
+  // owned by the provider and JSON-serialisable, generic code only stores it.
+  listComments?(
+    integration: Integration,
+    accessToken: string,
+    since: Date,
+    cursor?: any
+  ): Promise<SocialCommentsPage>;
+
+  replyToComment?(
+    integration: Integration,
+    accessToken: string,
+    commentExternalId: string,
+    text: string
+  ): Promise<{ replyExternalId: string }>;
 }
+
+export type SocialCommentItem = {
+  externalId: string;
+  externalPostId: string;
+  postUrl: string | null;
+  postText: string | null;
+  authorExternalId: string;
+  authorHandle: string;
+  authorName: string;
+  text: string;
+  commentedAt: Date;
+};
+
+export type SocialCommentsPage = {
+  comments: SocialCommentItem[];
+  cursor: any;
+  calls: number; // API requests the list made, used for the provider quota
+};
 
 export type PostResponse = {
   id: string; // The db internal id of the post
@@ -192,6 +225,13 @@ export interface SocialProvider
   convertToJPEG?: boolean;
   stripLinks?: () => boolean;
   refreshCron?: boolean;
+  commentsPollMinutes?: number; // Providers without it are not polled for comments
+  commentsQuota?: {
+    listUnits: number; // Quota cost of one list request
+    replyUnits: number; // Quota cost of one reply
+    dailyUnits: number; // Units a channel may spend per day
+    autoRepliesPerDay: number;
+  };
   // The token cannot be refreshed and does not expire on its stored
   // expiration date, so it is never refreshed before a call
   noRefreshBeforeCall?: boolean;

@@ -4,6 +4,7 @@ import {
   PendingCheckResponse,
   PostDetails,
   PostResponse,
+  SocialCommentsPage,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { Integration } from '@prisma/client';
@@ -66,6 +67,13 @@ const clientAndYoutube = () => {
 export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 200; // YouTube has strict upload quotas
   identifier = 'youtube';
+  commentsPollMinutes = 30;
+  commentsQuota = {
+    listUnits: 1,
+    replyUnits: 50,
+    dailyUnits: Number(process.env.YOUTUBE_COMMENTS_DAILY_UNITS || 6000),
+    autoRepliesPerDay: 20,
+  };
   name = 'YouTube';
   isBetweenSteps = true;
   dto = YoutubeSettingsDto;
@@ -254,7 +262,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       return {
         type: 'bad-body',
         value:
-          'Your video was uploaded to YouTube successfully, but we could not set the thumbnail: custom thumbnails require a phone-verified YouTube channel. Verify your channel at youtube.com/verify, and set this video\'s thumbnail manually in YouTube Studio.',
+          "Your video was uploaded to YouTube successfully, but we could not set the thumbnail: custom thumbnails require a phone-verified YouTube channel. Verify your channel at youtube.com/verify, and set this video's thumbnail manually in YouTube Studio.",
       };
     }
 
@@ -1117,6 +1125,108 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         err?.message || err
       );
       return [];
+    }
+  }
+
+  async listComments(
+    integration: Integration,
+    accessToken: string,
+    since: Date,
+    cursor?: { seen?: string[] }
+  ): Promise<SocialCommentsPage> {
+    const { client, youtube } = clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const youtubeClient = youtube(client);
+    const seen = new Set<string>(cursor?.seen || []);
+    const comments: SocialCommentsPage['comments'] = [];
+    let pageToken: string | undefined = undefined;
+    let calls = 0;
+    let reachedKnown = false;
+
+    try {
+      do {
+        calls++;
+        const { data }: any = await youtubeClient.commentThreads.list({
+          part: ['snippet'],
+          allThreadsRelatedToChannelId: integration.internalId,
+          order: 'time',
+          maxResults: 50,
+          pageToken,
+        });
+
+        for (const thread of data.items || []) {
+          const comment = thread.snippet.topLevelComment;
+          const publishedAt = new Date(comment.snippet.publishedAt);
+          if (seen.has(comment.id) || publishedAt <= since) {
+            reachedKnown = true;
+            break;
+          }
+
+          comments.push({
+            externalId: comment.id,
+            externalPostId: thread.snippet.videoId,
+            postUrl: `https://www.youtube.com/watch?v=${thread.snippet.videoId}&lc=${comment.id}`,
+            postText: null,
+            authorExternalId: comment.snippet.authorChannelId?.value || '',
+            authorHandle: (comment.snippet.authorDisplayName || '').replace(
+              /^@/,
+              ''
+            ),
+            authorName: comment.snippet.authorDisplayName || '',
+            text: comment.snippet.textOriginal,
+            commentedAt: publishedAt,
+          });
+        }
+
+        pageToken = reachedKnown ? undefined : data.nextPageToken;
+      } while (pageToken);
+    } catch (err: any) {
+      this.throwIfExpired(err);
+      throw err;
+    }
+
+    return {
+      comments,
+      cursor: {
+        seen: [...seen, ...comments.map((comment) => comment.externalId)].slice(
+          -500
+        ),
+      },
+      calls,
+    };
+  }
+
+  async replyToComment(
+    integration: Integration,
+    accessToken: string,
+    commentExternalId: string,
+    text: string
+  ): Promise<{ replyExternalId: string }> {
+    const { client, youtube } = clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+
+    try {
+      const { data } = await youtube(client).comments.insert({
+        part: ['snippet'],
+        requestBody: {
+          snippet: { parentId: commentExternalId, textOriginal: text },
+        },
+      });
+      return { replyExternalId: data.id! };
+    } catch (err: any) {
+      this.throwIfExpired(err);
+      throw err;
+    }
+  }
+
+  // Expired or revoked token, the comments activity refreshes it and retries
+  private throwIfExpired(err: any) {
+    if (err?.response?.status === 401) {
+      throw new RefreshToken(
+        this.identifier,
+        JSON.stringify(err.response.data || {}),
+        '{}'
+      );
     }
   }
 }
