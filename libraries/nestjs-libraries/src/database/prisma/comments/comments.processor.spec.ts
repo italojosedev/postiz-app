@@ -190,7 +190,7 @@ describe('comments processor', () => {
 
   it('a product landing URL is allowed', async () => {
     products = [{ active: true, landingUrl: 'https://shop.com' }];
-    aiSays({ reply: 'See https://shop.com/item' });
+    aiSays({ reply: 'See https://shop.com' });
     const id = await seed();
     await processor.process(id);
 
@@ -317,6 +317,15 @@ describe('comments processor', () => {
     expect(result).toEqual({ text: 'Thank you!' });
     expect(fx.providers.instagram.replyToComment).not.toHaveBeenCalled();
     expect((await row(id)).status).toBe('NEW');
+  });
+
+  it('suggest reports a draft with a bad link as invalid_reply', async () => {
+    aiSays({ reply: 'Buy at https://evil.io/x' });
+    const id = await seed();
+
+    expect(await processor.suggest(fx.orgId, id)).toEqual({
+      error: 'invalid_reply',
+    });
   });
 
   it('suggest refuses a blocked handle', async () => {

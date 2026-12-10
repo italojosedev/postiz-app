@@ -183,7 +183,10 @@ export class CommentsProcessorService {
     orgId: string,
     commentId: string
   ): Promise<
-    { text: string } | { error: 'no_ai_key' | 'blocked_handle' | 'no_reply' }
+    | { text: string }
+    | {
+        error: 'no_ai_key' | 'blocked_handle' | 'no_reply' | 'invalid_reply';
+      }
   > {
     const comment = await this._commentsRepository.get(orgId, commentId);
     if (!comment) {
@@ -207,14 +210,17 @@ export class CommentsProcessorService {
       return { error: 'no_ai_key' };
     }
 
+    if (answer.reply === null) {
+      return { error: 'no_reply' };
+    }
+
     if (
-      answer.reply === null ||
       !this._commentsAiService.validReply(
         answer.reply,
         await this._landingUrls(orgId)
       )
     ) {
-      return { error: 'no_reply' };
+      return { error: 'invalid_reply' };
     }
 
     return { text: answer.reply.trim() };
