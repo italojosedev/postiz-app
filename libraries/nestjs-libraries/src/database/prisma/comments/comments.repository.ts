@@ -186,6 +186,33 @@ export class CommentsRepository {
     });
   }
 
+  // The comment with what the processing rules compare it to: the channel's
+  // own ids, never its credentials
+  forProcessing(id: string) {
+    return this._comment.model.socialComment.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        organizationId: true,
+        integrationId: true,
+        status: true,
+        postText: true,
+        authorExternalId: true,
+        authorHandle: true,
+        text: true,
+        integration: {
+          select: {
+            id: true,
+            internalId: true,
+            profile: true,
+            providerIdentifier: true,
+            deletedAt: true,
+          },
+        },
+      },
+    });
+  }
+
   get(orgId: string, id: string) {
     return this._comment.model.socialComment.findFirst({
       where: { id, organizationId: orgId },
