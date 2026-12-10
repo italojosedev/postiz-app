@@ -17,6 +17,7 @@ import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.reque
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandContextService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
+import { CommentRepliesPatchDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
 import { BrandAudienceDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.audience.dto';
 import { BrandDocumentDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/brand.document.dto';
 import { EditorGrantDto } from '@gitroom/nestjs-libraries/dtos/brand-hub/editor.grant.dto';
@@ -112,6 +113,16 @@ export class BrandHubController {
       user.id,
       body.markdown
     );
+  }
+
+  @Put('/comment-replies')
+  @RequireLoadedOrg()
+  async saveCommentReplies(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: CommentRepliesPatchDto
+  ) {
+    return this._brandHubService.saveCommentReplies(org.id, user.id, body);
   }
 
   // One multipart request: a JSON kit field plus one SVG part per changed

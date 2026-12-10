@@ -9,7 +9,7 @@ Last update: 2026-12-10
 
 | #   | Task                                                | Status  | Commits       |
 | --- | --------------------------------------------------- | ------- | ------------- |
-| 1   | Brand rules                                         | Pending |               |
+| 1   | Brand rules                                         | Done    | see `git log` |
 | 2   | Provider methods (`listComments`, `replyToComment`) | Done    | see `git log` |
 | 3   | Storage, network, quota, claim                      | Pending |               |
 | 4   | AI and processing rules                             | Pending |               |
@@ -28,4 +28,4 @@ Last update: 2026-12-10
 
 ## Decisions
 
-- None yet.
+- Schema relations: the new tables (`CommentMonitor`, `SocialComment`) cascade from `Organization` and `Integration`; `SocialComment.postId` has no FK (posts are deleted on their own); `repliedById` and `commentRepliesUpdatedById` are set null when the user is deleted.

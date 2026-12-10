@@ -22,6 +22,17 @@ import {
 const markdown =
   '# Voice  \r\n\r\nWe speak **plainly**.\t\n\n- café ☕ 🚀\n\n```\n# not a heading\n```\n';
 
+const EMPTY_COMMENT_REPLIES = {
+  autoReply: false,
+  scope: 'all',
+  instructionsMd: '',
+  blockedHandles: [],
+  blockedEmails: [],
+  skipTones: ['offensive', 'spam'],
+  updatedAt: null,
+  updatedBy: null,
+};
+
 const EMPTY_VISUAL_IDENTITY = {
   colors: {
     primary: null,
@@ -302,6 +313,7 @@ describe('BrandHubService', () => {
         positioning: { markdown: null, updatedAt: null, updatedBy: null },
         audience: { ageMin: null, ageMax: null, interests: [] },
         visualIdentity: EMPTY_VISUAL_IDENTITY,
+        commentReplies: EMPTY_COMMENT_REPLIES,
       });
     });
 
@@ -323,6 +335,7 @@ describe('BrandHubService', () => {
         'positioning',
         'audience',
         'visualIdentity',
+        'commentReplies',
       ]);
     });
   });
@@ -381,6 +394,7 @@ describe('BrandHubService', () => {
         positioning: { markdown: null, updatedAt: null, updatedBy: null },
         audience: { ageMin: null, ageMax: null, interests: [] },
         visualIdentity: EMPTY_VISUAL_IDENTITY,
+        commentReplies: EMPTY_COMMENT_REPLIES,
       });
 
       await ctx.service.saveBrandVoice(ctx.b.id, ctx.b.admin, 'B voice');
