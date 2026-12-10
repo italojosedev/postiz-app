@@ -15,7 +15,7 @@ Last update: 2026-12-10
 | 4   | AI and processing rules                             | Done    | see `git log` |
 | 5   | Workflow, monitors, channel deletion                | Done    | see `git log` |
 | 6   | Comments API                                        | Done    | see `git log` |
-| 7   | MCP tools                                           | Pending |               |
+| 7   | MCP tools                                           | Done    | see `git log` |
 | 8   | Brand Hub tab                                       | Pending |               |
 | 9   | Comments screen, menu, help                         | Pending |               |
 

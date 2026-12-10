@@ -162,6 +162,14 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Escrever e atualizar o público da marca conversando | "Anote que nosso público é de pequenas lojas" | \`brandAudienceWriteTool\` | Disponível | — |
 | Salvar as cores e as fontes da marca (o logo e os elementos gráficos são enviados na Central da Marca) | "Nossa cor principal é #D82D7E" | \`brandVisualIdentityWriteTool\` | Disponível | — |
 | Criar e atualizar os produtos da marca | "Cadastre nosso novo produto, o Forno Fácil" | \`brandProductWriteTool\` | Disponível | — |
+| Mudar as regras de resposta a comentários da marca (respostas automáticas, o que responder, instruções, tons a ignorar e pessoas bloqueadas; as listas de bloqueio nunca são mostradas) | "Ligue as respostas automáticas só para perguntas" | \`brandCommentRepliesWriteTool\` | Disponível | — |
+
+## Comentários
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Listar os comentários novos do Instagram e do YouTube, com filtro por canal e por status | "Quais comentários ainda não foram respondidos?" | \`commentsListTool\` | Disponível | — |
+| Responder a um comentário na hora, seguindo a seção "Respostas a comentários" da marca (a resposta é pública e sai sem confirmação; pessoas bloqueadas são recusadas) | "Responda ao comentário da Ana agradecendo" | \`commentReplyTool\` | Disponível | — |
 
 ## Canais
 
