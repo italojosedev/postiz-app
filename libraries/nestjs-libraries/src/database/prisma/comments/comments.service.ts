@@ -218,7 +218,8 @@ export class CommentsService {
       id,
       comment.replyText,
       comment.repliedVia ?? 'APP',
-      comment.repliedById ?? undefined
+      comment.repliedById ?? undefined,
+      ['FAILED']
     );
   }
 
@@ -281,13 +282,15 @@ export class CommentsService {
     id: string,
     text: string,
     via: SocialCommentVia,
-    userId?: string
+    userId?: string,
+    from?: SocialCommentStatus[]
   ) {
     const result = await this._commentsNetworkService.send(
       id,
       text,
       via,
-      userId
+      userId,
+      from
     );
     if (result === 'busy') {
       throw new HttpException('This comment is already answered', 409);

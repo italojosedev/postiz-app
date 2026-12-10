@@ -188,12 +188,14 @@ export class CommentsNetworkService {
 
   // The claim comes first: a doubled call, or a member and the AI at the same
   // time, finds the comment already REPLYING and sends nothing. Brand rules are
-  // not checked here, the callers that need them do
+  // not checked here, the callers that need them do. A retry passes from, so
+  // it takes back its FAILED row whoever wrote the reply
   async send(
     commentId: string,
     text: string,
     via: SocialCommentVia,
-    userId?: string
+    userId?: string,
+    from: SocialCommentStatus[] = CLAIMABLE[via]
   ): Promise<'replied' | 'busy' | 'failed'> {
     const comment = await this._commentsRepository.forSending(commentId);
     if (!comment) {
@@ -202,7 +204,7 @@ export class CommentsNetworkService {
 
     const claimed = await this._commentsRepository.claim(
       commentId,
-      CLAIMABLE[via],
+      from,
       text,
       via,
       userId

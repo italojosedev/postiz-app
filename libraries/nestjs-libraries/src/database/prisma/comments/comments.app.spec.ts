@@ -324,6 +324,22 @@ describe('comments api', () => {
     expect((await row(id)).repliedById).toBe(userId);
   });
 
+  it('retry sends a failed AI reply again', async () => {
+    const id = await seed({
+      status: 'FAILED',
+      replyText: 'AI reply',
+      repliedVia: 'AUTO',
+      reason: 'network_error',
+      detail: 'boom',
+    });
+
+    const view = await service.retry(fx.orgId, id);
+
+    expect(view.status).toBe('REPLIED');
+    expect(view.repliedVia).toBe('AUTO');
+    expect((await row(id)).replyText).toBe('AI reply');
+  });
+
   it('retry is 409 unless the comment failed with a reply', async () => {
     const neverTried = await seed({ status: 'FAILED' });
     const waiting = await seed({ replyText: 'x' });
