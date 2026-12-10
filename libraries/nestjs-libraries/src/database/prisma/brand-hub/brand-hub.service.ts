@@ -215,13 +215,32 @@ const byCreatedAt = (a: BrandSnapshotProduct, b: BrandSnapshotProduct) =>
   a.createdAt.getTime() - b.createdAt.getTime() ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+// A block list after a patch: the new list (or the stored one) plus the added
+// entries, without the removed ones, normalized and once each
+const mergeBlockList = (
+  replace: string[] | undefined,
+  current: string[],
+  add: string[] | undefined,
+  remove: string[] | undefined,
+  normalize: (value: string) => string
+) => {
+  const removed = new Set((remove || []).map(normalize));
+  return [
+    ...new Set(
+      [...(replace ?? current), ...(add || [])]
+        .map(normalize)
+        .filter((value) => value && !removed.has(value))
+    ),
+  ];
+};
+
+// E-mails are stored and compared lower-case
+const normalizeEmail = (value: string) => value.trim().toLowerCase();
+
 // class-validator errors with their full property path, like colors.primary,
 // and the first message of each. The Brand Hub screen and the MCP tools show
 // these same messages
-export const shapeErrors = (
-  errors: ValidationError[],
-  parent = ''
-): KitError[] =>
+export const shapeErrors = (errors: ValidationError[], parent = ''): KitError[] =>
   errors.flatMap((error) => {
     const path = parent ? `${parent}.${error.property}` : error.property;
     return [
@@ -1103,41 +1122,24 @@ export class BrandHubService {
           tx
         );
         const stored = snapshot.commentReplies ?? toCommentReplies(null);
-        const list = (
-          replace: string[] | undefined,
-          current: string[],
-          add: string[] | undefined,
-          remove: string[] | undefined,
-          normalize: (value: string) => string
-        ) => {
-          const removed = new Set((remove || []).map(normalize));
-          return [
-            ...new Set(
-              [...(replace ?? current), ...(add || [])]
-                .map(normalize)
-                .filter((value) => value && !removed.has(value))
-            ),
-          ];
-        };
-        const lower = (value: string) => value.trim().toLowerCase();
         const rules: CommentReplyRules = {
           autoReply: dto.autoReply ?? stored.autoReply,
           scope: dto.scope ?? stored.scope,
           instructionsMd: dto.instructionsMd ?? stored.instructionsMd,
           skipTones: dto.skipTones ?? stored.skipTones,
-          blockedHandles: list(
+          blockedHandles: mergeBlockList(
             dto.blockedHandles,
             stored.blockedHandles,
             dto.addBlockedHandles,
             dto.removeBlockedHandles,
             normalizeHandle
           ),
-          blockedEmails: list(
+          blockedEmails: mergeBlockList(
             dto.blockedEmails,
             stored.blockedEmails,
             dto.addBlockedEmails,
             dto.removeBlockedEmails,
-            lower
+            normalizeEmail
           ),
         };
 

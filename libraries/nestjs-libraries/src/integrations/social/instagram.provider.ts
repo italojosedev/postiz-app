@@ -428,9 +428,8 @@ export class InstagramProvider
     if (body.indexOf('too little or too many attachments') > -1) {
       return {
         type: 'bad-body' as const,
-        value:
-          'Instagram carousel should have between 2 and 20 media attachments',
-      };
+        value: 'Instagram carousel should have between 2 and 20 media attachments',
+      }
     }
 
     if (body.indexOf('2207027') > -1) {
@@ -444,7 +443,7 @@ export class InstagramProvider
       return {
         type: 'bad-body' as const,
         value:
-          'One of the collaborators could not be tagged, please check the username is correct, the account is public, and that it allows collaborator invites',
+          "One of the collaborators could not be tagged, please check the username is correct, the account is public, and that it allows collaborator invites",
       };
     }
 
@@ -748,9 +747,7 @@ export class InstagramProvider
           : { data: [] };
       const mediaId = data?.[0]?.id || '';
       console.log(
-        `Instagram blocked media_publish for container ${containerId}: status ${status}, media ${
-          mediaId || 'none'
-        }`
+        `Instagram blocked media_publish for container ${containerId}: status ${status}, media ${mediaId || 'none'}`
       );
       return mediaId;
     } catch (e) {
@@ -819,9 +816,9 @@ export class InstagramProvider
             ? isStory
               ? `video_url=${m.path}&media_type=STORIES`
               : m?.thumbnail
-              ? `video_url=${
-                  m.path
-                }&media_type=REELS&cover_url=${encodeURIComponent(m.thumbnail)}`
+              ? `video_url=${m.path}&media_type=REELS&cover_url=${encodeURIComponent(
+                  m.thumbnail
+                )}`
               : `video_url=${m.path}&media_type=REELS&thumb_offset=${
                   m?.thumbnailTimestamp || 0
                 }`
@@ -1058,9 +1055,7 @@ export class InstagramProvider
       // re-running this is safe)
       const { id: containerId } = await (
         await this.fetch(
-          `https://${
-            pendingData.type
-          }/${META_GRAPH_API_VERSION}/${igId}/media?caption=${encodeURIComponent(
+          `https://${pendingData.type}/${META_GRAPH_API_VERSION}/${igId}/media?caption=${encodeURIComponent(
             pendingData.message || ''
           )}&media_type=CAROUSEL&children=${encodeURIComponent(
             pendingData.containers.join(',')
