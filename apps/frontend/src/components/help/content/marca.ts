@@ -20,6 +20,7 @@ A tela tem uma lista de abas à esquerda:
 | **Posicionamento** | Sua categoria, para quem você vende, concorrentes diretos e o pitch |
 | **Audience** | Faixa de idade e interesses do público. Esta aba aparece em inglês, porque ainda não tem tradução |
 | **Produtos** | O que a organização vende |
+| **Respostas a comentários** | As regras para a IA responder comentários do Instagram e do YouTube (veja [Comentários](/help/comentarios)) |
 | **Exportação de Contexto** | Tudo isso em um único arquivo Markdown |
 | **Editores da Marca** | Quem pode editar (só para administradores) |
 
@@ -331,5 +332,59 @@ Alguns casos em que o clipping para: vídeo privado ou indisponível, vídeo sem
 ## Pelo Claude
 
 O Claude usa as ferramentas clippingTool e clippingStatusTool. Elas aparecem nas URLs diretas do MCP, mas não no conector do diretório do Claude. Veja [O que o MCP pode fazer](/help/mcp-acoes).
+`,
+};
+
+export const comentariosPage: HelpPage = {
+  slug: 'comentarios',
+  title: 'Comentários',
+  body: `# Comentários
+
+A tela que mostra os comentários recebidos nos seus canais do Instagram e do YouTube e permite respondê-los à mão ou com ajuda da IA.
+
+## Onde fica
+
+No menu lateral, clique em **Comentários**. Todos os membros da organização conseguem abrir a tela.
+
+## O que a tela mostra
+
+No topo ficam os canais que aceitam comentários, cada um com um interruptor, e dois filtros: **canal** e **status**. Abaixo, uma lista dos comentários mais novos primeiro. Cada linha mostra quem comentou, o canal, há quanto tempo, o texto, o status e os botões que valem para ele. A lista carrega 30 por vez; use **Carregar mais** para ver os anteriores.
+
+## Ligar e desligar o monitoramento
+
+O monitoramento vem desligado. Só administradores mexem nos interruptores. Ao ligar um canal, o Postiz passa a buscar os comentários novos dali em diante (os comentários antigos não entram). O Instagram é consultado a cada 10 minutos e o YouTube a cada 30. Ao desligar, o canal deixa de ser consultado. Uma organização com todos os canais desligados não faz nenhuma chamada.
+
+Se um canal está ligado mas parado, o motivo aparece ao lado do interruptor: canal desativado, reconexão necessária, configuração do canal inacabada ou limite diário atingido.
+
+## Status
+
+| Status | O que significa |
+|---|---|
+| **Novo / Aguardando** | O comentário chegou e ainda não foi tratado |
+| **Enviando a resposta** | A resposta está sendo enviada. Se ficar assim por muito tempo, use **Marcar respondido** ou **Marcar falhou** |
+| **Respondido** | Respondido pela IA, por um membro ou pelo MCP |
+| **Pulado** | Não foi respondido, com o motivo na linha |
+| **Falhou** | A resposta não foi enviada. Use **Tentar de novo** ou **Responder** |
+
+Motivos de um comentário pulado ou parado: comentário da própria conta, perfil bloqueado, resposta automática desligada, sem chave de IA, limite de respostas atingido, tom (ofensivo, spam, ironia, reclamação ou assunto sensível), fora do escopo, a IA não respondeu, resposta da IA inválida, ignorado por um membro, erro de rede ou erro da IA.
+
+## Responder, sugerir e ignorar
+
+- **Responder** abre uma caixa de texto (até 2.200 caracteres). A resposta sai em nome do canal e é registrada como sua.
+- **Sugerir com IA** escreve um rascunho na caixa, mas nunca envia. Você edita e envia. Funciona mesmo com a resposta automática desligada ou com o comentário pulado por tom, mas nunca para perfis bloqueados. Precisa da chave de IA própria da organização.
+- **Ignorar** marca o comentário como pulado, com o seu nome.
+
+As regras de bloqueio da Marca valem para a IA, nunca para um membro respondendo à mão. Se outra pessoa responder antes de você, a tela avisa "Este comentário acabou de ser respondido" e atualiza a lista.
+
+## Resposta automática e a aba da Marca
+
+A IA só responde sozinha se a resposta automática estiver ligada na aba **Respostas a comentários** da [Central da Marca](/help/marca). Quando estiver desligada, a tela mostra um aviso com o link para a aba. Nela você define o escopo, as instruções, os perfis bloqueados e os tons que a IA deve pular. A IA usa apenas a chave de IA própria da organização e responde com no máximo 500 caracteres.
+
+## Limite diário no YouTube
+
+O YouTube cobra cota por chamada: cada consulta custa 1 unidade e cada resposta custa 50. Por isso o Postiz limita as respostas automáticas a 20 por dia em cada canal do YouTube (e 30 por hora em qualquer canal). Ao atingir o limite diário de cota, o canal fica parado e volta no dia seguinte. As respostas feitas por membros não são recusadas por esse limite.
+
+> [!NOTE]
+> O Instagram e o YouTube não expõem e-mails dos autores dos comentários. A lista de e-mails bloqueados da aba da Marca é guardada, mas não é aplicada aqui.
 `,
 };

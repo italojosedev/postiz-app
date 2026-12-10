@@ -17,7 +17,7 @@ Last update: 2026-12-10
 | 6   | Comments API                                        | Done    | see `git log` |
 | 7   | MCP tools                                           | Done    | see `git log` |
 | 8   | Brand Hub tab                                       | Done    | see `git log` |
-| 9   | Comments screen, menu, help                         | Pending |               |
+| 9   | Comments screen, menu, help                         | Done    | see `git log` |
 
 ## Waiting on the user
 
