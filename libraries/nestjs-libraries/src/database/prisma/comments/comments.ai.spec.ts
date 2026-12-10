@@ -6,6 +6,7 @@ vi.mock('openai', () => ({ default: openAiConstructor }));
 
 import { CommentsAiService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.ai.service';
 import { DEFAULT_COMMENT_REPLY_RULES } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
+import { AGENT_BRAND_TRUNCATION_MARKER } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.context.service';
 
 describe('comments ai service', () => {
   const getOpenAi = vi.fn();
@@ -281,16 +282,16 @@ describe('comments ai service', () => {
       );
     });
 
-    it('the reply instructions reach the prompt exactly once', async () => {
+    it('the reply instructions stay in the rules block when the brand context is cut', async () => {
       const instructions = 'Always sign the reply as Ana from the shop.';
       getOpenAi.mockResolvedValue({
         apiKey: 'sk-own',
         model: 'm',
         custom: true,
       });
-      // the brand context carries the reply rules of the Brand Hub
+      // a large brand: the cut left out the Comment replies section
       buildForAgent.mockResolvedValue(
-        `# Shop: brand context\n\n## Comment replies\n\n- Answer: every comment\n\n${instructions}\n`
+        `# Shop: brand context\n\n## Brand Voice\n\nWarm.\n\n${AGENT_BRAND_TRUNCATION_MARKER}\n`
       );
       openAiConstructor.mockImplementation(function () {
         return { chat: { completions: { parse } } };
@@ -303,7 +304,11 @@ describe('comments ai service', () => {
         mode: 'auto',
       });
 
-      expect(system().split(instructions)).toHaveLength(2);
+      const rulesBlock = system().slice(
+        system().indexOf('# Reply rules'),
+        system().indexOf('# Brand context')
+      );
+      expect(rulesBlock).toContain(instructions);
     });
 
     it('a refusal ends as no_reply', async () => {
