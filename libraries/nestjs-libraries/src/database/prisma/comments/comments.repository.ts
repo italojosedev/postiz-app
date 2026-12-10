@@ -90,16 +90,59 @@ export class CommentsRepository {
     });
   }
 
-  upsertMonitor(orgId: string, integrationId: string, enabled: boolean) {
-    return this._monitor.model.commentMonitor.upsert({
-      where: { integrationId },
-      create: {
-        organizationId: orgId,
-        integrationId,
-        enabled,
-        startedAt: new Date(),
+  // Nothing older than startedAt is ever collected, so a monitor that is
+  // created or switched on again starts from now, with no cursor and no pause.
+  // Switching on one that is already on changes nothing
+  async upsertMonitor(orgId: string, integrationId: string, enabled: boolean) {
+    const current = await this.monitorByIntegration(orgId, integrationId);
+    if (!current) {
+      return this._monitor.model.commentMonitor.upsert({
+        where: { integrationId },
+        create: {
+          organizationId: orgId,
+          integrationId,
+          enabled,
+          startedAt: new Date(),
+        },
+        update: { enabled },
+      });
+    }
+
+    return this._monitor.model.commentMonitor.update({
+      where: { id: current.id },
+      data:
+        enabled && !current.enabled
+          ? {
+              enabled,
+              startedAt: new Date(),
+              cursor: Prisma.JsonNull,
+              pausedReason: null,
+            }
+          : { enabled },
+    });
+  }
+
+  // The active channels of the organization with their monitor, never the
+  // credentials
+  channelsWithMonitor(orgId: string) {
+    return this._integration.model.integration.findMany({
+      where: { organizationId: orgId, deletedAt: null, inBetweenSteps: false },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        picture: true,
+        providerIdentifier: true,
+        commentMonitor: { select: { enabled: true, pausedReason: true } },
       },
-      update: { enabled },
+    });
+  }
+
+  // Whether the channel exists in the organization, and if it still lives
+  channelState(orgId: string, integrationId: string) {
+    return this._integration.model.integration.findFirst({
+      where: { id: integrationId, organizationId: orgId },
+      select: { id: true, providerIdentifier: true, deletedAt: true },
     });
   }
 

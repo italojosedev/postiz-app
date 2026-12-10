@@ -13,7 +13,7 @@ Last update: 2026-12-10
 | 2   | Provider methods (`listComments`, `replyToComment`) | Done    | see `git log` |
 | 3   | Storage, network, quota, claim                      | Done    | see `git log` |
 | 4   | AI and processing rules                             | Done    | see `git log` |
-| 5   | Workflow, monitors, channel deletion                | Pending |               |
+| 5   | Workflow, monitors, channel deletion                | Done    | see `git log` |
 | 6   | Comments API                                        | Pending |               |
 | 7   | MCP tools                                           | Pending |               |
 | 8   | Brand Hub tab                                       | Pending |               |
