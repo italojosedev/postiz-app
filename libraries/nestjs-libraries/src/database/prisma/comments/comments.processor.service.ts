@@ -139,6 +139,12 @@ export class CommentsProcessorService {
       return;
     }
 
+    // A refusal has no tone to keep, and no scope turns it into something else
+    if (answer.tone === null) {
+      await done('SKIPPED', 'no_reply');
+      return;
+    }
+
     const { tone, reply } = answer;
     if (rules.skipTones.includes(tone)) {
       await done('SKIPPED', 'tone', tone);

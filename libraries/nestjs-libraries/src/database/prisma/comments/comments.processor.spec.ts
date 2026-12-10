@@ -150,6 +150,16 @@ describe('comments processor', () => {
     ]);
   });
 
+  it('a refusal ends as no_reply even in questions scope', async () => {
+    rulesOn({ scope: 'questions' });
+    aiSays({ tone: null, reply: null });
+    const id = await seed();
+    await processor.process(id);
+
+    const r = await row(id);
+    expect([r.status, r.reason, r.tone]).toEqual(['SKIPPED', 'no_reply', null]);
+  });
+
   it('a null reply is skipped as no_reply', async () => {
     aiSays({ reply: null });
     const id = await seed();

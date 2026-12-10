@@ -90,6 +90,46 @@ describe('comments ai service', () => {
     expect(service.validReply('**https://shop.com**', shop)).toBe(true);
   });
 
+  it.each([
+    'Visit evil.io,thanks',
+    'Visite nossa loja:evil.com.br',
+    'Hey!evil.io',
+    'evil.io_x',
+    'https://shop.com/,evil.io',
+    'evilé.com/deal',
+    'пример.com',
+    'www.пример.com',
+    'Visit www.пример.com/x',
+    'https://shop.com/https://evil.io',
+    'https://shop.com@evil.io',
+    'https://shop.com:8080/x',
+    'https://shop.com/landing-evil',
+    'https://shop.com/landing/%2e%2e/x',
+    'Visit EVIL.IO/x',
+    'Visit evil.io/deal or bit.ly/abc',
+    'ftp://evil.io/x',
+  ])('validReply refuses every link that is not a landing page: %s', (text) => {
+    expect(service.validReply(text, ['https://shop.com/landing'])).toBe(false);
+  });
+
+  it('validReply allows the landing pages in every wrapping', () => {
+    const landing = ['https://shop.com/landing', 'https://shop.com/promoção'];
+    const allowed = [
+      'https://shop.com/promoção',
+      'Visit https://shop.com.',
+      '(see https://shop.com/landing).',
+      '[shop](https://shop.com/landing)',
+      'https://shop.com/landing🎉',
+      '**https://shop.com/landing**',
+      'https://shop.com/landing?ref=ig#top',
+      'https://shop.com/landing/img/photo.png',
+      'Ligue SHOP.com/landing!',
+    ];
+    for (const text of allowed) {
+      expect(service.validReply(text, landing), text).toBe(true);
+    }
+  });
+
   describe('the AI call', () => {
     const parse = vi.fn();
     const ask = (mode: 'auto' | 'suggest') => {
@@ -130,12 +170,14 @@ describe('comments ai service', () => {
     it('auto mode does not hard-code skipped tones', async () => {
       await ask('auto');
       expect(system()).not.toContain('always write one');
-      expect(system()).not.toMatch(/null when[^.]*(offensive|spam|sensitive)/);
+      expect(system()).not.toMatch(
+        /reply"? to null[^.]*\b(positive|neutral|question|complaint|offensive|spam|sarcasm|sensitive)\b/i
+      );
     });
 
     it('a refusal ends as no_reply', async () => {
       answerOf({ parsed: null, refusal: 'I cannot help with that' });
-      expect(await ask('auto')).toMatchObject({ reply: null });
+      expect(await ask('auto')).toMatchObject({ tone: null, reply: null });
     });
   });
 });
