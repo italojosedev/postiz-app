@@ -83,8 +83,26 @@ describe('comments ai service', () => {
   });
 
   it('a landing link glued to an emoji is allowed', () => {
-    expect(service.validReply('https://shop.com/landing🎉', shop)).toBe(true);
-    expect(service.validReply('**https://shop.com**', shop)).toBe(true);
+    const pages = ['https://shop.com', 'https://shop.com/landing'];
+    expect(service.validReply('https://shop.com/landing🎉', pages)).toBe(true);
+    expect(service.validReply('**https://shop.com**', pages)).toBe(true);
+  });
+
+  it('a landing saved in NFD matches the same text written in NFC', () => {
+    const page = 'https://shop.com/promoção';
+    expect(
+      service.validReply(`Veja ${page.normalize('NFC')}`, [
+        page.normalize('NFD'),
+      ])
+    ).toBe(true);
+  });
+
+  it('a landing with a query allows no extra parameter', () => {
+    expect(
+      service.validReply('https://shop.com/sale?ref=ig&next=x', [
+        'https://shop.com/sale?ref=ig',
+      ])
+    ).toBe(false);
   });
 
   it.each([
@@ -121,15 +139,48 @@ describe('comments ai service', () => {
     'contact sac@evil.io',
     'end.Thanks',
     'Node.js',
+    'evil｡io/x',
+    'пример｡com/x',
+    '[https://evil.io](https://shop.com/landing)',
+    'https://evil.io/](https://shop.com/landing)',
+    'https:\\\\1572395042/x',
+    'https:1572395042/x',
+    'https://shop.com/land\u200bing',
   ])('validReply refuses every link that is not a landing page: %s', (text) => {
     expect(service.validReply(text, ['https://shop.com/landing'])).toBe(false);
   });
+
+  it.each(
+    ['https://shop.com', 'https://shop.com/'].flatMap((landing) =>
+      [
+        'https://shop.com!@1572395042/x',
+        'https://shop.com:@1572395042/x',
+        'https://shop.com.@1572395042/x',
+        'https://shop.com,@0x5db8d822/x',
+        'https://shop.com;@93.12114978/x',
+        'https://shop.com$@[::ffff:5db8:d822]/x',
+        'https://shop.com!@evil.ⓘⓞ/x',
+      ].map((text) => [landing, text])
+    )
+  )(
+    'validReply refuses another host glued to the landing %s: %s',
+    (landing, text) => {
+      expect(service.validReply(text, [landing])).toBe(false);
+    }
+  );
 
   it.each([
     'https://linktr.ee./attacker',
     'https://linktr.ee\\attacker',
     'https://linktr.ee/brand/extra',
     'https://linktr.ee/brandx',
+    'https://linktr.ee/brand/../attacker',
+    ...[';', '.', ',', '!', ')', '*', '=', "'"].map(
+      (glue) => `https://linktr.ee/brand${glue}/../attacker`
+    ),
+    'https://linktr.ee/brand\\..\\attacker',
+    'https://linktr.ee/brand/\\..\\attacker',
+    'https://linktr.ee/brand/.%2e/attacker',
   ])('validReply refuses a look-alike of a landing page: %s', (text) => {
     expect(service.validReply(text, ['https://linktr.ee/brand'])).toBe(false);
   });
@@ -145,6 +196,10 @@ describe('comments ai service', () => {
     'https://shop.com/landing',
     'https://shop.com/sale?ref=ig&x=1',
     'Custa R$ 1.500,90 e abre às 10.30',
+    '[minha loja](https://shop.com/landing)',
+    '谢谢你的支持。欢迎再来！',
+    'ありがとうございます。またお待ちしております！',
+    'Awww. Obrigada!',
   ])('validReply allows the landing pages in every wrapping: %s', (text) => {
     const landing = [
       'https://shop.com/landing',
