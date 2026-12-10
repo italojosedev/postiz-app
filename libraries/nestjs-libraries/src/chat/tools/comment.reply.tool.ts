@@ -7,7 +7,7 @@ import {
   toolSession,
 } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { CommentsService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.service';
-import { toCommentResult } from '@gitroom/nestjs-libraries/chat/tools/comments.list.tool';
+import { toCommentResult } from '@gitroom/nestjs-libraries/chat/comment.result';
 
 @Injectable()
 export class CommentReplyTool implements AgentToolInterface {
@@ -23,7 +23,7 @@ export class CommentReplyTool implements AgentToolInterface {
         annotations: {
           title: 'Reply to a Comment',
           readOnlyHint: false,
-          destructiveHint: false,
+          destructiveHint: true,
           idempotentHint: false,
           openWorldHint: true,
         },

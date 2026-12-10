@@ -28,6 +28,8 @@ export type CommentScope = (typeof COMMENT_SCOPES)[number];
 
 export const MAX_INSTRUCTIONS_LENGTH = 5000;
 export const MAX_BLOCKED_ENTRIES = 500;
+export const MAX_HANDLE_LENGTH = 100;
+export const MAX_EMAIL_LENGTH = 254;
 
 // What BrandDna.commentReplies holds, without its version
 export interface CommentReplyRules {
@@ -79,6 +81,7 @@ export class CommentRepliesPatchDto {
   @IsArray()
   @ArrayMaxSize(MAX_BLOCKED_ENTRIES)
   @IsString({ each: true })
+  @MaxLength(MAX_HANDLE_LENGTH, { each: true })
   blockedHandles?: string[];
 
   // replaces the whole list
@@ -86,25 +89,34 @@ export class CommentRepliesPatchDto {
   @IsArray()
   @ArrayMaxSize(MAX_BLOCKED_ENTRIES)
   @IsString({ each: true })
+  @MaxLength(MAX_EMAIL_LENGTH, { each: true })
   blockedEmails?: string[];
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_ENTRIES)
   @IsString({ each: true })
+  @MaxLength(MAX_HANDLE_LENGTH, { each: true })
   addBlockedHandles?: string[];
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_ENTRIES)
   @IsString({ each: true })
+  @MaxLength(MAX_HANDLE_LENGTH, { each: true })
   removeBlockedHandles?: string[];
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_ENTRIES)
   @IsString({ each: true })
+  @MaxLength(MAX_EMAIL_LENGTH, { each: true })
   addBlockedEmails?: string[];
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_ENTRIES)
   @IsString({ each: true })
+  @MaxLength(MAX_EMAIL_LENGTH, { each: true })
   removeBlockedEmails?: string[];
 }

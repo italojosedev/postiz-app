@@ -142,6 +142,41 @@ describe('Brand comment reply rules', () => {
     ).toHaveLength(500);
   });
 
+  it('block-list entries and edits have size limits', async () => {
+    const many = Array.from({ length: 501 }, (_, i) => `user${i}`);
+    for (const key of [
+      'addBlockedHandles',
+      'removeBlockedHandles',
+      'addBlockedEmails',
+      'removeBlockedEmails',
+    ]) {
+      await refused({ [key]: many });
+    }
+
+    const handle = 'h'.repeat(100);
+    const email = `${'e'.repeat(245)}@shop.com`;
+    for (const key of [
+      'blockedHandles',
+      'addBlockedHandles',
+      'removeBlockedHandles',
+    ]) {
+      await refused({ [key]: [`${handle}x`] });
+    }
+    for (const key of [
+      'blockedEmails',
+      'addBlockedEmails',
+      'removeBlockedEmails',
+    ]) {
+      await refused({ [key]: [`x${email}`] });
+    }
+
+    await save({ blockedHandles: [handle], blockedEmails: [email] });
+    expect(await ctx.service.getCommentReplies(ctx.a.id)).toMatchObject({
+      blockedHandles: [handle],
+      blockedEmails: [email],
+    });
+  });
+
   it('instructions over 5000 characters is refused', async () => {
     await refused({ instructionsMd: 'a'.repeat(5001) });
     await save({ instructionsMd: 'a'.repeat(5000) });
