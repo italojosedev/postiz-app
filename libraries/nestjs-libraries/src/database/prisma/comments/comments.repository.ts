@@ -3,7 +3,7 @@ import { Prisma, SocialCommentStatus, SocialCommentVia } from '@prisma/client';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { SocialCommentItem } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 30;
 
 // The only Integration read that carries the credentials: the network service
 // needs the token to call the provider, nothing returned to a client uses it
@@ -67,6 +67,8 @@ const COMMENT_VIEW = {
       providerIdentifier: true,
     },
   },
+  // The member's name only, never the e-mail
+  repliedBy: { select: { name: true } },
 } satisfies Prisma.SocialCommentSelect;
 
 export type CommentFinish = Prisma.SocialCommentUncheckedUpdateInput;
@@ -77,7 +79,8 @@ export class CommentsRepository {
     private _monitor: PrismaRepository<'commentMonitor'>,
     private _comment: PrismaRepository<'socialComment'>,
     private _integration: PrismaRepository<'integration'>,
-    private _post: PrismaRepository<'post'>
+    private _post: PrismaRepository<'post'>,
+    private _user: PrismaRepository<'user'>
   ) {}
 
   monitor(id: string) {
@@ -277,18 +280,50 @@ export class CommentsRepository {
       ...(query.status ? { status: query.status } : {}),
     };
 
-    const [comments, total] = await Promise.all([
-      this._comment.model.socialComment.findMany({
-        where,
-        orderBy: { commentedAt: 'desc' },
-        skip: Math.max(query.page - 1, 0) * PAGE_SIZE,
-        take: PAGE_SIZE,
-        select: COMMENT_VIEW,
-      }),
-      this._comment.model.socialComment.count({ where }),
-    ]);
+    // One extra row tells whether there is a next page
+    const rows = await this._comment.model.socialComment.findMany({
+      where,
+      orderBy: { commentedAt: 'desc' },
+      skip: query.page * PAGE_SIZE,
+      take: PAGE_SIZE + 1,
+      select: COMMENT_VIEW,
+    });
 
-    return { comments, total, pageSize: PAGE_SIZE };
+    return {
+      comments: rows.slice(0, PAGE_SIZE),
+      hasMore: rows.length > PAGE_SIZE,
+    };
+  }
+
+  // The display name of a member, never the e-mail
+  async memberName(userId: string) {
+    const user = await this._user.model.user.findUnique({
+      where: { id: userId },
+      select: { name: true },
+    });
+
+    return user?.name ?? null;
+  }
+
+  // Moves a comment that still waits (or failed) to SKIPPED. False means it
+  // was in another status
+  async ignore(id: string, detail: string | null) {
+    const { count } = await this._comment.model.socialComment.updateMany({
+      where: { id, status: { in: ['NEW', 'PENDING', 'FAILED'] } },
+      data: { status: 'SKIPPED', reason: 'ignored', detail },
+    });
+
+    return count === 1;
+  }
+
+  // A member settles a reply stuck in REPLYING. False means it moved on
+  async resolveReplying(id: string, data: CommentFinish) {
+    const { count } = await this._comment.model.socialComment.updateMany({
+      where: { id, status: 'REPLYING' },
+      data,
+    });
+
+    return count === 1;
   }
 
   // One statement moves the comment to REPLYING, so only one caller gets true.

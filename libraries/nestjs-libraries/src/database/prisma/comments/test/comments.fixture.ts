@@ -76,7 +76,8 @@ export const createCommentsFixture = async (): Promise<CommentsFixture> => {
     new PrismaRepository<'commentMonitor'>(prisma),
     new PrismaRepository<'socialComment'>(prisma),
     new PrismaRepository<'integration'>(prisma),
-    new PrismaRepository<'post'>(prisma)
+    new PrismaRepository<'post'>(prisma),
+    new PrismaRepository<'user'>(prisma)
   );
   const network = new CommentsNetworkService(
     repository,

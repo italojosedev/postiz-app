@@ -459,7 +459,7 @@ describe('comments network service', () => {
       const id = await fx.seedComment(fx.instagram, monitorId);
 
       const one = await fx.repository.get(fx.orgId, id);
-      const many = await fx.repository.list(fx.orgId, { page: 1 });
+      const many = await fx.repository.list(fx.orgId, { page: 0 });
 
       for (const out of [one, many]) {
         const json = JSON.stringify(out);

@@ -1,4 +1,5 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { SocialCommentStatus, SocialCommentVia } from '@prisma/client';
 import {
   TypedSearchAttributes,
   WorkflowNotFoundError,
@@ -8,6 +9,9 @@ import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/co
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { AgentSettingsService } from '@gitroom/nestjs-libraries/database/prisma/agent-settings/agent.settings.service';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
+import { CommentsNetworkService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.network.service';
+import { CommentsProcessorService } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.processor.service';
+import { normalizeHandle } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 
 const workflowIdOf = (monitorId: string) => `comments_channel_${monitorId}`;
@@ -21,7 +25,9 @@ export class CommentsService {
     private _integrationManager: IntegrationManager,
     private _brandHubService: BrandHubService,
     private _agentSettingsService: AgentSettingsService,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _commentsNetworkService: CommentsNetworkService,
+    private _commentsProcessorService: CommentsProcessorService
   ) {}
 
   // A channel can be monitored when its provider can read and answer comments
@@ -138,6 +144,180 @@ export class CommentsService {
       await this._commentsRepository.upsertMonitor(orgId, integrationId, false);
       throw new HttpException('Comments are not available', 503);
     }
+  }
+
+  async list(
+    orgId: string,
+    query: {
+      integrationId?: string;
+      status?: SocialCommentStatus;
+      page?: number;
+    }
+  ) {
+    const { comments, hasMore } = await this._commentsRepository.list(orgId, {
+      ...query,
+      page: query.page ?? 0,
+    });
+
+    return {
+      comments: comments.map((comment) => this._view(comment)),
+      hasMore,
+    };
+  }
+
+  // The member reply never checks the block list, the MCP does
+  async reply(
+    orgId: string,
+    id: string,
+    text: string,
+    via: Extract<SocialCommentVia, 'APP' | 'MCP'>,
+    userId?: string
+  ) {
+    const comment = await this._own(orgId, id);
+    if (comment.status === 'REPLIED' || comment.status === 'REPLYING') {
+      throw new HttpException('This comment is already answered', 409);
+    }
+
+    if (via === 'MCP') {
+      const rules = await this._brandHubService.getCommentReplies(orgId);
+      if (
+        rules.blockedHandles.includes(normalizeHandle(comment.authorHandle))
+      ) {
+        throw new HttpException('This author is blocked', 403);
+      }
+    }
+
+    return this._send(orgId, id, text, via, userId);
+  }
+
+  async ignore(orgId: string, id: string, userId: string) {
+    await this._own(orgId, id);
+
+    const ignored = await this._commentsRepository.ignore(
+      id,
+      await this._commentsRepository.memberName(userId)
+    );
+    if (!ignored) {
+      throw new HttpException('This comment can not be ignored now', 409);
+    }
+
+    return this._view(await this._own(orgId, id));
+  }
+
+  async retry(orgId: string, id: string) {
+    const comment = await this._own(orgId, id);
+    if (comment.status !== 'FAILED' || !comment.replyText) {
+      throw new HttpException('There is no failed reply to send again', 409);
+    }
+
+    return this._send(
+      orgId,
+      id,
+      comment.replyText,
+      comment.repliedVia ?? 'APP',
+      comment.repliedById ?? undefined
+    );
+  }
+
+  // A reply that went out but could not be recorded stays REPLYING until a
+  // member says how it ended
+  async resolve(orgId: string, id: string, status: 'REPLIED' | 'FAILED') {
+    const comment = await this._own(orgId, id);
+
+    const resolved = await this._commentsRepository.resolveReplying(
+      id,
+      status === 'REPLIED'
+        ? {
+            status,
+            repliedAt: comment.repliedAt ?? new Date(),
+            reason: null,
+            detail: null,
+          }
+        : {
+            status,
+            reason: 'network_error',
+            detail: 'marked failed by a member',
+          }
+    );
+    if (!resolved) {
+      throw new HttpException('This comment is not waiting for a result', 409);
+    }
+
+    return this._view(await this._own(orgId, id));
+  }
+
+  // The AI problems are data for the screen, not an HTTP error
+  async suggest(orgId: string, id: string) {
+    await this._own(orgId, id);
+
+    try {
+      return await this._commentsProcessorService.suggest(orgId, id);
+    } catch (err) {
+      console.log('[comments] suggest failed', err);
+      return { error: 'ai_error' as const };
+    }
+  }
+
+  // The comment of this organization, or 404
+  private async _own(orgId: string, id: string) {
+    const comment = await this._commentsRepository.get(orgId, id);
+    if (!comment) {
+      throw new HttpException('Comment not found', 404);
+    }
+
+    return comment;
+  }
+
+  private async _send(
+    orgId: string,
+    id: string,
+    text: string,
+    via: SocialCommentVia,
+    userId?: string
+  ) {
+    const result = await this._commentsNetworkService.send(
+      id,
+      text,
+      via,
+      userId
+    );
+    if (result === 'busy') {
+      throw new HttpException('This comment is already answered', 409);
+    }
+
+    const comment = await this._own(orgId, id);
+    if (result === 'failed') {
+      throw new HttpException(
+        comment.detail || 'The reply could not be sent',
+        HttpStatus.BAD_GATEWAY
+      );
+    }
+
+    return this._view(comment);
+  }
+
+  private _view(
+    comment: NonNullable<Awaited<ReturnType<CommentsRepository['get']>>>
+  ) {
+    return {
+      id: comment.id,
+      integrationId: comment.integrationId,
+      providerIdentifier: comment.integration.providerIdentifier,
+      channelName: comment.integration.name,
+      postUrl: comment.postUrl,
+      authorHandle: comment.authorHandle,
+      authorName: comment.authorName,
+      text: comment.text,
+      commentedAt: comment.commentedAt,
+      status: comment.status,
+      reason: comment.reason,
+      detail: comment.detail,
+      tone: comment.tone,
+      replyText: comment.replyText,
+      repliedVia: comment.repliedVia,
+      repliedBy: comment.repliedBy?.name ?? null,
+      repliedAt: comment.repliedAt,
+    };
   }
 
   // A run that already ended (or never started) is not an error
