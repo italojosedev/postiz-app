@@ -462,7 +462,7 @@ in-app notifications through `NotificationService`.
 ## 11. Prerequisites for C (owner: the user)
 
 - Meta app with Marketing API (`ads_management`, `ads_read`) approved in App Review.
-- Google Ads developer token (Basic/Standard access) and an OAuth client.
+- A Google Ads OAuth client in a Cloud project with Google Ads API access (Explorer, then Basic/Standard). Google sunset the developer token on 2026-09-09; access levels now belong to the Cloud project.
 - Stripe Connect platform account (read-only OAuth); Pagar.me and Mercado Pago credentials.
 - Telegram bot token and how a Postiz user links their Telegram account.
 

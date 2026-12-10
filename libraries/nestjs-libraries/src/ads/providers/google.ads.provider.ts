@@ -100,11 +100,12 @@ export class GoogleAdsProvider implements AdsProvider {
 
   constructor(private _openaiService: OpenaiService) {}
 
+  // Google sunset the developer token on 2026-09-09: API access now belongs
+  // to the Cloud project of the OAuth client, so the client is all it needs
   available() {
     return (
       !!process.env.GOOGLE_ADS_CLIENT_ID &&
-      !!process.env.GOOGLE_ADS_CLIENT_SECRET &&
-      !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN
+      !!process.env.GOOGLE_ADS_CLIENT_SECRET
     );
   }
 
@@ -164,9 +165,10 @@ export class GoogleAdsProvider implements AdsProvider {
       `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}${path}`,
       {
         method: body === undefined ? 'GET' : 'POST',
+        // No developer-token header: Google ignores it now and will start
+        // rejecting it in a later API version
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'developer-token': process.env.GOOGLE_ADS_DEVELOPER_TOKEN!,
           'Content-Type': 'application/json',
         },
         body: body === undefined ? undefined : JSON.stringify(body),
