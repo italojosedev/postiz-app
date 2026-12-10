@@ -1261,29 +1261,47 @@ export class InstagramProvider
         continue;
       }
 
-      calls++;
-      const { data: found = [] } = await (
-        await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${item.id}/comments?fields=id,text,timestamp,username,from&access_token=${accessToken}`
-        )
-      ).json();
+      let url:
+        | string
+        | undefined = `https://${type}/${META_GRAPH_API_VERSION}/${item.id}/comments?fields=id,text,timestamp,username,from&limit=50&access_token=${accessToken}`;
 
-      for (const comment of found) {
-        if (seen.has(comment.id) || !dayjs(comment.timestamp).isAfter(since)) {
-          continue;
+      // Follow the pages while every comment on one is new, bounded
+      for (let page = 0; url && page < 4; page++) {
+        calls++;
+        let body: any;
+        try {
+          body = await (await this.fetch(url)).json();
+        } catch (err) {
+          // One failing media must not block the channel, an auth error must
+          if (err instanceof BadBody) {
+            break;
+          }
+          throw err;
         }
 
-        comments.push({
-          externalId: comment.id,
-          externalPostId: item.id,
-          postUrl: item.permalink || null,
-          postText: item.caption || null,
-          authorExternalId: comment.from?.id || comment.username,
-          authorHandle: comment.username,
-          authorName: comment.username,
-          text: comment.text,
-          commentedAt: new Date(comment.timestamp),
-        });
+        const found = body.data || [];
+        const fresh = found.filter(
+          (comment: any) =>
+            !seen.has(comment.id) && dayjs(comment.timestamp).isAfter(since)
+        );
+        url =
+          found.length > 0 && fresh.length === found.length
+            ? body.paging?.next
+            : undefined;
+
+        for (const comment of fresh) {
+          comments.push({
+            externalId: comment.id,
+            externalPostId: item.id,
+            postUrl: item.permalink || null,
+            postText: item.caption || null,
+            authorExternalId: comment.from?.id || comment.username,
+            authorHandle: comment.username,
+            authorName: comment.username,
+            text: comment.text,
+            commentedAt: new Date(comment.timestamp),
+          });
+        }
       }
     }
 

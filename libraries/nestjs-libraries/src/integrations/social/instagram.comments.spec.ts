@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
 import { InstagramProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.provider';
+import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.standalone.provider';
 
 const json = (body: unknown, status = 200) =>
@@ -136,6 +137,96 @@ describe('Instagram comments', () => {
     expect(url).toContain('/c1/replies?message=Thanks%20%26%20welcome');
     expect(url).toContain('access_token=page-token');
     expect(init.method).toBe('POST');
+  });
+
+  it('instagram follows comment pages while they are all new', async () => {
+    const comment = (id: string, timestamp: string) => ({
+      id,
+      text: id,
+      timestamp,
+      username: 'Ana',
+      from: { id: 'u1' },
+    });
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/ig-1/media')) {
+        return json({ data: [{ id: 'm1', timestamp: recent }] });
+      }
+      if (url.includes('after=p2')) {
+        return json({
+          data: [
+            comment('c3', recent),
+            comment('c4', dayjs().subtract(3, 'day').toISOString()),
+          ],
+          paging: { next: 'https://graph.facebook.com/next?after=p3' },
+        });
+      }
+      return json({
+        data: [comment('c1', recent), comment('c2', recent)],
+        paging: { next: 'https://graph.facebook.com/next?after=p2' },
+      });
+    });
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since
+    );
+
+    expect(page.comments.map((c) => c.externalId)).toEqual(['c1', 'c2', 'c3']);
+    expect(page.calls).toBe(3);
+    expect(fetchMock.mock.calls[1][0]).toContain('limit=50');
+  });
+
+  it('one failing media is skipped and the others are still listed', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/ig-1/media')) {
+        return json({
+          data: [
+            { id: 'm1', timestamp: recent },
+            { id: 'm2', timestamp: recent },
+          ],
+        });
+      }
+      if (url.includes('/m1/comments')) {
+        return json({ error: { message: 'gone' } }, 400);
+      }
+      return json({
+        data: [
+          {
+            id: 'c9',
+            text: 'Hi',
+            timestamp: recent,
+            username: 'Ana',
+            from: { id: 'u1' },
+          },
+        ],
+      });
+    });
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since
+    );
+
+    expect(page.comments.map((c) => c.externalId)).toEqual(['c9']);
+    expect(page.calls).toBe(3);
+  });
+
+  it('an auth error on a media still throws', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({ data: [{ id: 'm1', timestamp: recent }] })
+        : json({ error: { message: 'expired' } }, 401)
+    );
+
+    await expect(
+      new InstagramProvider().listComments(integration, 'page-token', since)
+    ).rejects.toBeInstanceOf(RefreshToken);
+  });
+
+  it('the standalone provider polls every 10 minutes', () => {
+    expect(new InstagramStandaloneProvider().commentsPollMinutes).toBe(10);
   });
 
   it('the standalone provider uses graph.instagram.com', async () => {
