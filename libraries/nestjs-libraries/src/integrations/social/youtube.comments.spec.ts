@@ -25,7 +25,11 @@ import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abst
 
 const integration = { internalId: 'UC1' } as any;
 
-const thread = (id: string, publishedAt: string) => ({
+const thread = (
+  id: string,
+  publishedAt: string,
+  over: Record<string, unknown> = {}
+) => ({
   id,
   snippet: {
     videoId: 'vid1',
@@ -36,6 +40,7 @@ const thread = (id: string, publishedAt: string) => ({
         authorChannelId: { value: 'UCana' },
         textOriginal: `text ${id}`,
         publishedAt,
+        ...over,
       },
     },
   },
@@ -52,15 +57,15 @@ describe('YouTube comments', () => {
   const fresh = (minutes: number) =>
     now.subtract(minutes, 'minute').toISOString();
 
-  it('youtube lists threads of the channel and stops at a seen comment', async () => {
+  it('youtube skips seen and old threads but keeps scanning the page', async () => {
     threadsList.mockResolvedValue({
       data: {
         items: [
           thread('a', fresh(5)),
           thread('b', fresh(10)),
+          thread('old', dayjs().subtract(2, 'day').toISOString()),
           thread('c', fresh(20)),
         ],
-        nextPageToken: 'next',
       },
     });
 
@@ -91,8 +96,103 @@ describe('YouTube comments', () => {
         text: 'text a',
         commentedAt: new Date(fresh(5)),
       },
+      expect.objectContaining({ externalId: 'c', text: 'text c' }),
     ]);
     expect(page.calls).toBe(1);
+  });
+
+  it('youtube stops paging after a page with nothing fresh', async () => {
+    threadsList
+      .mockResolvedValueOnce({
+        data: { items: [thread('a', fresh(5))], nextPageToken: 'p2' },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          items: [
+            thread('b', fresh(10)),
+            thread('old', dayjs().subtract(2, 'day').toISOString()),
+          ],
+          nextPageToken: 'p3',
+        },
+      });
+
+    const page = await new YoutubeProvider().listComments(
+      integration,
+      'token',
+      since,
+      { seen: ['b'] }
+    );
+
+    expect(threadsList).toHaveBeenCalledTimes(2);
+    expect(page.comments.map((c) => c.externalId)).toEqual(['a']);
+    expect(page.calls).toBe(2);
+  });
+
+  it('youtube reads at most 4 pages', async () => {
+    let n = 0;
+    threadsList.mockImplementation(async () => {
+      n++;
+      return {
+        data: {
+          items: [thread(`t${n}`, fresh(n))],
+          nextPageToken: `p${n + 1}`,
+        },
+      };
+    });
+
+    const page = await new YoutubeProvider().listComments(
+      integration,
+      'token',
+      since
+    );
+
+    expect(threadsList).toHaveBeenCalledTimes(4);
+    expect(page.comments).toHaveLength(4);
+    expect(page.calls).toBe(4);
+  });
+
+  it('youtube falls back to textDisplay when textOriginal is missing', async () => {
+    threadsList.mockResolvedValue({
+      data: {
+        items: [
+          thread('a', fresh(5), {
+            textOriginal: undefined,
+            textDisplay: 'shown text',
+          }),
+          thread('b', fresh(6), { textOriginal: undefined }),
+        ],
+      },
+    });
+
+    const page = await new YoutubeProvider().listComments(
+      integration,
+      'token',
+      since
+    );
+
+    expect(page.comments.map((c) => c.text)).toEqual(['shown text', '']);
+  });
+
+  it('a missing or bad YOUTUBE_COMMENTS_DAILY_UNITS keeps 6000', () => {
+    const saved = process.env.YOUTUBE_COMMENTS_DAILY_UNITS;
+    try {
+      for (const value of [undefined, '', 'abc', '0', '-5']) {
+        if (value === undefined) {
+          delete process.env.YOUTUBE_COMMENTS_DAILY_UNITS;
+        } else {
+          process.env.YOUTUBE_COMMENTS_DAILY_UNITS = value;
+        }
+        expect(new YoutubeProvider().commentsQuota.dailyUnits).toBe(6000);
+      }
+      process.env.YOUTUBE_COMMENTS_DAILY_UNITS = '9000';
+      expect(new YoutubeProvider().commentsQuota.dailyUnits).toBe(9000);
+    } finally {
+      if (saved === undefined) {
+        delete process.env.YOUTUBE_COMMENTS_DAILY_UNITS;
+      } else {
+        process.env.YOUTUBE_COMMENTS_DAILY_UNITS = saved;
+      }
+    }
   });
 
   it('youtube counts one call per page', async () => {

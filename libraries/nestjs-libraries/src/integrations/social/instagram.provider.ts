@@ -1236,17 +1236,21 @@ export class InstagramProvider
     integration: Integration,
     token: string,
     since: Date,
-    cursor?: { seen?: string[] },
+    cursor?: { seen?: string[]; counts?: Record<string, number> },
     type = 'graph.facebook.com'
   ): Promise<SocialCommentsPage> {
     const [accessToken] = token.split('___');
     const seen = new Set<string>(cursor?.seen || []);
+    const known = cursor?.counts || {};
+    // The comments_count of each media of this list whose comments were read:
+    // a media with no comments, or the same count, makes no call next time
+    const counts: Record<string, number> = {};
     const oldestMedia = dayjs().subtract(14, 'day');
     let calls = 1;
 
     const { data: media = [] } = await (
       await this.fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${integration.internalId}/media?fields=id,caption,permalink,timestamp&limit=25&access_token=${accessToken}`
+        `https://${type}/${META_GRAPH_API_VERSION}/${integration.internalId}/media?fields=id,caption,permalink,timestamp,comments_count&limit=25&access_token=${accessToken}`
       )
     ).json();
 
@@ -1256,6 +1260,16 @@ export class InstagramProvider
         continue;
       }
 
+      const count = item.comments_count;
+      if (
+        typeof count === 'number' &&
+        (count === 0 || count === known[item.id])
+      ) {
+        counts[item.id] = count;
+        continue;
+      }
+
+      let failed = false;
       let url:
         | string
         | undefined = `https://${type}/${META_GRAPH_API_VERSION}/${item.id}/comments?fields=id,text,timestamp,username,from&limit=50&access_token=${accessToken}`;
@@ -1269,6 +1283,7 @@ export class InstagramProvider
         } catch (err) {
           // One failing media must not block the channel, an auth error must
           if (err instanceof BadBody) {
+            failed = true;
             break;
           }
           throw err;
@@ -1298,6 +1313,11 @@ export class InstagramProvider
           });
         }
       }
+
+      // a media that failed is read again on the next poll
+      if (typeof count === 'number' && !failed) {
+        counts[item.id] = count;
+      }
     }
 
     return {
@@ -1306,6 +1326,7 @@ export class InstagramProvider
         seen: [...seen, ...comments.map((comment) => comment.externalId)].slice(
           -500
         ),
+        counts,
       },
       calls,
     };

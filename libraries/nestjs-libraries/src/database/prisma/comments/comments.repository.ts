@@ -59,6 +59,7 @@ const COMMENT_VIEW = {
   repliedById: true,
   repliedAt: true,
   createdAt: true,
+  updatedAt: true,
   integration: {
     select: {
       id: true,
@@ -208,10 +209,22 @@ export class CommentsRepository {
     return count;
   }
 
+  // A NEW comment older than `before` waits for a member: the AI never answers
+  // a backlog, nor what was left when a monitor is switched on again
+  async pendOlderThan(monitorId: string, before: Date) {
+    const { count } = await this._comment.model.socialComment.updateMany({
+      where: { monitorId, status: 'NEW', commentedAt: { lt: before } },
+      data: { status: 'PENDING', reason: 'too_old' },
+    });
+
+    return count;
+  }
+
+  // The newest first, so a busy channel answers what was just written
   async newIds(monitorId: string, take: number) {
     const rows = await this._comment.model.socialComment.findMany({
       where: { monitorId, status: 'NEW' },
-      orderBy: { commentedAt: 'asc' },
+      orderBy: { commentedAt: 'desc' },
       take,
       select: { id: true },
     });
@@ -316,10 +329,11 @@ export class CommentsRepository {
     return count === 1;
   }
 
-  // A member settles a reply stuck in REPLYING. False means it moved on
-  async resolveReplying(id: string, data: CommentFinish) {
+  // A member settles a reply stuck in REPLYING since before `stuckBefore`.
+  // False means it moved on, or may still be on its way
+  async resolveReplying(id: string, stuckBefore: Date, data: CommentFinish) {
     const { count } = await this._comment.model.socialComment.updateMany({
-      where: { id, status: 'REPLYING' },
+      where: { id, status: 'REPLYING', updatedAt: { lt: stuckBefore } },
       data,
     });
 

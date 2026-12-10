@@ -11,6 +11,8 @@ import { normalizeHandle } from '@gitroom/nestjs-libraries/dtos/brand-hub/commen
 
 const BATCH = 30;
 const DEFAULT_WAIT_MINUTES = 10;
+// A comment older than this is not answered automatically
+const MAX_AGE_HOURS = 24;
 // AI errors a comment may have before it waits for a member
 const AI_FAILURES = 3;
 const COUNTER_TTL = 60 * 60 * 24 * 2;
@@ -60,11 +62,18 @@ export class CommentsProcessorService {
         .commentsPollMinutes ?? DEFAULT_WAIT_MINUTES;
 
     // A paused channel makes no call, so a reply could not go out either
+    if (paused) {
+      return { stop: false, commentIds: [], waitMinutes };
+    }
+
+    await this._commentsRepository.pendOlderThan(
+      monitorId,
+      new Date(Date.now() - MAX_AGE_HOURS * 60 * 60 * 1000)
+    );
+
     return {
       stop: false,
-      commentIds: paused
-        ? []
-        : await this._commentsRepository.newIds(monitorId, BATCH),
+      commentIds: await this._commentsRepository.newIds(monitorId, BATCH),
       waitMinutes,
     };
   }

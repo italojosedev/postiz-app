@@ -430,6 +430,52 @@ describe('comments processor', () => {
     expect(result.commentIds).toContain(id);
   });
 
+  it('poll moves a NEW comment older than a day to PENDING as too_old', async () => {
+    fx.providers.instagram.listComments.mockResolvedValue({
+      comments: [],
+      cursor: null,
+      calls: 1,
+    });
+    const old = await seed({
+      commentedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+    const fresh = await seed({
+      commentedAt: new Date(Date.now() - 23 * 60 * 60 * 1000),
+    });
+    const ignored = await seed({
+      status: 'SKIPPED',
+      commentedAt: new Date(Date.now() - 48 * 60 * 60 * 1000),
+    });
+
+    const result = await processor.poll(monitorId);
+
+    expect(result.commentIds).not.toContain(old);
+    expect(result.commentIds).toContain(fresh);
+    const r = await row(old);
+    expect([r.status, r.reason]).toEqual(['PENDING', 'too_old']);
+    expect((await row(fresh)).status).toBe('NEW');
+    expect((await row(ignored)).status).toBe('SKIPPED');
+  });
+
+  it('poll returns the newest NEW comments first', async () => {
+    fx.providers.instagram.listComments.mockResolvedValue({
+      comments: [],
+      cursor: null,
+      calls: 1,
+    });
+    const hoursAgo = (hours: number) =>
+      seed({ commentedAt: new Date(Date.now() - hours * 60 * 60 * 1000) });
+    const middle = await hoursAgo(2);
+    const oldest = await hoursAgo(3);
+    const newest = await hoursAgo(1);
+
+    const result = await processor.poll(monitorId);
+
+    expect(
+      result.commentIds.filter((id) => [middle, oldest, newest].includes(id))
+    ).toEqual([newest, middle, oldest]);
+  });
+
   it('poll keeps going on a disabled channel and returns no ids', async () => {
     await fx.prisma.integration.update({
       where: { id: fx.instagram },

@@ -230,7 +230,7 @@ export interface SocialProvider
   commentsQuota?: {
     listUnits: number; // Quota cost of one list request
     replyUnits: number; // Quota cost of one reply
-    dailyUnits: number; // Units a channel may spend per day
+    dailyUnits: number; // Units the whole instance may spend per day, shared by all its channels
     autoRepliesPerDay: number;
   };
   // The token cannot be refreshed and does not expire on its stored

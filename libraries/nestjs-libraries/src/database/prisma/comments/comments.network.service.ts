@@ -1,5 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import { Integration, SocialCommentVia } from '@prisma/client';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  Integration,
+  SocialCommentStatus,
+  SocialCommentVia,
+} from '@prisma/client';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
@@ -28,8 +32,19 @@ type Channel = Pick<Integration, 'id' | 'providerIdentifier'>;
 // The refresh gave nothing back: the channel needs the user
 class ChannelNeedsRefresh extends Error {}
 
+// A member or the MCP may answer a comment that waits, was skipped or failed.
+// The AI only takes a NEW one, so it never overrides a member's Ignore or a
+// failed manual reply
+const CLAIMABLE: Record<SocialCommentVia, SocialCommentStatus[]> = {
+  AUTO: ['NEW'],
+  APP: ['NEW', 'PENDING', 'SKIPPED', 'FAILED'],
+  MCP: ['NEW', 'PENDING', 'SKIPPED', 'FAILED'],
+};
+
 @Injectable()
 export class CommentsNetworkService {
+  private readonly _logger = new Logger(CommentsNetworkService.name);
+
   constructor(
     private _commentsRepository: CommentsRepository,
     private _integrationManager: IntegrationManager,
@@ -38,7 +53,9 @@ export class CommentsNetworkService {
   ) {}
 
   // New top-level comments of the channel since the monitor started. It makes
-  // no call, and says why, when the channel cannot be used right now
+  // no call, and says why, when the channel cannot be used right now. Any
+  // other failure pauses the channel as 'error' until the next tick instead of
+  // throwing, so a broken channel is not retried at once
   async fetchNew(
     monitorId: string
   ): Promise<{ stored: number; paused?: string }> {
@@ -84,15 +101,17 @@ export class CommentsNetworkService {
     }
 
     let page: Awaited<ReturnType<NonNullable<typeof provider.listComments>>>;
+    let listed = false;
     try {
-      page = await this._withToken(channel, provider, (token) =>
-        provider.listComments!(
+      page = await this._withToken(channel, provider, (token) => {
+        listed = true;
+        return provider.listComments!(
           channel,
           token,
           monitor.startedAt,
           monitor.cursor ?? undefined
-        )
-      );
+        );
+      });
     } catch (err) {
       if (err instanceof ChannelNeedsRefresh || err instanceof RefreshToken) {
         return pause('refresh_needed');
@@ -105,14 +124,33 @@ export class CommentsNetworkService {
             err.message
           );
         } catch (disconnectErr) {
-          console.log(
-            '[comments] could not disconnect the channel',
-            disconnectErr
+          this._logger.error(
+            `Monitor ${
+              monitor.id
+            } could not disconnect the channel: ${this._message(disconnectErr)}`
           );
         }
         return pause('refresh_needed');
       }
-      throw err;
+
+      this._logger.error(
+        `Monitor ${monitor.id} could not list the comments: ${this._message(
+          err
+        )}`
+      );
+      // at least one call went out, it counts against the quota
+      if (quota && listed) {
+        try {
+          await this.spend(channel.providerIdentifier, quota.listUnits);
+        } catch (spendErr) {
+          this._logger.error(
+            `Monitor ${monitor.id} could not count the call: ${this._message(
+              spendErr
+            )}`
+          );
+        }
+      }
+      return pause('error');
     }
 
     if (quota) {
@@ -122,18 +160,30 @@ export class CommentsNetworkService {
       );
     }
 
-    const postIds = await this._commentsRepository.postIdsByRelease(
-      channel.id,
-      [...new Set(page.comments.map((c) => c.externalPostId))]
-    );
-    const stored = await this._commentsRepository.storeNew(
-      monitor,
-      page.comments,
-      postIds
-    );
-    await this._commentsRepository.finishPoll(monitor.id, page.cursor ?? null);
+    try {
+      const postIds = await this._commentsRepository.postIdsByRelease(
+        channel.id,
+        [...new Set(page.comments.map((c) => c.externalPostId))]
+      );
+      const stored = await this._commentsRepository.storeNew(
+        monitor,
+        page.comments,
+        postIds
+      );
+      await this._commentsRepository.finishPoll(
+        monitor.id,
+        page.cursor ?? null
+      );
 
-    return { stored };
+      return { stored };
+    } catch (err) {
+      this._logger.error(
+        `Monitor ${monitor.id} could not store the comments: ${this._message(
+          err
+        )}`
+      );
+      return pause('error');
+    }
   }
 
   // The claim comes first: a doubled call, or a member and the AI at the same
@@ -152,7 +202,7 @@ export class CommentsNetworkService {
 
     const claimed = await this._commentsRepository.claim(
       commentId,
-      ['NEW', 'PENDING', 'SKIPPED', 'FAILED'],
+      CLAIMABLE[via],
       text,
       via,
       userId
@@ -191,7 +241,11 @@ export class CommentsNetworkService {
           detail: this._message(err),
         });
       } catch (writeErr) {
-        console.log('[comments] could not record the failure', writeErr);
+        this._logger.error(
+          `Comment ${commentId} could not record the failure: ${this._message(
+            writeErr
+          )}`
+        );
       }
 
       return 'failed';
@@ -211,7 +265,9 @@ export class CommentsNetworkService {
         await this._incr(this._hourKey(channel.id), 1);
       }
     } catch (err) {
-      console.log('[comments] could not count the reply', err);
+      this._logger.error(
+        `Comment ${commentId} could not count the reply: ${this._message(err)}`
+      );
     }
 
     const replied = {
@@ -229,7 +285,11 @@ export class CommentsNetworkService {
         await this._commentsRepository.finish(commentId, replied);
       } catch (err) {
         // The row stays REPLYING: a member marks it from the screen
-        console.log('[comments] a sent reply could not be recorded', err);
+        this._logger.error(
+          `Comment ${commentId} was sent but could not be recorded: ${this._message(
+            err
+          )}`
+        );
       }
     }
 

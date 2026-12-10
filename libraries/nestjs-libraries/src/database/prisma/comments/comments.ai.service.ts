@@ -48,7 +48,7 @@ const LINK_LIKE = [
 ];
 
 const SYSTEM_PROMPT = `You write the replies of a brand to the comments on its social media posts, and you classify each comment.
-Use the brand context below for the voice, the positioning and the products. Follow the reply rules below.
+Use the brand context below for the voice, the positioning and the products. Follow the reply rules below and the "Comment replies" section of the brand context.
 Reply in the language of the comment. A reply is short, friendly and at most ${MAX_REPLY_LENGTH} characters, written as the brand, in the first person.
 Set "tone" to the tone of the comment: ${COMMENT_TONES.join(
   ', '
@@ -82,6 +82,8 @@ export class CommentsAiService {
       return 'no_key';
     }
 
+    // The brand context has the reply rules too ("Comment replies"), with the
+    // instructions: they are not repeated below, so the key pays for them once
     const brand = await this._brandContextService.buildForAgent(orgId);
     const client = new OpenAI({
       apiKey: openAi.apiKey,
@@ -106,7 +108,6 @@ Scope: ${
                 ? 'the brand only answers questions and requests'
                 : 'the brand answers every comment it can'
             }
-${input.rules.instructionsMd}
 
 # Brand context
 ${brand ?? 'The brand has no context yet.'}`,

@@ -3083,6 +3083,7 @@ model SocialComment {
 
   @@unique([integrationId, externalId])
   @@index([organizationId, status, commentedAt])
+  @@index([organizationId, commentedAt])
   @@index([monitorId, status])
   @@index([repliedById])
 }

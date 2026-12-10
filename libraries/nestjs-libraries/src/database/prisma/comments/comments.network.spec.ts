@@ -12,6 +12,7 @@ import {
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
+import { Logger } from '@nestjs/common';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
   Disconnect,
@@ -252,7 +253,9 @@ describe('comments network service', () => {
       fx.providers.instagram.listComments.mockRejectedValue(
         new Disconnect('instagram', '{}', '', 'gone')
       );
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
 
       const result = await fx.network.fetchNew(monitorId);
       log.mockRestore();
@@ -281,6 +284,96 @@ describe('comments network service', () => {
       expect(
         await count(`comments:units:${fx.youtubeIdentifier}:${ptDay()}`)
       ).toBe(3 * QUOTA.listUnits);
+    });
+
+    it('a provider error pauses as error, counts the call and does not throw', async () => {
+      const monitorId = await fx.monitorFor(fx.youtube);
+      fx.providers[fx.youtubeIdentifier].listComments.mockRejectedValue(
+        new Error('quota exceeded')
+      );
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await fx.network.fetchNew(monitorId);
+      const logged = log.mock.calls.length;
+      log.mockRestore();
+
+      expect(result).toEqual({ stored: 0, paused: 'error' });
+      expect(logged).toBeGreaterThan(0);
+      expect(
+        await count(`comments:units:${fx.youtubeIdentifier}:${ptDay()}`)
+      ).toBe(QUOTA.listUnits);
+      expect((await fx.repository.monitor(monitorId))?.pausedReason).toBe(
+        'error'
+      );
+    });
+
+    it('a later successful poll clears the error pause', async () => {
+      const monitorId = await fx.monitorFor(fx.youtube);
+      fx.providers[fx.youtubeIdentifier].listComments
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce({
+          comments: [item('c1')],
+          cursor: null,
+          calls: 1,
+        });
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const failed = await fx.network.fetchNew(monitorId);
+      const recovered = await fx.network.fetchNew(monitorId);
+      log.mockRestore();
+
+      expect(failed).toEqual({ stored: 0, paused: 'error' });
+      expect(recovered).toEqual({ stored: 1 });
+      expect((await fx.repository.monitor(monitorId))?.pausedReason).toBeNull();
+    });
+
+    it('a counter error after a failed list is only logged', async () => {
+      const monitorId = await fx.monitorFor(fx.youtube);
+      fx.providers[fx.youtubeIdentifier].listComments.mockRejectedValue(
+        new Error('boom')
+      );
+      const spend = vi
+        .spyOn(fx.network, 'spend')
+        .mockRejectedValue(new Error('redis down'));
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await fx.network.fetchNew(monitorId);
+      const spent = spend.mock.calls.length;
+      spend.mockRestore();
+      log.mockRestore();
+
+      expect(result).toEqual({ stored: 0, paused: 'error' });
+      expect(spent).toBe(1);
+    });
+
+    it('a storage error pauses as error and does not throw', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      fx.providers.instagram.listComments.mockResolvedValue({
+        comments: [item('c1')],
+        cursor: null,
+        calls: 1,
+      });
+      const store = vi
+        .spyOn(fx.repository, 'storeNew')
+        .mockRejectedValue(new Error('db blip'));
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await fx.network.fetchNew(monitorId);
+      store.mockRestore();
+      log.mockRestore();
+
+      expect(result).toEqual({ stored: 0, paused: 'error' });
+      expect((await fx.repository.monitor(monitorId))?.pausedReason).toBe(
+        'error'
+      );
     });
 
     it('over the instance units the YouTube poll makes no call', async () => {
@@ -338,6 +431,26 @@ describe('comments network service', () => {
       expect(row?.reason).toBe('network_error');
       expect(row?.detail).toBe('platform said no');
       expect(row?.repliedVia).toBe('AUTO');
+    });
+
+    it('an automatic reply only claims a NEW comment', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      fx.providers.instagram.replyToComment.mockResolvedValue({
+        replyExternalId: 'r1',
+      });
+
+      for (const status of ['SKIPPED', 'FAILED', 'PENDING'] as const) {
+        const id = await fx.seedComment(fx.instagram, monitorId);
+        await fx.prisma.socialComment.update({
+          where: { id },
+          data: { status },
+        });
+
+        expect(await fx.network.send(id, 'Thanks!', 'AUTO')).toBe('busy');
+        const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+        expect(row?.status).toBe(status);
+      }
+      expect(fx.providers.instagram.replyToComment).not.toHaveBeenCalled();
     });
 
     it('the hourly cap stops automatic replies at 30', async () => {
@@ -416,7 +529,9 @@ describe('comments network service', () => {
       const finish = vi
         .spyOn(fx.repository, 'finish')
         .mockRejectedValue(new Error('db blip'));
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
 
       const result = await fx.network.send(id, 'Thanks!', 'APP');
       const calls = [...finish.mock.calls];
@@ -441,7 +556,9 @@ describe('comments network service', () => {
       const finish = vi
         .spyOn(fx.repository, 'finish')
         .mockRejectedValue(new Error('db blip'));
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const log = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
 
       const result = await fx.network.send(id, 'Thanks!', 'APP');
       finish.mockRestore();

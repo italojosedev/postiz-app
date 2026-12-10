@@ -281,6 +281,31 @@ describe('comments ai service', () => {
       );
     });
 
+    it('the reply instructions reach the prompt exactly once', async () => {
+      const instructions = 'Always sign the reply as Ana from the shop.';
+      getOpenAi.mockResolvedValue({
+        apiKey: 'sk-own',
+        model: 'm',
+        custom: true,
+      });
+      // the brand context carries the reply rules of the Brand Hub
+      buildForAgent.mockResolvedValue(
+        `# Shop: brand context\n\n## Comment replies\n\n- Answer: every comment\n\n${instructions}\n`
+      );
+      openAiConstructor.mockImplementation(function () {
+        return { chat: { completions: { parse } } };
+      });
+
+      await service.answer('org', {
+        postText: null,
+        comment: 'hi',
+        rules: { ...DEFAULT_COMMENT_REPLY_RULES, instructionsMd: instructions },
+        mode: 'auto',
+      });
+
+      expect(system().split(instructions)).toHaveLength(2);
+    });
+
     it('a refusal ends as no_reply', async () => {
       answerOf({ parsed: null, refusal: 'I cannot help with that' });
       expect(await ask('auto')).toMatchObject({ tone: null, reply: null });

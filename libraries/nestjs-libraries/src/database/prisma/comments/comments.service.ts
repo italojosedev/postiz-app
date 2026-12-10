@@ -16,6 +16,9 @@ import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.sear
 
 const workflowIdOf = (monitorId: string) => `comments_channel_${monitorId}`;
 
+// A reply may still be on its way before this, so a member cannot settle it
+const REPLYING_STUCK_MINUTES = 10;
+
 @Injectable()
 export class CommentsService {
   private readonly _logger = new Logger(CommentsService.name);
@@ -220,12 +223,17 @@ export class CommentsService {
   }
 
   // A reply that went out but could not be recorded stays REPLYING until a
-  // member says how it ended
+  // member says how it ended, once it is clearly not still being sent: a
+  // reply marked failed in flight and retried would go out twice
   async resolve(orgId: string, id: string, status: 'REPLIED' | 'FAILED') {
     const comment = await this._own(orgId, id);
+    if (comment.status !== 'REPLYING') {
+      throw new HttpException('This comment is not waiting for a result', 409);
+    }
 
     const resolved = await this._commentsRepository.resolveReplying(
       id,
+      new Date(Date.now() - REPLYING_STUCK_MINUTES * 60 * 1000),
       status === 'REPLIED'
         ? {
             status,
@@ -240,7 +248,7 @@ export class CommentsService {
           }
     );
     if (!resolved) {
-      throw new HttpException('This comment is not waiting for a result', 409);
+      throw new HttpException('This reply is still being sent', 409);
     }
 
     return this._view(await this._own(orgId, id));
@@ -317,6 +325,7 @@ export class CommentsService {
       repliedVia: comment.repliedVia,
       repliedBy: comment.repliedBy?.name ?? null,
       repliedAt: comment.repliedAt,
+      updatedAt: comment.updatedAt,
     };
   }
 

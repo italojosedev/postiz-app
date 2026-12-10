@@ -58,6 +58,13 @@ const clientAndYoutube = () => {
   return { client, youtube, oauth2, youtubeAnalytics };
 };
 
+// The comment units this instance may spend per day on YouTube: a missing,
+// non-numeric or non-positive value keeps the default
+const commentsDailyUnits = () => {
+  const units = Number(process.env.YOUTUBE_COMMENTS_DAILY_UNITS);
+  return Number.isFinite(units) && units > 0 ? units : 6000;
+};
+
 @Rules(
   [
     'YouTube must have on video attachment, it cannot be empty.',
@@ -71,7 +78,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   commentsQuota = {
     listUnits: 1,
     replyUnits: 50,
-    dailyUnits: Number(process.env.YOUTUBE_COMMENTS_DAILY_UNITS || 6000),
+    dailyUnits: commentsDailyUnits(),
     autoRepliesPerDay: 20,
   };
   name = 'YouTube';
@@ -1141,8 +1148,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     const comments: SocialCommentsPage['comments'] = [];
     let pageToken: string | undefined = undefined;
     let calls = 0;
-    let reachedKnown = false;
 
+    // A comment held for review keeps its first date once approved, so it can
+    // come after known ones: every page is read whole, and the next one only
+    // while this one had something new, bounded
     try {
       do {
         calls++;
@@ -1154,14 +1163,16 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           pageToken,
         });
 
+        let fresh = 0;
         for (const thread of data.items || []) {
           const comment = thread.snippet.topLevelComment;
           const publishedAt = new Date(comment.snippet.publishedAt);
           if (seen.has(comment.id) || publishedAt <= since) {
-            reachedKnown = true;
-            break;
+            continue;
           }
 
+          fresh++;
+          seen.add(comment.id);
           comments.push({
             externalId: comment.id,
             externalPostId: thread.snippet.videoId,
@@ -1173,12 +1184,14 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
               ''
             ),
             authorName: comment.snippet.authorDisplayName || '',
-            text: comment.snippet.textOriginal,
+            // only the author of the comment is sure to get textOriginal
+            text:
+              comment.snippet.textOriginal ?? comment.snippet.textDisplay ?? '',
             commentedAt: publishedAt,
           });
         }
 
-        pageToken = reachedKnown ? undefined : data.nextPageToken;
+        pageToken = fresh > 0 && calls < 4 ? data.nextPageToken : undefined;
       } while (pageToken);
     } catch (err: any) {
       this.throwIfExpired(err);

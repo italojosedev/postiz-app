@@ -89,7 +89,7 @@ describe('Instagram comments', () => {
     const urls = fetchMock.mock.calls.map((c) => c[0] as string);
     expect(urls[0]).toContain('https://graph.facebook.com/');
     expect(urls[0]).toContain(
-      '/ig-1/media?fields=id,caption,permalink,timestamp&limit=25'
+      '/ig-1/media?fields=id,caption,permalink,timestamp,comments_count&limit=25'
     );
     expect(urls[1]).toContain(
       '/m1/comments?fields=id,text,timestamp,username,from'
@@ -177,13 +177,69 @@ describe('Instagram comments', () => {
     expect(fetchMock.mock.calls[1][0]).toContain('limit=50');
   });
 
+  it('instagram makes no comments call for a media whose count did not change', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({
+            data: [
+              { id: 'm1', timestamp: recent, comments_count: 2 },
+              { id: 'm2', timestamp: recent, comments_count: 0 },
+            ],
+          })
+        : json({ data: [] })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      { seen: ['c1'], counts: { m1: 2 } }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(page.calls).toBe(1);
+    expect(page.cursor).toEqual({ seen: ['c1'], counts: { m1: 2, m2: 0 } });
+  });
+
+  it('instagram reads the comments of a media whose count changed', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({ data: [{ id: 'm1', timestamp: recent, comments_count: 3 }] })
+        : json({
+            data: [
+              {
+                id: 'c5',
+                text: 'New',
+                timestamp: recent,
+                username: 'Ana',
+                from: { id: 'u1' },
+              },
+            ],
+          })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      { seen: ['c1'], counts: { m1: 2, gone: 5 } }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toContain('/m1/comments');
+    expect(page.comments.map((c) => c.externalId)).toEqual(['c5']);
+    expect(page.calls).toBe(2);
+    // only the media of this list are kept
+    expect(page.cursor.counts).toEqual({ m1: 3 });
+  });
+
   it('one failing media is skipped and the others are still listed', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url.includes('/ig-1/media')) {
         return json({
           data: [
-            { id: 'm1', timestamp: recent },
-            { id: 'm2', timestamp: recent },
+            { id: 'm1', timestamp: recent, comments_count: 1 },
+            { id: 'm2', timestamp: recent, comments_count: 1 },
           ],
         });
       }
@@ -211,6 +267,8 @@ describe('Instagram comments', () => {
 
     expect(page.comments.map((c) => c.externalId)).toEqual(['c9']);
     expect(page.calls).toBe(3);
+    // the failing media is read again on the next poll
+    expect(page.cursor.counts).toEqual({ m2: 1 });
   });
 
   it('an auth error on a media still throws', async () => {

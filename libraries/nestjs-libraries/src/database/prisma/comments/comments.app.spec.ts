@@ -334,13 +334,15 @@ describe('comments api', () => {
   });
 
   it('resolve only from REPLYING', async () => {
-    const replied = await seed({ status: 'REPLYING' });
-    const failed = await seed({ status: 'REPLYING' });
+    const stuck = new Date(Date.now() - 11 * 60 * 1000);
+    const replied = await seed({ status: 'REPLYING', updatedAt: stuck });
+    const failed = await seed({ status: 'REPLYING', updatedAt: stuck });
     const waiting = await seed();
 
     const a = await service.resolve(fx.orgId, replied, 'REPLIED');
     expect(a.status).toBe('REPLIED');
     expect(a.repliedAt).not.toBeNull();
+    expect(a.updatedAt).toBeInstanceOf(Date);
 
     const b = await service.resolve(fx.orgId, failed, 'FAILED');
     expect(b.status).toBe('FAILED');
@@ -351,6 +353,34 @@ describe('comments api', () => {
       (await statusOf(service.resolve(fx.orgId, waiting, 'REPLIED'))).status
     ).toBe(409);
     expect((await row(waiting)).status).toBe('NEW');
+  });
+
+  it('a reply that is still being sent cannot be resolved yet', async () => {
+    const sending = await seed({
+      status: 'REPLYING',
+      updatedAt: new Date(Date.now() - 9 * 60 * 1000),
+    });
+
+    for (const status of ['REPLIED', 'FAILED'] as const) {
+      expect(
+        await statusOf(service.resolve(fx.orgId, sending, status))
+      ).toEqual({ status: 409, message: 'This reply is still being sent' });
+    }
+    expect((await row(sending)).status).toBe('REPLYING');
+  });
+
+  it('the claim of a send restarts the wait before a member can resolve', async () => {
+    const id = await seed({
+      status: 'FAILED',
+      updatedAt: new Date(Date.now() - 60 * 60 * 1000),
+    });
+
+    expect(await fx.repository.claim(id, ['FAILED'], 'Hi', 'APP')).toBe(true);
+
+    expect(
+      (await statusOf(service.resolve(fx.orgId, id, 'FAILED'))).status
+    ).toBe(409);
+    expect((await row(id)).status).toBe('REPLYING');
   });
 
   it('suggest answers with the text or the error as data', async () => {
