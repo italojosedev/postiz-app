@@ -53,6 +53,7 @@ export interface CommentView {
   repliedVia: 'AUTO' | 'APP' | 'MCP' | null;
   repliedBy: string | null;
   repliedAt: string | null;
+  updatedAt: string;
 }
 
 export interface CommentsPage {
@@ -117,7 +118,11 @@ export const useCommentActions = () => {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       const json = await response.json().catch(() => undefined);
-      await refresh();
+      // a failed refresh never turns the action into a failure: the list
+      // catches up on its next revalidation
+      try {
+        await refresh();
+      } catch (err) {}
       if (!response.ok) {
         const message = json?.message;
         return {

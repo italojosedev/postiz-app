@@ -75,8 +75,12 @@ const comment = (over: Record<string, any> = {}) => ({
   repliedVia: null,
   repliedBy: null,
   repliedAt: null,
+  updatedAt: new Date().toISOString(),
   ...over,
 });
+
+const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60 * 1000).toISOString();
 
 const setPage = (comments: any[], hasMore = false, page = 0) => {
   state.pages[`comments-list-page=${page}`] = { comments, hasMore };
@@ -121,11 +125,32 @@ describe('CommentsComponent', () => {
         reason: 'tone',
         tone: 'offensive',
       }),
+      comment({
+        id: 'c',
+        authorHandle: 'ana',
+        status: 'SKIPPED',
+        reason: 'tone',
+        tone: 'positive',
+      }),
+      comment({ id: 'd', authorHandle: 'bia', reason: 'too_old' }),
     ]);
     render(<CommentsComponent />);
     expect(screen.getByText('@maria')).toBeTruthy();
     expect(screen.getByText('Replied by the AI')).toBeTruthy();
-    expect(screen.getByText('Skipped: Offensive tone')).toBeTruthy();
+    expect(screen.getByText('Skipped: offensive tone')).toBeTruthy();
+    // a tone that cannot be skipped has no label: the generic text, never the code
+    expect(screen.getByText('Skipped by tone')).toBeTruthy();
+    expect(
+      screen.getByText('Waiting: too old for an automatic reply')
+    ).toBeTruthy();
+  });
+
+  it('a channel paused by an error says so', () => {
+    state.monitors.channels[0].pausedReason = 'error';
+    render(<CommentsComponent />);
+    expect(
+      screen.getByText('Could not read the comments, trying again')
+    ).toBeTruthy();
   });
 
   it('only admins can switch a channel', () => {
@@ -220,8 +245,15 @@ describe('CommentsComponent', () => {
     expect(state.mutate).toHaveBeenCalled();
   });
 
+  it('a REPLYING row being sent shows no buttons', () => {
+    setPage([comment({ status: 'REPLYING', updatedAt: minutesAgo(9) })]);
+    render(<CommentsComponent />);
+    expect(screen.getByText('Sending…')).toBeTruthy();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
   it('a stuck REPLYING row offers mark replied/failed', async () => {
-    setPage([comment({ status: 'REPLYING' })]);
+    setPage([comment({ status: 'REPLYING', updatedAt: minutesAgo(11) })]);
     render(<CommentsComponent />);
     expect(screen.queryByText('Reply')).toBeNull();
     expect(button('Mark failed')).toBeTruthy();
@@ -234,11 +266,48 @@ describe('CommentsComponent', () => {
     });
   });
 
-  it('a failed row offers retry and reply', () => {
+  it('a failed row offers retry, reply and ignore', async () => {
     setPage([comment({ status: 'FAILED', reason: 'network_error' })]);
     render(<CommentsComponent />);
     expect(button('Retry')).toBeTruthy();
     expect(button('Reply')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(button('Ignore'));
+    });
+    expect(state.fetch).toHaveBeenCalledWith('/comments/c1/ignore', {
+      method: 'POST',
+    });
+  });
+
+  it('the reply box closes when the comment gets answered meanwhile', () => {
+    const { rerender } = render(<CommentsComponent />);
+    fireEvent.click(button('Reply'));
+    expect(screen.getByLabelText('Reply')).toBeTruthy();
+
+    setPage([
+      comment({ status: 'REPLIED', repliedVia: 'AUTO', replyText: 'Oi!' }),
+    ]);
+    rerender(<CommentsComponent />);
+
+    expect(screen.queryByLabelText('Reply')).toBeNull();
+    expect(screen.getByText('↳ Oi!')).toBeTruthy();
+  });
+
+  it('a failed refresh does not turn a sent reply into a failure', async () => {
+    state.mutate = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    render(<CommentsComponent />);
+    fireEvent.click(button('Reply'));
+    fireEvent.change(screen.getByLabelText('Reply'), {
+      target: { value: 'Oi Maria!' },
+    });
+    await act(async () => {
+      fireEvent.click(button('Send reply'));
+    });
+    expect(state.mutate).toHaveBeenCalled();
+    expect(state.toast).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Reply')).toBeNull();
   });
 
   it('disables suggest without an own AI key', () => {

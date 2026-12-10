@@ -11,13 +11,15 @@ import {
   useBrandExport,
   useBrandPermissions,
 } from '@gitroom/frontend/components/brand-hub/brand-hub.hooks';
-import { Switch } from '@gitroom/frontend/components/brand-hub/brand.products';
+import { Switch } from '@gitroom/frontend/components/ui/switch.component';
 import { BrandChipsInput } from '@gitroom/frontend/components/brand-hub/brand.chips.input';
 import { useCommentMonitors } from '@gitroom/frontend/components/comments/comments.hooks';
 import {
   CommentScope,
   CommentTone,
   MAX_BLOCKED_ENTRIES,
+  MAX_EMAIL_LENGTH,
+  MAX_HANDLE_LENGTH,
   MAX_INSTRUCTIONS_LENGTH,
   normalizeHandle,
   SKIPPABLE_TONES,
@@ -271,6 +273,7 @@ export const BrandCommentReplies: FC<{
             }
             editable={editable}
             max={MAX_BLOCKED_ENTRIES}
+            maxLength={MAX_HANDLE_LENGTH}
             commaAdds={true}
             normalize={normalizeHandle}
             hint={t(
@@ -291,6 +294,7 @@ export const BrandCommentReplies: FC<{
             onChange={(blockedEmails) => setEdited({ ...form, blockedEmails })}
             editable={editable}
             max={MAX_BLOCKED_ENTRIES}
+            maxLength={MAX_EMAIL_LENGTH}
             commaAdds={true}
             normalize={normalizeEmail}
             hint={t(

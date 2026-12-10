@@ -6,7 +6,7 @@ import { Button } from '@gitroom/react/form/button';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
-import { Switch } from '@gitroom/frontend/components/brand-hub/brand.products';
+import { Switch } from '@gitroom/frontend/components/ui/switch.component';
 import { CommentRow } from '@gitroom/frontend/components/comments/comment.row';
 import {
   CommentFilters,
@@ -90,6 +90,10 @@ export const CommentsComponent: FC = () => {
       'Channel setup is not finished'
     ),
     daily_limit: t('comments_pause_daily_limit', 'Daily limit reached'),
+    error: t(
+      'comments_pause_error',
+      'Could not read the comments, trying again'
+    ),
   };
 
   const changeFilters = (next: CommentFilters) => {

@@ -354,19 +354,19 @@ No topo ficam os canais que aceitam comentários, cada um com um interruptor, e 
 
 O monitoramento vem desligado. Só administradores mexem nos interruptores. Ao ligar um canal, o Postiz passa a buscar os comentários novos dali em diante (os comentários antigos não entram). O Instagram é consultado a cada 10 minutos e o YouTube a cada 30. Ao desligar, o canal deixa de ser consultado. Uma organização com todos os canais desligados não faz nenhuma chamada.
 
-Se um canal está ligado mas parado, o motivo aparece ao lado do interruptor: canal desativado, reconexão necessária, configuração do canal inacabada ou limite diário atingido.
+Se um canal está ligado mas parado, o motivo aparece ao lado do interruptor: canal desativado, reconexão necessária, configuração do canal inacabada, limite diário atingido ou erro ao ler os comentários (o Postiz tenta de novo na consulta seguinte).
 
 ## Status
 
 | Status | O que significa |
 |---|---|
 | **Novo / Aguardando** | O comentário chegou e ainda não foi tratado |
-| **Enviando a resposta** | A resposta está sendo enviada. Se ficar assim por muito tempo, use **Marcar respondido** ou **Marcar falhou** |
+| **Enviando a resposta** | A resposta está sendo enviada. Se ficar assim por mais de 10 minutos, aparecem **Marcar respondido** e **Marcar falhou** |
 | **Respondido** | Respondido pela IA, por um membro ou pelo MCP |
 | **Pulado** | Não foi respondido, com o motivo na linha |
-| **Falhou** | A resposta não foi enviada. Use **Tentar de novo** ou **Responder** |
+| **Falhou** | A resposta não foi enviada. Use **Tentar de novo**, **Responder** ou **Ignorar** |
 
-Motivos de um comentário pulado ou parado: comentário da própria conta, perfil bloqueado, resposta automática desligada, sem chave de IA, limite de respostas atingido, tom (ofensivo, spam, ironia, reclamação ou assunto sensível), fora do escopo, a IA não respondeu, resposta da IA inválida, ignorado por um membro, erro de rede ou erro da IA.
+Motivos de um comentário pulado ou parado: comentário da própria conta, perfil bloqueado, resposta automática desligada, sem chave de IA, limite de respostas atingido, tom (ofensivo, spam, ironia, reclamação ou assunto sensível), fora do escopo, a IA não respondeu, resposta da IA inválida, ignorado por um membro, erro de rede, erro da IA ou antigo demais (a IA só responde sozinha a comentários das últimas 24 horas; os mais antigos ficam aguardando um membro).
 
 ## Responder, sugerir e ignorar
 

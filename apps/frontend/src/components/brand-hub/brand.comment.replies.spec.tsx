@@ -173,6 +173,13 @@ describe('BrandCommentReplies', () => {
     expect(handlesInput().value).toBe('');
   });
 
+  it('a blocked handle or e-mail cannot be longer than the server allows', () => {
+    renderTab();
+
+    expect(handlesInput().maxLength).toBe(100);
+    expect(emailsInput().maxLength).toBe(254);
+  });
+
   it('the e-mail list shows it is not used yet', () => {
     renderTab();
 

@@ -23,6 +23,7 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
+import { Switch } from '@gitroom/frontend/components/ui/switch.component';
 import {
   ASSET_MAX_BYTES,
   AssetKind,
@@ -244,37 +245,6 @@ const ErrorText: FC<{ message?: string }> = ({ message }) =>
   message ? (
     <div className="text-[12px] text-red-400 leading-[1.4]">{message}</div>
   ) : null;
-
-export const Switch: FC<{
-  checked: boolean;
-  label: string;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}> = ({ checked, label, disabled, onChange }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={label}
-    disabled={disabled}
-    onClick={(e) => {
-      e.stopPropagation();
-      onChange(!checked);
-    }}
-    className={clsx(
-      'relative shrink-0 w-[36px] h-[20px] rounded-full transition-colors',
-      checked ? 'bg-btnPrimary' : 'bg-newColColor border border-newBorder',
-      disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-    )}
-  >
-    <span
-      className={clsx(
-        'absolute top-1/2 -translate-y-1/2 w-[14px] h-[14px] rounded-full bg-white transition-all',
-        checked ? 'start-[19px]' : 'start-[2px]'
-      )}
-    />
-  </button>
-);
 
 // Click to choose files, or drop them on it
 const FilesChooser: FC<{

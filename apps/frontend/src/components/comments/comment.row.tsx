@@ -15,6 +15,9 @@ import {
 dayjs.extend(relativeTime);
 
 const MAX_REPLY_LENGTH = 2200;
+// Before this a reply may still be on its way, and the server refuses to
+// settle it
+const REPLYING_STUCK_MINUTES = 10;
 
 const useReasonLabels = (): Record<string, string> => {
   const t = useT();
@@ -36,17 +39,19 @@ const useReasonLabels = (): Record<string, string> => {
     ignored: t('comments_reason_ignored', 'ignored'),
     network_error: t('comments_reason_network_error', 'network error'),
     ai_error: t('comments_reason_ai_error', 'AI error'),
+    too_old: t('comments_reason_too_old', 'too old for an automatic reply'),
   };
 };
 
-const useToneLabels = (): Record<string, string> => {
+// The reason of a comment skipped for one of the tones a brand can skip
+const useToneReasons = (): Record<string, string> => {
   const t = useT();
   return {
-    complaint: t('brand_comment_tone_complaint', 'Complaint'),
-    offensive: t('brand_comment_tone_offensive', 'Offensive'),
-    spam: t('brand_comment_tone_spam', 'Spam'),
-    sarcasm: t('brand_comment_tone_sarcasm', 'Sarcasm'),
-    sensitive: t('brand_comment_tone_sensitive', 'Sensitive subject'),
+    complaint: t('comments_reason_tone_complaint', 'complaint'),
+    offensive: t('comments_reason_tone_offensive', 'offensive tone'),
+    spam: t('comments_reason_tone_spam', 'spam'),
+    sarcasm: t('comments_reason_tone_sarcasm', 'sarcasm'),
+    sensitive: t('comments_reason_tone_sensitive', 'sensitive subject'),
   };
 };
 
@@ -84,7 +89,7 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
   const toaster = useToaster();
   const actions = useCommentActions();
   const reasons = useReasonLabels();
-  const tones = useToneLabels();
+  const toneReasons = useToneReasons();
   const suggestErrors = useSuggestErrors();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(comment.replyText ?? '');
@@ -92,10 +97,7 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
 
   const reasonLabel = () => {
     if (comment.reason === 'tone') {
-      const tone = comment.tone ?? '';
-      return t('comments_reason_tone', '{{tone}} tone', {
-        tone: tones[tone] ?? tone,
-      });
+      return toneReasons[comment.tone ?? ''] ?? '';
     }
     return comment.reason ? reasons[comment.reason] ?? comment.reason : '';
   };
@@ -115,6 +117,10 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
             })
           : t('comments_status_replied', 'Replied');
       case 'SKIPPED':
+        // a tone the brand cannot skip has no reason text of its own
+        if (comment.reason === 'tone' && !toneReasons[comment.tone ?? '']) {
+          return t('comments_status_skipped_tone', 'Skipped by tone');
+        }
         return t('comments_status_skipped', 'Skipped: {{reason}}', {
           reason: reasonLabel(),
         });
@@ -190,7 +196,15 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
   const status = comment.status;
   const canReply = status !== 'REPLIED' && status !== 'REPLYING';
   const canSuggest = status !== 'FAILED' && canReply;
-  const canIgnore = status === 'NEW' || status === 'PENDING';
+  const canIgnore =
+    status === 'NEW' || status === 'PENDING' || status === 'FAILED';
+  // an answer that lands meanwhile closes the reply box
+  const editing = open && canReply;
+  const stuck =
+    status === 'REPLYING' &&
+    dayjs(comment.updatedAt).isBefore(
+      dayjs().subtract(REPLYING_STUCK_MINUTES, 'minute')
+    );
 
   return (
     <div className="flex flex-col gap-[8px] border-b border-newBorder px-[16px] py-[12px]">
@@ -221,12 +235,12 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
           {statusLabel()}
         </div>
       </div>
-      {comment.replyText && !open && (
+      {comment.replyText && !editing && (
         <div className="ps-[12px] text-[13px] text-newTextColor/80 whitespace-pre-wrap break-words">
           ↳ {comment.replyText}
         </div>
       )}
-      {open && (
+      {editing && (
         <div className="flex flex-col gap-[8px]">
           <textarea
             aria-label={t('comments_reply', 'Reply')}
@@ -306,7 +320,12 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
             {t('comments_ignore', 'Ignore')}
           </Button>
         )}
-        {status === 'REPLYING' && (
+        {status === 'REPLYING' && !stuck && (
+          <span className="text-[13px] text-newTextColor/60">
+            {t('comments_sending', 'Sending…')}
+          </span>
+        )}
+        {stuck && (
           <>
             <Button
               secondary={true}
