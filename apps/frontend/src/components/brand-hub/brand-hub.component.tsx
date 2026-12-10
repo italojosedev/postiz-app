@@ -18,6 +18,7 @@ import { BrandContextExport } from '@gitroom/frontend/components/brand-hub/brand
 import { BrandVisualIdentity } from '@gitroom/frontend/components/brand-hub/brand.visual.identity';
 import { BrandAudience } from '@gitroom/frontend/components/brand-hub/brand.audience';
 import { BrandProducts } from '@gitroom/frontend/components/brand-hub/brand.products';
+import { BrandCommentReplies } from '@gitroom/frontend/components/brand-hub/brand.comment.replies';
 import { BrandEditors } from '@gitroom/frontend/components/brand-hub/brand.editors';
 import { useBrandPermissions } from '@gitroom/frontend/components/brand-hub/brand-hub.hooks';
 
@@ -27,6 +28,7 @@ type BrandTab =
   | 'positioning'
   | 'audience'
   | 'products'
+  | 'comment-replies'
   | 'context-export'
   | 'brand-editors';
 
@@ -49,6 +51,10 @@ export const BrandHubComponent: FC = () => {
         { tab: 'positioning', label: t('brand_positioning', 'Positioning') },
         { tab: 'audience', label: t('brand_audience_tab', 'Audience') },
         { tab: 'products', label: t('brand_products', 'Products') },
+        {
+          tab: 'comment-replies',
+          label: t('brand_comment_replies_tab', 'Comment replies'),
+        },
         {
           tab: 'context-export',
           label: t('brand_context_export', 'Context Export'),
@@ -214,6 +220,8 @@ export const BrandHubComponent: FC = () => {
           <BrandAudience key={tab} onDirtyChange={setDirty} />
         ) : tab === 'products' ? (
           <BrandProducts key={tab} onDirtyChange={setDirty} />
+        ) : tab === 'comment-replies' ? (
+          <BrandCommentReplies key={tab} onDirtyChange={setDirty} />
         ) : tab === 'context-export' ? (
           <BrandContextExport onOpenTab={switchTab} />
         ) : tab === 'brand-editors' && canManageEditors ? (

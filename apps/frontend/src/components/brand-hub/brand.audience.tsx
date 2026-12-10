@@ -1,9 +1,9 @@
 'use client';
 
 import React, { FC, useCallback, useEffect, useState } from 'react';
-import clsx from 'clsx';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Button } from '@gitroom/react/form/button';
+import { BrandChipsInput } from '@gitroom/frontend/components/brand-hub/brand.chips.input';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
@@ -39,7 +39,7 @@ export const BrandAudience: FC<{
   const { data, mutate } = useBrandDna();
   const { data: permissions } = useBrandPermissions();
   const [edited, setEdited] = useState<AudienceForm | null>(null);
-  const [draft, setDraft] = useState('');
+  const [resetKey, setResetKey] = useState(0);
   const [saving, setSaving] = useState(false);
 
   const audience = data?.audience;
@@ -67,18 +67,6 @@ export const BrandAudience: FC<{
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty]);
-
-  const add = useCallback(() => {
-    const label = draft.trim().slice(0, MAX_AUDIENCE_INTEREST_LENGTH);
-    if (
-      label &&
-      form.interests.length < MAX_AUDIENCE_INTERESTS &&
-      !form.interests.some((i) => i.toLowerCase() === label.toLowerCase())
-    ) {
-      setEdited({ ...form, interests: [...form.interests, label] });
-    }
-    setDraft('');
-  }, [draft, form]);
 
   const save = useCallback(async () => {
     setSaving(true);
@@ -119,7 +107,7 @@ export const BrandAudience: FC<{
 
   const discard = useCallback(() => {
     setEdited(null);
-    setDraft('');
+    setResetKey((key) => key + 1);
   }, []);
 
   // an error body is cached as data too, editing it would overwrite the
@@ -213,62 +201,20 @@ export const BrandAudience: FC<{
           <label htmlFor="brand-audience-interest" className="text-[14px]">
             {t('brand_audience_interests', 'Interests')}
           </label>
-          <div className="flex gap-[8px]">
-            <input
-              id="brand-audience-interest"
-              className={inputClass}
-              value={draft}
-              readOnly={!editable}
-              maxLength={MAX_AUDIENCE_INTEREST_LENGTH}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  add();
-                }
-              }}
-            />
-            {editable && (
-              <button
-                type="button"
-                onClick={add}
-                className="rounded-[8px] bg-btnSimple px-[14px] text-[13px]"
-              >
-                {t('brand_audience_add', 'Add')}
-              </button>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-[6px]">
-            {form.interests.map((interest) => (
-              <span
-                key={interest}
-                className="flex items-center gap-[6px] rounded-full bg-btnSimple px-[10px] py-[3px] text-[13px]"
-              >
-                {interest}
-                {editable && (
-                  <button
-                    type="button"
-                    aria-label={t('brand_audience_remove', 'Remove')}
-                    onClick={() =>
-                      setEdited({
-                        ...form,
-                        interests: form.interests.filter((i) => i !== interest),
-                      })
-                    }
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
-          </div>
-          <div className={clsx('text-[12px] text-textItemBlur')}>
-            {t(
+          <BrandChipsInput
+            key={resetKey}
+            id="brand-audience-interest"
+            values={form.interests}
+            onChange={(interests) => setEdited({ ...form, interests })}
+            editable={editable}
+            max={MAX_AUDIENCE_INTERESTS}
+            maxLength={MAX_AUDIENCE_INTEREST_LENGTH}
+            hint={t(
               'brand_audience_interests_hint',
               'Up to {{count}} interests. Press Enter to add one.',
               { count: MAX_AUDIENCE_INTERESTS }
             )}
-          </div>
+          />
         </div>
       </div>
     </div>

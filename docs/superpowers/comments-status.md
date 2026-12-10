@@ -16,7 +16,7 @@ Last update: 2026-12-10
 | 5   | Workflow, monitors, channel deletion                | Done    | see `git log` |
 | 6   | Comments API                                        | Done    | see `git log` |
 | 7   | MCP tools                                           | Done    | see `git log` |
-| 8   | Brand Hub tab                                       | Pending |               |
+| 8   | Brand Hub tab                                       | Done    | see `git log` |
 | 9   | Comments screen, menu, help                         | Pending |               |
 
 ## Waiting on the user
