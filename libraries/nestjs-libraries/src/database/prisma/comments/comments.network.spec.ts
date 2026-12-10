@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import {
   afterAll,
+  vi,
   afterEach,
   beforeAll,
   beforeEach,
@@ -12,7 +13,10 @@ import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  Disconnect,
+  RefreshToken,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { SocialCommentItem } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import {
   CommentsFixture,
@@ -242,6 +246,28 @@ describe('comments network service', () => {
       );
     });
 
+    it('a disconnect pauses the monitor even when disconnecting fails', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      fx.disconnectChannel.mockRejectedValue(new Error('mail down'));
+      fx.providers.instagram.listComments.mockRejectedValue(
+        new Disconnect('instagram', '{}', '', 'gone')
+      );
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      const result = await fx.network.fetchNew(monitorId);
+      log.mockRestore();
+
+      expect(result).toEqual({ stored: 0, paused: 'refresh_needed' });
+      expect(fx.disconnectChannel).toHaveBeenCalledWith(
+        fx.orgId,
+        expect.objectContaining({ id: fx.instagram }),
+        'gone'
+      );
+      expect((await fx.repository.monitor(monitorId))?.pausedReason).toBe(
+        'refresh_needed'
+      );
+    });
+
     it('spends the list units of every call on a provider with a quota', async () => {
       const monitorId = await fx.monitorFor(fx.youtube);
       fx.providers[fx.youtubeIdentifier].listComments.mockResolvedValue({
@@ -377,6 +403,53 @@ describe('comments network service', () => {
       // a member reply does not use the automatic budget
       expect(await count(`comments:auto:${fx.youtube}:${ptDay()}`)).toBe(0);
       expect(await count(`comments:hour:${fx.youtube}:${utcHour()}`)).toBe(0);
+    });
+  });
+
+  describe('send bookkeeping', () => {
+    it('a DB error after a live reply never records FAILED', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      const id = await fx.seedComment(fx.instagram, monitorId);
+      fx.providers.instagram.replyToComment.mockResolvedValue({
+        replyExternalId: 'r1',
+      });
+      const finish = vi
+        .spyOn(fx.repository, 'finish')
+        .mockRejectedValue(new Error('db blip'));
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      const result = await fx.network.send(id, 'Thanks!', 'APP');
+      const calls = [...finish.mock.calls];
+      finish.mockRestore();
+      log.mockRestore();
+
+      expect(result).toBe('replied');
+      expect(calls).toHaveLength(2);
+      for (const call of calls) {
+        expect((call[1] as any).status).toBe('REPLIED');
+      }
+      const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+      expect(row?.status).toBe('REPLYING');
+    });
+
+    it('a DB error while recording a failure leaves REPLYING and does not throw', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      const id = await fx.seedComment(fx.instagram, monitorId);
+      fx.providers.instagram.replyToComment.mockRejectedValue(
+        new Error('platform said no')
+      );
+      const finish = vi
+        .spyOn(fx.repository, 'finish')
+        .mockRejectedValue(new Error('db blip'));
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      const result = await fx.network.send(id, 'Thanks!', 'APP');
+      finish.mockRestore();
+      log.mockRestore();
+
+      expect(result).toBe('failed');
+      const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+      expect(row?.status).toBe('REPLYING');
     });
   });
 

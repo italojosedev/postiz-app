@@ -98,10 +98,18 @@ export class CommentsNetworkService {
         return pause('refresh_needed');
       }
       if (err instanceof Disconnect) {
-        await this._integrationService.disconnectChannel(
-          channel.organizationId,
-          channel
-        );
+        try {
+          await this._integrationService.disconnectChannel(
+            channel.organizationId,
+            channel,
+            err.message
+          );
+        } catch (disconnectErr) {
+          console.log(
+            '[comments] could not disconnect the channel',
+            disconnectErr
+          );
+        }
         return pause('refresh_needed');
       }
       throw err;
@@ -153,63 +161,79 @@ export class CommentsNetworkService {
       return 'busy';
     }
 
+    let channel: Awaited<ReturnType<CommentsRepository['channel']>>;
+    let provider: SocialProvider;
+    let replyExternalId: string;
     try {
-      const channel = await this._commentsRepository.channel(
-        comment.integrationId
-      );
+      channel = await this._commentsRepository.channel(comment.integrationId);
       if (!channel) {
         throw new Error('The channel does not exist anymore');
       }
 
-      const provider = this._integrationManager.getSocialIntegration(
+      provider = this._integrationManager.getSocialIntegration(
         channel.providerIdentifier
       );
       if (!provider.replyToComment) {
         throw new Error('The channel cannot reply to comments');
       }
 
-      const { replyExternalId } = await this._withToken(
-        channel,
-        provider,
-        (token) =>
-          provider.replyToComment!(channel, token, comment.externalId, text)
-      );
-
-      // The reply is out: a counter that fails to move must not undo it
-      try {
-        if (provider.commentsQuota) {
-          await this.spend(
-            channel.providerIdentifier,
-            provider.commentsQuota.replyUnits
-          );
-        }
-        if (via === 'AUTO') {
-          await this._incr(this._autoKey(channel.id), 1);
-          await this._incr(this._hourKey(channel.id), 1);
-        }
-      } catch (err) {
-        console.log(err);
-      }
-
-      await this._commentsRepository.finish(commentId, {
-        status: 'REPLIED',
-        replyExternalId,
-        repliedVia: via,
-        repliedAt: new Date(),
-        reason: null,
-        detail: null,
-      });
-
-      return 'replied';
+      const sent = channel;
+      ({ replyExternalId } = await this._withToken(sent, provider, (token) =>
+        provider.replyToComment!(sent, token, comment.externalId, text)
+      ));
     } catch (err) {
-      await this._commentsRepository.finish(commentId, {
-        status: 'FAILED',
-        reason: 'network_error',
-        detail: this._message(err),
-      });
+      // Nothing went out. If this write fails too the row stays REPLYING,
+      // which no automatic path claims again
+      try {
+        await this._commentsRepository.finish(commentId, {
+          status: 'FAILED',
+          reason: 'network_error',
+          detail: this._message(err),
+        });
+      } catch (writeErr) {
+        console.log('[comments] could not record the failure', writeErr);
+      }
 
       return 'failed';
     }
+
+    // The reply is live from here on: nothing below may write FAILED. A
+    // counter that fails to move must not undo it
+    try {
+      if (provider.commentsQuota) {
+        await this.spend(
+          channel.providerIdentifier,
+          provider.commentsQuota.replyUnits
+        );
+      }
+      if (via === 'AUTO') {
+        await this._incr(this._autoKey(channel.id), 1);
+        await this._incr(this._hourKey(channel.id), 1);
+      }
+    } catch (err) {
+      console.log('[comments] could not count the reply', err);
+    }
+
+    const replied = {
+      status: 'REPLIED' as const,
+      replyExternalId,
+      repliedVia: via,
+      repliedAt: new Date(),
+      reason: null as string | null,
+      detail: null as string | null,
+    };
+    try {
+      await this._commentsRepository.finish(commentId, replied);
+    } catch {
+      try {
+        await this._commentsRepository.finish(commentId, replied);
+      } catch (err) {
+        // The row stays REPLYING: a member marks it from the screen
+        console.log('[comments] a sent reply could not be recorded', err);
+      }
+    }
+
+    return 'replied';
   }
 
   // Whether one more automatic reply is allowed. It only reads: send moves
