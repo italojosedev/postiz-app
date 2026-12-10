@@ -146,8 +146,33 @@ describe('comments ai service', () => {
     'https:\\\\1572395042/x',
     'https:1572395042/x',
     'https://shop.com/land\u200bing',
+    'Visite evil.\u0915\u0949\u092e/x',
+    'evil.\u092d\u093e\u0930\u0924',
   ])('validReply refuses every link that is not a landing page: %s', (text) => {
     expect(service.validReply(text, ['https://shop.com/landing'])).toBe(false);
+  });
+
+  it.each([
+    'Veja https://linktr.ee/brand_',
+    'Siga https://www.instagram.com/brand_',
+    'https://www.youtube.com/@brand_',
+    'https://linktr.ee/brand__',
+    'https://linktr.ee/brand._',
+    'https://brand.co\u24c2',
+    'https://brand.co\u24c2\ufe0f',
+    'https://brand.co\u24c2!',
+    'https://brand.ca\u24c2',
+    'https://brand.mo\u2139',
+  ])('validReply refuses a landing glued to what changes it: %s', (text) => {
+    const landing = [
+      'https://linktr.ee/brand',
+      'https://www.instagram.com/brand',
+      'https://www.youtube.com/@brand',
+      'https://brand.co',
+      'https://brand.ca',
+      'https://brand.mo',
+    ];
+    expect(service.validReply(text, landing)).toBe(false);
   });
 
   it.each(
@@ -200,6 +225,7 @@ describe('comments ai service', () => {
     '谢谢你的支持。欢迎再来！',
     'ありがとうございます。またお待ちしております！',
     'Awww. Obrigada!',
+    '[Loja Oficial 🛍️](https://shop.com/landing).',
   ])('validReply allows the landing pages in every wrapping: %s', (text) => {
     const landing = [
       'https://shop.com/landing',

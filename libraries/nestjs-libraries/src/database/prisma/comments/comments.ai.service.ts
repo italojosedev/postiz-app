@@ -29,7 +29,7 @@ export interface CommentAiAnswer {
 // it and the punctuation or emojis after it
 const LEADING = /^[([{<"'«“‘*_~]+/u;
 const TRAILING =
-  /[.,;:!?)\]}>"'»”’…*_~\p{Extended_Pictographic}\uFE0F\u200D]+$/u;
+  /[.,;:!?)\]}>"'»”’…*~\p{Extended_Pictographic}\uFE0F\u200D]+$/u;
 
 // Any other word must not look like a link. Dot-like separators include the
 // full-width forms the URL parser turns into dots
@@ -38,7 +38,7 @@ const LABEL = '[\\p{L}\\p{N}\\p{M}-]';
 const LINK_LIKE = [
   /[a-z][a-z0-9+.-]*:\/\/|https?:|\/\/\S/i,
   new RegExp(`(?<!\\p{L})www(?:${DOT}|。)`, 'iu'),
-  new RegExp(`${LABEL}+${DOT}(?:xn--|\\p{L}{2})`, 'iu'),
+  new RegExp(`${LABEL}+${DOT}(?:xn--|\\p{L}\\p{M}*\\p{L})`, 'iu'),
   // 。 ends sentences in Chinese and Japanese: it only joins ASCII labels
   new RegExp(
     `(?<!${LABEL})[a-z0-9-]+。(?:xn--|[a-z]{2})[a-z0-9-]*(?!${LABEL})`,
@@ -174,9 +174,12 @@ COMMENT>>>`,
     // a markdown link keeps only its target; its text is checked as any text
     const link = word.lastIndexOf('](');
     const target = link < 0 ? 0 : link + 2;
-    const core = word.slice(target).replace(LEADING, '').replace(TRAILING, '');
+    const rest = word.slice(target).replace(LEADING, '');
+    const core = rest.replace(TRAILING, '');
+    // a pictograph such as Ⓜ folds into a letter that changes the host
+    const tail = rest.slice(core.length).normalize('NFKC');
 
-    return allowed.has(core)
+    return allowed.has(core) && !/[\p{L}\p{N}]/u.test(tail)
       ? !this._linkLike(word.slice(0, target))
       : !this._linkLike(word);
   }
