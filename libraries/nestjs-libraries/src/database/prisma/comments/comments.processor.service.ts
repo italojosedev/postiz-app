@@ -6,10 +6,15 @@ import { CommentsAiService } from '@gitroom/nestjs-libraries/database/prisma/com
 import { BrandHubService } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.service';
 import { BrandHubRepository } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand-hub.repository';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { normalizeHandle } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
 
 const BATCH = 30;
 const DEFAULT_WAIT_MINUTES = 10;
+// AI errors a comment may have before it waits for a member
+const AI_FAILURES = 3;
+const COUNTER_TTL = 60 * 60 * 24 * 2;
+const DETAIL_MAX = 500;
 
 @Injectable()
 export class CommentsProcessorService {
@@ -30,7 +35,7 @@ export class CommentsProcessorService {
     const stop = { stop: true, commentIds: [] as string[], waitMinutes: 0 };
 
     const monitor = await this._commentsRepository.monitor(monitorId);
-    if (!monitor?.enabled) {
+    if (!monitor) {
       return stop;
     }
 
@@ -42,6 +47,10 @@ export class CommentsProcessorService {
         monitor.organizationId,
         [monitor.integrationId]
       );
+      return stop;
+    }
+
+    if (!monitor.enabled) {
       return stop;
     }
 
@@ -60,8 +69,9 @@ export class CommentsProcessorService {
     };
   }
 
-  // The rules of the Brand, in order. An AI error leaves the comment NEW so
-  // the next tick tries again
+  // The rules of the Brand, in order. Every outcome is written only while the
+  // comment is still NEW, so a reply that landed meanwhile is never overwritten.
+  // An AI error leaves the comment NEW for the next tick, up to a few times
   async process(commentId: string): Promise<void> {
     const comment = await this._commentsRepository.forProcessing(commentId);
     if (!comment || comment.status !== 'NEW') {
@@ -69,11 +79,17 @@ export class CommentsProcessorService {
     }
 
     const { integration } = comment;
-    const done = (status: SocialCommentStatus, reason: string, tone?: string) =>
-      this._commentsRepository.finish(commentId, {
+    const done = (
+      status: SocialCommentStatus,
+      reason: string,
+      tone?: string,
+      detail?: string
+    ) =>
+      this._commentsRepository.finishIfNew(commentId, {
         status,
         reason,
         ...(tone ? { tone } : {}),
+        ...(detail ? { detail } : {}),
       });
 
     const handle = normalizeHandle(comment.authorHandle ?? '');
@@ -110,9 +126,11 @@ export class CommentsProcessorService {
         postText: comment.postText,
         comment: comment.text,
         rules,
+        mode: 'auto',
       });
     } catch (err) {
       console.log('[comments] the AI could not answer a comment', err);
+      await this._aiFailed(commentId, err, done);
       return;
     }
 
@@ -147,7 +165,9 @@ export class CommentsProcessorService {
       return;
     }
 
-    await this._commentsRepository.finish(commentId, { tone });
+    if (!(await this._commentsRepository.finishIfNew(commentId, { tone }))) {
+      return;
+    }
     await this._commentsNetworkService.send(commentId, reply.trim(), 'AUTO');
   }
 
@@ -175,6 +195,7 @@ export class CommentsProcessorService {
       postText: comment.postText,
       comment: comment.text,
       rules,
+      mode: 'suggest',
     });
     if (answer === 'no_key') {
       return { error: 'no_ai_key' };
@@ -191,6 +212,33 @@ export class CommentsProcessorService {
     }
 
     return { text: answer.reply.trim() };
+  }
+
+  // The failure is counted per comment. The third one stops the retries: a
+  // revoked key or a model without structured output would starve the channel
+  private async _aiFailed(
+    commentId: string,
+    err: unknown,
+    done: (
+      status: SocialCommentStatus,
+      reason: string,
+      tone?: string,
+      detail?: string
+    ) => Promise<boolean>
+  ) {
+    const key = `comments:ai-fail:${commentId}`;
+    const failures = await ioRedis.incrby(key, 1);
+    await ioRedis.expire(key, COUNTER_TTL);
+
+    if (failures >= AI_FAILURES) {
+      const message = err instanceof Error ? err.message : String(err);
+      await done(
+        'PENDING',
+        'ai_error',
+        undefined,
+        message.slice(0, DETAIL_MAX)
+      );
+    }
   }
 
   private _blocked(blockedHandles: string[], handle: string) {

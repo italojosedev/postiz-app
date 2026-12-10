@@ -19,6 +19,7 @@ import {
   CommentTone,
   DEFAULT_COMMENT_REPLY_RULES,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 
 describe('comments processor', () => {
@@ -205,11 +206,75 @@ describe('comments processor', () => {
   });
 
   it('a failing AI call leaves the comment NEW', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     answer.mockRejectedValue(new Error('timeout'));
     const id = await seed();
+    await ioRedis.del(`comments:ai-fail:${id}`);
     await expect(processor.process(id)).resolves.toBeUndefined();
 
     expect((await row(id)).status).toBe('NEW');
+    expect(log.mock.calls[0][0]).toContain('[comments]');
+    log.mockRestore();
+  });
+
+  it('the third AI failure leaves the comment pending as ai_error', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    answer.mockRejectedValue(new Error('invalid api key'));
+    const id = await seed();
+    await ioRedis.del(`comments:ai-fail:${id}`);
+
+    await processor.process(id);
+    await processor.process(id);
+    expect((await row(id)).status).toBe('NEW');
+    await processor.process(id);
+    log.mockRestore();
+
+    const r = await row(id);
+    expect([r.status, r.reason, r.detail]).toEqual([
+      'PENDING',
+      'ai_error',
+      'invalid api key',
+    ]);
+    await ioRedis.del(`comments:ai-fail:${id}`);
+  });
+
+  it('a member reply during the AI call is never overwritten', async () => {
+    const id = await seed();
+    answer.mockImplementation(async () => {
+      await fx.prisma.socialComment.update({
+        where: { id },
+        data: { status: 'REPLIED', replyText: 'by a member' },
+      });
+      return {
+        tone: 'spam',
+        isQuestionOrRequest: false,
+        reply: null,
+      };
+    });
+    await processor.process(id);
+
+    const r = await row(id);
+    expect([r.status, r.reason, r.replyText]).toEqual([
+      'REPLIED',
+      null,
+      'by a member',
+    ]);
+    expect(fx.providers.instagram.replyToComment).not.toHaveBeenCalled();
+  });
+
+  it('a reply that lands before the budget write stays REPLIED', async () => {
+    const id = await seed();
+    vi.spyOn(fx.network, 'autoBudget').mockImplementation(async () => {
+      await fx.prisma.socialComment.update({
+        where: { id },
+        data: { status: 'REPLIED' },
+      });
+      return false;
+    });
+    await processor.process(id);
+
+    const r = await row(id);
+    expect([r.status, r.reason]).toEqual(['REPLIED', null]);
   });
 
   it('a valid reply is sent as AUTO', async () => {
@@ -296,11 +361,40 @@ describe('comments processor', () => {
       where: { id: monitorId },
       data: { enabled: false },
     });
-    expect((await processor.poll(monitorId)).stop).toBe(true);
-    await fx.prisma.commentMonitor.update({
-      where: { id: monitorId },
-      data: { enabled: true },
+    try {
+      expect((await processor.poll(monitorId)).stop).toBe(true);
+    } finally {
+      await fx.prisma.commentMonitor.update({
+        where: { id: monitorId },
+        data: { enabled: true },
+      });
+    }
+  });
+
+  it('a deleted channel with a disabled monitor still removes its rows', async () => {
+    const gone = await fx.prisma.integration.create({
+      data: {
+        organizationId: fx.orgId,
+        internalId: 'gone-2',
+        name: 'Gone',
+        providerIdentifier: 'instagram',
+        type: 'social',
+        token: 't',
+        deletedAt: new Date(),
+      },
+      select: { id: true },
     });
+    const goneMonitor = await fx.monitorFor(gone.id);
+    await fx.prisma.commentMonitor.update({
+      where: { id: goneMonitor },
+      data: { enabled: false },
+    });
+    await fx.seedComment(gone.id, goneMonitor);
+
+    expect((await processor.poll(goneMonitor)).stop).toBe(true);
+    expect(
+      await fx.prisma.socialComment.count({ where: { integrationId: gone.id } })
+    ).toBe(0);
   });
 
   it('poll fetches, returns the NEW ids and the provider interval', async () => {

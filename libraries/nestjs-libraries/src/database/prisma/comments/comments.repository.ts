@@ -278,6 +278,18 @@ export class CommentsRepository {
     });
   }
 
+  // Writes an outcome only while the comment is still NEW, mirroring claim: a
+  // member's reply or an overlapping run is never overwritten. False means the
+  // row moved on
+  async finishIfNew(id: string, data: CommentFinish) {
+    const { count } = await this._comment.model.socialComment.updateMany({
+      where: { id, status: 'NEW' },
+      data,
+    });
+
+    return count === 1;
+  }
+
   async deleteForIntegrations(orgId: string, integrationIds: string[]) {
     if (!integrationIds.length) {
       return;
