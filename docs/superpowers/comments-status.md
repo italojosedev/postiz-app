@@ -19,12 +19,13 @@ Last update: 2026-12-10
 | 8   | Brand Hub tab                                       | Done    | see `git log` |
 | 9   | Comments screen, menu, help                         | Done    | see `git log` |
 
+Merged into `dev` on 2026-12-10 (fast-forward to `4c9d57db`).
+
 ## Waiting on the user
 
 - QA with a real Instagram channel and a real YouTube channel.
 - `db push` on production (`pnpm run prisma-db-push`) before the feature ships.
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
-- Merge into `dev`.
 
 ## Decisions
 
