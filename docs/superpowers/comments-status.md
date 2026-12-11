@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-09-comment-replies-design.md`. Plan:
 `docs/superpowers/plans/2026-12-09-comment-replies.md`. Updated as each task finishes.
 
-Last update: 2026-12-10
+Last update: 2026-12-11
 
 ## Tasks
 
@@ -22,9 +22,14 @@ Last update: 2026-12-10
 ## Waiting on the user
 
 - QA with a real Instagram channel and a real YouTube channel.
-- `db push` on production (`pnpm run prisma-db-push`) before the feature ships.
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
-- Merge into `dev`.
+
+## Release
+
+- Shipped on 2026-12-11 with PR #6 (`dev` into `main`, merge commit `60ddb4b1`), together with the
+  draft posts in Approvals (see `approvals-drafts-status.md`). The "Deploy to Fly" run ended in
+  success; the app runs `prisma db push` when it boots, which creates the new tables.
+- Not checked in production: that a monitor can be turned on and a comment read (it needs the QA above).
 
 ## Decisions
 
