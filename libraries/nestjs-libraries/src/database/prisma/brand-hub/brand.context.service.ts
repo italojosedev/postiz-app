@@ -166,6 +166,31 @@ const demote = (markdown: string, levels: number) => {
   );
 };
 
+// The comment reply rules as the Agent reads them. The block lists are never
+// rendered: they are applied by the code, not by the model
+const commentRepliesBlock = (snapshot: BrandSnapshot) => {
+  const rules = snapshot.commentReplies!;
+  const lines = [
+    `- Automatic replies: ${rules.autoReply ? 'on' : 'off'}`,
+    `- Answer: ${
+      rules.scope === 'questions'
+        ? 'only questions and requests'
+        : 'every comment'
+    }`,
+  ];
+
+  if (rules.skipTones.length) {
+    lines.push(
+      `- Do not answer comments whose tone is: ${rules.skipTones.join(', ')}`
+    );
+  }
+
+  return [
+    lines.join('\n'),
+    ...(rules.instructionsMd.trim() ? [demote(rules.instructionsMd, 2)] : []),
+  ].join('\n\n');
+};
+
 // The ### block of each Active Product: its name on one line, the description
 // that cannot start a heading, the Value Proposition under it, then its assets
 // in upload order
@@ -269,6 +294,10 @@ export class BrandContextService {
       blocks.push('## Products', ...productBlocks(snapshot));
     }
 
+    if (snapshot.commentReplies) {
+      blocks.push('## Comment replies', commentRepliesBlock(snapshot));
+    }
+
     return blocks.join('\n\n') + '\n';
   }
 
@@ -299,6 +328,7 @@ export class BrandContextService {
         products: snapshot.products.length
           ? { count: snapshot.products.length }
           : null,
+        commentReplies: !!snapshot.commentReplies,
       },
     };
   }

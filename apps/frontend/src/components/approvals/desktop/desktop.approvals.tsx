@@ -13,6 +13,8 @@ import {
   CampaignDecisionResult,
   CampaignStatus,
   CampaignView,
+  DraftApprovalItem,
+  DraftApprovalResult,
   isAdApprovalsKey,
   useAdApprovalDecision,
   useAdApprovals,
@@ -20,6 +22,8 @@ import {
   useCampaignCounts,
   useCampaignDecision,
   useCampaigns,
+  useDraftApprovalDecision,
+  useDraftApprovals,
   useRenderWaitingCampaigns,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
@@ -30,6 +34,7 @@ import { CampaignTable } from '@gitroom/frontend/components/approvals/desktop/ca
 import {
   AdPanel,
   CampaignPanel,
+  DraftPanel,
   PanelAction,
 } from '@gitroom/frontend/components/approvals/desktop/campaign.panel';
 import {
@@ -40,6 +45,15 @@ import {
   adPassCopy,
   useAdOutcome,
 } from '@gitroom/frontend/components/approvals/ad.approval';
+import {
+  DraftConfirm,
+  DraftGesture,
+  draftConfirmCopy,
+  draftGesture,
+  draftHref,
+  draftLate,
+  useDraftOutcome,
+} from '@gitroom/frontend/components/approvals/draft.approval';
 import { PassReasons } from '@gitroom/frontend/components/approvals/mobile/pass.sheet';
 import { ReworkForm } from '@gitroom/frontend/components/approvals/mobile/rework.sheet';
 
@@ -133,6 +147,8 @@ export const DesktopApprovals: FC = () => {
   const decisions = useCampaignDecision();
   const adDecisions = useAdApprovalDecision();
   const adOutcome = useAdOutcome();
+  const draftDecisions = useDraftApprovalDecision();
+  const draftOutcome = useDraftOutcome();
   const [tab, setTab] = useState<CampaignStatus>('AWAITING');
   const [unchecked, setUnchecked] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
@@ -157,6 +173,10 @@ export const DesktopApprovals: FC = () => {
   const { data: adData, mutate: recheckAds } = useAdApprovals(orgIds);
   const ads = nothing ? [] : adData || [];
   const adRows = tab === 'AWAITING' ? ads : [];
+  // The draft posts count in Awaiting approval and show only there too
+  const { data: draftData, mutate: recheckDrafts } = useDraftApprovals(orgIds);
+  const drafts = nothing ? [] : draftData || [];
+  const draftRows = tab === 'AWAITING' ? drafts : [];
 
   const rows = useMemo(() => {
     if (nothing) {
@@ -177,18 +197,27 @@ export const DesktopApprovals: FC = () => {
       ...Object.values(failed).filter((c) => !list.some((r) => r.id === c.id)),
     ];
   }, [data, failed, tab, renderWaiting, nothing]);
-  // the campaigns, then the ad items (selected by their key)
-  const order = [...rows.map((c) => c.id), ...adRows.map((item) => item.key)];
+  // the campaigns, then the ad items (selected by their key), then the drafts
+  const order = [
+    ...rows.map((c) => c.id),
+    ...adRows.map((item) => item.key),
+    ...draftRows.map((item) => item.id),
+  ];
   const selectedAd = adRows.find((item) => item.key === selectedId);
-  const selected = selectedAd
-    ? undefined
-    : rows.find((c) => c.id === selectedId) || rows[0];
-  const selectedItem = selectedAd || (selected ? undefined : adRows[0]);
+  const pickedDraft = draftRows.find((item) => item.id === selectedId);
+  const selected =
+    selectedAd || pickedDraft
+      ? undefined
+      : rows.find((c) => c.id === selectedId) || rows[0];
+  const selectedItem =
+    selectedAd || (selected || pickedDraft ? undefined : adRows[0]);
+  const selectedDraft =
+    pickedDraft || (selected || selectedItem ? undefined : draftRows[0]);
   // A campaign waiting for the render worker is already decided
   const decidable = decidableTabs.includes(tab) && !selected?.renderWaiting;
   const railCounts = counts && {
     ...counts,
-    AWAITING: counts.AWAITING + ads.length,
+    AWAITING: counts.AWAITING + ads.length + drafts.length,
   };
 
   // The row selected once this one is decided
@@ -343,6 +372,81 @@ export const DesktopApprovals: FC = () => {
     });
   };
 
+  // A refused approve keeps the draft selected; whatever the answer, the
+  // server list is fetched again and says whether it still waits: a 404 or a
+  // 409 on a draft still listed changed since it loaded
+  const settleDraft = async (
+    item: DraftApprovalItem,
+    gesture: DraftGesture,
+    request: Promise<DraftApprovalResult>
+  ) => {
+    setBusy(true);
+    const next = nextAfter(item.id);
+    try {
+      const result = await request.catch(() => undefined);
+      const fresh = await recheckDrafts();
+      const listed = !!fresh?.some(({ id }) => id === item.id);
+      const status = (result as { status: number } | undefined)?.status;
+      if (result?.ok) {
+        setSelectedId(next);
+        toaster.show(draftOutcome.decided(item, gesture).title, 'success');
+      } else if (result && 'refusal' in result) {
+        toaster.show(draftOutcome.refused(item, result.refusal), 'warning');
+      } else if (status === 404 || status === 409) {
+        if (!listed) {
+          setSelectedId(next);
+        }
+        toaster.show(draftOutcome.conflict(listed), 'warning');
+      } else {
+        toaster.show(
+          t('campaign_decision_failed', 'Could not save your decision'),
+          'warning'
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Hidden gestures do nothing; a pass, and an approve of a draft whose time
+  // has passed, are confirmed first
+  const actDraft = (item: DraftApprovalItem, action: PanelAction) => {
+    const gesture = draftGesture(action);
+    if (!gesture) {
+      return;
+    }
+    const decide = () =>
+      settleDraft(
+        item,
+        gesture,
+        gesture === 'approve'
+          ? draftDecisions.approve(item)
+          : draftDecisions.pass(item)
+      );
+    if (gesture === 'approve' && !draftLate(item)) {
+      return decide();
+    }
+    modalOpen.current = true;
+    modals.openModal({
+      title: draftConfirmCopy(t, item, gesture).title,
+      withCloseButton: true,
+      onClose: () => {
+        modalOpen.current = false;
+      },
+      children: (close) => (
+        <DraftConfirm
+          item={item}
+          gesture={gesture}
+          onCancel={close}
+          onConfirm={() => {
+            close();
+            decide();
+          }}
+        />
+      ),
+    });
+  };
+
   const vars = (campaign: CampaignView) => ({
     org: campaign.organization.name,
     name: campaign.name,
@@ -377,6 +481,9 @@ export const DesktopApprovals: FC = () => {
     }
     if (selectedItem) {
       return actAd(selectedItem, action);
+    }
+    if (selectedDraft) {
+      return actDraft(selectedDraft, action);
     }
     if (!selected) {
       return;
@@ -454,14 +561,29 @@ export const DesktopApprovals: FC = () => {
       ) {
         return;
       }
-      // C6-3: an arrow the ad item hides is left to the page
-      if (selectedItem ? !adGesture(selectedItem, action) : !selected) {
+      // C6-3: an arrow the ad item or the draft hides is left to the page
+      if (
+        selectedItem
+          ? !adGesture(selectedItem, action)
+          : selectedDraft
+          ? !draftGesture(action)
+          : !selected
+      ) {
         return;
       }
       event.preventDefault();
       act(action);
     },
-    [decidable, busy, selected, selectedItem, rows, adRows]
+    [
+      decidable,
+      busy,
+      selected,
+      selectedItem,
+      selectedDraft,
+      rows,
+      adRows,
+      draftRows,
+    ]
   );
 
   useEffect(() => {
@@ -500,8 +622,9 @@ export const DesktopApprovals: FC = () => {
           <CampaignTable
             rows={rows}
             adRows={adRows}
+            draftRows={draftRows}
             status={tab}
-            selectedId={selected?.id || selectedItem?.key}
+            selectedId={selected?.id || selectedItem?.key || selectedDraft?.id}
             onSelect={setSelectedId}
           />
         ) : (
@@ -526,6 +649,14 @@ export const DesktopApprovals: FC = () => {
           busy={busy}
           onAction={act}
           onDetails={() => router.push(adHref(selectedItem))}
+        />
+      )}
+      {!!selectedDraft && (
+        <DraftPanel
+          item={selectedDraft}
+          busy={busy}
+          onAction={act}
+          onDetails={() => window.open(draftHref(selectedDraft), '_blank')}
         />
       )}
     </div>

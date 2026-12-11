@@ -687,6 +687,97 @@ export class PostsRepository {
     });
   }
 
+  // The drafts waiting in Approvals, the first post of each thread: only what
+  // the queue shows and decides with, never the tokens of the channel
+  getDraftsForApproval(orgIds: string[], id?: string) {
+    return this._post.model.post.findMany({
+      where: {
+        ...(id ? { id } : {}),
+        organizationId: { in: orgIds },
+        state: State.DRAFT,
+        deletedAt: null,
+        parentPostId: null,
+        integration: { deletedAt: null },
+      },
+      orderBy: { publishDate: 'asc' },
+      select: {
+        id: true,
+        group: true,
+        publishDate: true,
+        content: true,
+        image: true,
+        updatedAt: true,
+        organization: { select: { id: true, name: true } },
+        integration: {
+          select: {
+            id: true,
+            name: true,
+            picture: true,
+            providerIdentifier: true,
+            disabled: true,
+            refreshNeeded: true,
+          },
+        },
+      },
+    });
+  }
+
+  // How many comments follow the first post of each of these threads
+  async countCommentsByGroup(groups: string[]) {
+    const counts = await this._post.model.post.groupBy({
+      by: ['group'],
+      where: {
+        group: { in: groups },
+        deletedAt: null,
+        parentPostId: { not: null },
+      },
+      _count: { _all: true },
+    });
+
+    return Object.fromEntries(
+      counts.map(({ group, _count }) => [group, _count._all])
+    ) as Record<string, number>;
+  }
+
+  // Approvals decides a draft: approved it is queued, with who approved it,
+  // passed it is deleted. Conditional on DRAFT (and on updatedAt as Approvals
+  // showed it): false means somebody changed or decided it first and nothing
+  // was written
+  async decideDraft(
+    orgId: string,
+    id: string,
+    group: string,
+    data: { state: 'QUEUE'; approvedById: string } | { deletedAt: Date },
+    expectedUpdatedAt?: Date
+  ) {
+    const { count } = await this._post.model.post.updateMany({
+      where: {
+        id,
+        organizationId: orgId,
+        state: State.DRAFT,
+        deletedAt: null,
+        ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+      },
+      data,
+    });
+    if (!count) {
+      return false;
+    }
+
+    // the comments of the thread follow their post
+    await this._post.model.post.updateMany({
+      where: {
+        organizationId: orgId,
+        group,
+        state: State.DRAFT,
+        deletedAt: null,
+      },
+      data,
+    });
+
+    return true;
+  }
+
   countPostsFromDay(orgId: string, date: Date) {
     return this._post.model.post.count({
       where: {

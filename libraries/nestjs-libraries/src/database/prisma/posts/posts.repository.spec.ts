@@ -155,4 +155,109 @@ describe('PostsRepository createOrUpdatePost approvedById', () => {
     // the column itself is still written
     expect((await rows([first.id]))[0].approvedById).toBe(ctx.a.admin);
   });
+
+  it('lists the drafts of the organizations with the channel, never its tokens', async () => {
+    const draft = await save('draft');
+    await save('schedule');
+
+    const listed = await repository.getDraftsForApproval([ctx.a.id]);
+    const found = listed.find(({ id }) => id === draft.posts[0].id);
+
+    // the first post of each thread only, and no scheduled post
+    expect(listed.every(({ id }) => id !== draft.posts[1].id)).toBe(true);
+    expect(found.integration).toEqual({
+      id: ctx.integrations.a.x,
+      name: expect.any(String),
+      picture: null,
+      providerIdentifier: 'x',
+      disabled: false,
+      refreshNeeded: false,
+    });
+    expect(found.organization.id).toBe(ctx.a.id);
+    expect(await repository.getDraftsForApproval([ctx.b.id])).toEqual([]);
+    expect(
+      await repository.getDraftsForApproval([ctx.b.id], draft.posts[0].id)
+    ).toEqual([]);
+    expect(
+      await repository.countCommentsByGroup([draft.posts[0].group])
+    ).toEqual({ [draft.posts[0].group]: 1 });
+  });
+
+  it('approves a draft once: the thread is queued with its approver', async () => {
+    const { posts } = await save('draft');
+    const [first] = posts;
+
+    expect(
+      await repository.decideDraft(
+        ctx.a.id,
+        first.id,
+        first.group,
+        { state: 'QUEUE', approvedById: ctx.a.admin },
+        first.updatedAt
+      )
+    ).toBe(true);
+
+    const saved = await rows(posts.map((p) => p.id));
+    expect(saved.map((row) => row.state)).toEqual(['QUEUE', 'QUEUE']);
+    expect(saved.map((row) => row.approvedById)).toEqual([
+      ctx.a.admin,
+      ctx.a.admin,
+    ]);
+
+    // already decided: neither approved again nor deleted
+    expect(
+      await repository.decideDraft(ctx.a.id, first.id, first.group, {
+        state: 'QUEUE',
+        approvedById: ctx.a.user,
+      })
+    ).toBe(false);
+    expect(
+      await repository.decideDraft(ctx.a.id, first.id, first.group, {
+        deletedAt: new Date(),
+      })
+    ).toBe(false);
+    expect((await rows([first.id]))[0].deletedAt).toBeNull();
+  });
+
+  it('passes a draft: the whole thread is deleted', async () => {
+    const { posts } = await save('draft');
+    const [first] = posts;
+
+    expect(
+      await repository.decideDraft(ctx.a.id, first.id, first.group, {
+        deletedAt: new Date(),
+      })
+    ).toBe(true);
+
+    const saved = await rows(posts.map((p) => p.id));
+    saved.forEach((row) => expect(row.deletedAt).not.toBeNull());
+    expect(await repository.getDraftsForApproval([ctx.a.id], first.id)).toEqual(
+      []
+    );
+  });
+
+  it('refuses a draft changed since it was shown, or of another organization', async () => {
+    const { posts } = await save('draft');
+    const [first] = posts;
+
+    expect(
+      await repository.decideDraft(
+        ctx.a.id,
+        first.id,
+        first.group,
+        { state: 'QUEUE', approvedById: ctx.a.admin },
+        new Date(first.updatedAt.getTime() - 1000)
+      )
+    ).toBe(false);
+    expect(
+      await repository.decideDraft(ctx.b.id, first.id, first.group, {
+        deletedAt: new Date(),
+      })
+    ).toBe(false);
+
+    const saved = await rows(posts.map((p) => p.id));
+    expect(saved.map((row) => row.state)).toEqual(['DRAFT', 'DRAFT']);
+    expect(saved.map((row) => row.deletedAt)).toEqual([null, null]);
+    expect(saved.map((row) => row.approvedById)).toEqual([null, null]);
+  });
 });

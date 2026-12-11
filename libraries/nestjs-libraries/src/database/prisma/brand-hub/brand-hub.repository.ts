@@ -10,8 +10,10 @@ import {
   BrandVisualIdentity,
   LOGO_SLOTS,
   PRODUCT_ASSET_SLOTS,
+  toCommentReplies,
   toVisualIdentity,
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
+import { CommentReplyRules } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
 import {
   LOGO_KEYS,
   LogoKey,
@@ -168,7 +170,12 @@ export class BrandHubRepository {
 
     const brandDna = await (tx || this._brandDna.model).brandDna.findUnique({
       where: { organizationId },
-      select: { brandVoiceMd: true, positioningMd: true, visualIdentity: true },
+      select: {
+        brandVoiceMd: true,
+        positioningMd: true,
+        visualIdentity: true,
+        commentReplies: true,
+      },
     });
 
     const files = await (tx || this._brandFile.model).brandFile.findMany({
@@ -207,6 +214,9 @@ export class BrandHubRepository {
       brandVoiceMd: brandDna?.brandVoiceMd ?? null,
       positioningMd: brandDna?.positioningMd ?? null,
       visualIdentity: toVisualIdentity(brandDna?.visualIdentity),
+      commentReplies: brandDna?.commentReplies
+        ? toCommentReplies(brandDna.commentReplies)
+        : null,
       logos: Object.fromEntries(
         Object.entries(kit.logos).map(([key, { id, name, svgToken }]) => [
           key,
@@ -264,6 +274,9 @@ export class BrandHubRepository {
         visualIdentity: true,
         visualIdentityUpdatedAt: true,
         visualIdentityUpdatedBy: saverSelect,
+        commentReplies: true,
+        commentRepliesUpdatedAt: true,
+        commentRepliesUpdatedBy: saverSelect,
         audienceAgeMin: true,
         audienceAgeMax: true,
         audienceInterests: true,
@@ -381,6 +394,24 @@ export class BrandHubRepository {
           : Prisma.DbNull,
         visualIdentityUpdatedAt: new Date(),
         visualIdentityUpdatedById: userId,
+      },
+      select: { id: true },
+    });
+  }
+
+  // Stores the comment reply rules with their version
+  saveCommentReplies(
+    organizationId: string,
+    userId: string,
+    rules: CommentReplyRules,
+    tx: Prisma.TransactionClient
+  ) {
+    return tx.brandDna.update({
+      where: { organizationId },
+      data: {
+        commentReplies: { v: 1, ...rules },
+        commentRepliesUpdatedAt: new Date(),
+        commentRepliesUpdatedById: userId,
       },
       select: { id: true },
     });

@@ -660,6 +660,7 @@ describe('BrandContextService with the database', () => {
         positioning: null,
         visualIdentity: null,
         products: null,
+        commentReplies: false,
       },
     });
   });

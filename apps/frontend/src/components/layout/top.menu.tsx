@@ -189,6 +189,27 @@ export const useMenuItem = () => {
       role: ['ADMIN', 'SUPERADMIN'],
     },
     {
+      name: t('comments', 'Comments'),
+      title: t('comments', 'Comments'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V16h-.5A2.5 2.5 0 0 1 4 13.5v-7Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/comments',
+    },
+    {
       name: t('brand', 'Brand'),
       title: t('brand_hub', 'Brand Hub'),
       icon: (

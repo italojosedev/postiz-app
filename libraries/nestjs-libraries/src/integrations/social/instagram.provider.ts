@@ -4,6 +4,7 @@ import {
   PendingCheckResponse,
   PostDetails,
   PostResponse,
+  SocialCommentsPage,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
@@ -49,6 +50,7 @@ export class InstagramProvider
     'instagram_manage_insights',
   ];
   override maxConcurrentJob = 400;
+  commentsPollMinutes = 10;
   editor = 'normal' as const;
   dto = InstagramDto;
   maxLength() {
@@ -1228,6 +1230,129 @@ export class InstagramProvider
         status: 'success',
       },
     ];
+  }
+
+  async listComments(
+    integration: Integration,
+    token: string,
+    since: Date,
+    cursor?: { seen?: string[]; counts?: Record<string, number> },
+    type = 'graph.facebook.com'
+  ): Promise<SocialCommentsPage> {
+    const [accessToken] = token.split('___');
+    const seen = new Set<string>(cursor?.seen || []);
+    const known = cursor?.counts || {};
+    // The comments_count of each media of this list whose comments were read:
+    // a media with no comments, or the same count, makes no call next time
+    const counts: Record<string, number> = {};
+    const oldestMedia = dayjs().subtract(14, 'day');
+    let calls = 1;
+
+    const { data: media = [] } = await (
+      await this.fetch(
+        `https://${type}/${META_GRAPH_API_VERSION}/${integration.internalId}/media?fields=id,caption,permalink,timestamp,comments_count&limit=25&access_token=${accessToken}`
+      )
+    ).json();
+
+    const comments: SocialCommentsPage['comments'] = [];
+    for (const item of media) {
+      if (dayjs(item.timestamp).isBefore(oldestMedia)) {
+        continue;
+      }
+
+      const count = item.comments_count;
+      if (
+        typeof count === 'number' &&
+        (count === 0 || count === known[item.id])
+      ) {
+        counts[item.id] = count;
+        continue;
+      }
+
+      let failed = false;
+      let url:
+        | string
+        | undefined = `https://${type}/${META_GRAPH_API_VERSION}/${item.id}/comments?fields=id,text,timestamp,username,from&limit=50&access_token=${accessToken}`;
+
+      // Follow the pages while every comment on one is new, bounded
+      for (let page = 0; url && page < 4; page++) {
+        calls++;
+        let body: any;
+        try {
+          body = await (await this.fetch(url)).json();
+        } catch (err) {
+          // One failing media must not block the channel, an auth error must
+          if (err instanceof BadBody) {
+            failed = true;
+            break;
+          }
+          throw err;
+        }
+
+        const found = body.data || [];
+        const fresh = found.filter(
+          (comment: any) =>
+            !seen.has(comment.id) && dayjs(comment.timestamp).isAfter(since)
+        );
+        url =
+          found.length > 0 && fresh.length === found.length
+            ? body.paging?.next
+            : undefined;
+
+        for (const comment of fresh) {
+          comments.push({
+            externalId: comment.id,
+            externalPostId: item.id,
+            postUrl: item.permalink || null,
+            postText: item.caption || null,
+            authorExternalId: comment.from?.id || comment.username,
+            authorHandle: comment.username,
+            authorName: comment.username,
+            text: comment.text,
+            commentedAt: new Date(comment.timestamp),
+          });
+        }
+      }
+
+      // a media that failed is read again on the next poll
+      if (typeof count === 'number' && !failed) {
+        counts[item.id] = count;
+      }
+    }
+
+    return {
+      comments,
+      cursor: {
+        seen: [...seen, ...comments.map((comment) => comment.externalId)].slice(
+          -500
+        ),
+        counts,
+      },
+      calls,
+    };
+  }
+
+  async replyToComment(
+    integration: Integration,
+    token: string,
+    commentExternalId: string,
+    text: string,
+    type = 'graph.facebook.com'
+  ): Promise<{ replyExternalId: string }> {
+    const [accessToken] = token.split('___');
+
+    const { id } = await (
+      await this.fetch(
+        `https://${type}/${META_GRAPH_API_VERSION}/${commentExternalId}/replies?message=${encodeURIComponent(
+          text
+        )}&access_token=${accessToken}`,
+        {
+          method: 'POST',
+        }
+      )
+    ).json();
+
+    return { replyExternalId: id };
   }
 
   private setTitle(name: string) {

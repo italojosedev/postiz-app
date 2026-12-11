@@ -14,8 +14,8 @@ import { Card } from '@gitroom/frontend/components/brand-hub/brand.context.expor
 import {
   Badge,
   messageOf,
-  Switch,
 } from '@gitroom/frontend/components/brand-hub/brand.products';
+import { Switch } from '@gitroom/frontend/components/ui/switch.component';
 
 // One grant change: the USER Role or one member
 type GrantChange = { role: 'USER' } | { userId: string };

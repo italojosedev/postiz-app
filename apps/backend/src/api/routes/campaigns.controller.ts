@@ -6,10 +6,12 @@ import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.req
 import { CampaignsService } from '@gitroom/nestjs-libraries/database/prisma/campaigns/campaigns.service';
 import {
   ApproveCampaignDto,
+  DraftDecisionDto,
   CampaignListQueryDto,
   CampaignSummaryQueryDto,
   CampaignVersionDto,
   CreateCampaignDto,
+  DraftApprovalsQueryDto,
   PassCampaignDto,
   ReworkCampaignDto,
 } from '@gitroom/nestjs-libraries/dtos/campaigns/campaign.dto';
@@ -60,6 +62,33 @@ export class CampaignsController {
       new Date(query.to),
       orgIdsOf(query.orgs)
     );
+  }
+
+  // The draft posts waiting for a decision, for Approvals
+  @Get('/drafts')
+  async drafts(
+    @GetUserFromRequest() user: User,
+    @Query() query: DraftApprovalsQueryDto
+  ) {
+    return this._campaignsService.drafts(user.id, orgIdsOf(query.orgs));
+  }
+
+  @Post('/drafts/:id/approve')
+  async approveDraft(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: DraftDecisionDto
+  ) {
+    return this._campaignsService.approveDraft(user.id, id, body);
+  }
+
+  @Post('/drafts/:id/pass')
+  async passDraft(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: DraftDecisionDto
+  ) {
+    return this._campaignsService.passDraft(user.id, id, body);
   }
 
   @Post('/')

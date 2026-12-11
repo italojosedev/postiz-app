@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import type { AssetKind } from '@gitroom/nestjs-libraries/dtos/brand-hub/product.dto';
+import type { CommentReplyRules } from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
 import type {
   ColorRole,
   FontRole,
@@ -47,11 +48,17 @@ export interface BrandAudience {
   interests: string[];
 }
 
+export interface BrandCommentReplies extends CommentReplyRules {
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 export interface BrandDna {
   brandVoice: BrandDocument;
   positioning: BrandDocument;
   audience: BrandAudience;
   visualIdentity: BrandVisualIdentity;
+  commentReplies: BrandCommentReplies;
 }
 
 export interface BrandProductAsset {

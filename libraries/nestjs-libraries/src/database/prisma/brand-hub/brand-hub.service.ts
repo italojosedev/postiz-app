@@ -24,6 +24,7 @@ import {
   BrandSnapshotProduct,
   BrandVisualIdentity,
   LOGO_SLOTS,
+  toCommentReplies,
   toVisualIdentity,
 } from '@gitroom/nestjs-libraries/database/prisma/brand-hub/brand.snapshot';
 import {
@@ -36,6 +37,12 @@ import {
   MAX_ELEMENTS,
   VisualIdentityDto,
 } from '@gitroom/nestjs-libraries/dtos/brand-hub/visual.identity.dto';
+import {
+  CommentRepliesPatchDto,
+  CommentReplyRules,
+  MAX_BLOCKED_ENTRIES,
+  normalizeHandle,
+} from '@gitroom/nestjs-libraries/dtos/brand-hub/comment.replies.dto';
 import {
   ASSET_KINDS,
   ASSET_MAX_BYTES,
@@ -207,6 +214,28 @@ const partName = (part: BrandFilePart, fallback: string) =>
 const byCreatedAt = (a: BrandSnapshotProduct, b: BrandSnapshotProduct) =>
   a.createdAt.getTime() - b.createdAt.getTime() ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// A block list after a patch: the new list (or the stored one) plus the added
+// entries, without the removed ones, normalized and once each
+const mergeBlockList = (
+  replace: string[] | undefined,
+  current: string[],
+  add: string[] | undefined,
+  remove: string[] | undefined,
+  normalize: (value: string) => string
+) => {
+  const removed = new Set((remove || []).map(normalize));
+  return [
+    ...new Set(
+      [...(replace ?? current), ...(add || [])]
+        .map(normalize)
+        .filter((value) => value && !removed.has(value))
+    ),
+  ];
+};
+
+// E-mails are stored and compared lower-case
+const normalizeEmail = (value: string) => value.trim().toLowerCase();
 
 // class-validator errors with their full property path, like colors.primary,
 // and the first message of each. The Brand Hub screen and the MCP tools show
@@ -435,6 +464,11 @@ export class BrandHubService {
         elements: files.elements.map(file),
         updatedAt: brandDna?.visualIdentityUpdatedAt ?? null,
         updatedBy: this.displayName(brandDna?.visualIdentityUpdatedBy ?? null),
+      },
+      commentReplies: {
+        ...toCommentReplies(brandDna?.commentReplies),
+        updatedAt: brandDna?.commentRepliesUpdatedAt ?? null,
+        updatedBy: this.displayName(brandDna?.commentRepliesUpdatedBy ?? null),
       },
     };
   }
@@ -1049,6 +1083,83 @@ export class BrandHubService {
           organizationId,
           userId,
           visualIdentity,
+          tx
+        );
+      }
+    );
+
+    return this.getBrandDna(organizationId);
+  }
+
+  async getCommentReplies(organizationId: string): Promise<CommentReplyRules> {
+    return (
+      (await this._brandHubRepository.loadSnapshot(organizationId))
+        .commentReplies ?? toCommentReplies(null)
+    );
+  }
+
+  // Saves the comment reply rules, merged inside the write lock with the stored
+  // ones: a field left out keeps its value, a list field replaces the list and
+  // add/remove edit it. Handles and e-mails are stored lower-case, once each
+  async saveCommentReplies(
+    organizationId: string,
+    userId: string,
+    patch: CommentRepliesPatchDto
+  ) {
+    await this.assertCanEdit(organizationId, userId);
+
+    const dto = plainToInstance(CommentRepliesPatchDto, patch);
+    const errors = shapeErrors(await validate(dto));
+    if (errors.length) {
+      this.refuse(errors);
+    }
+
+    await this._brandHubRepository.withOrgWriteLock(
+      organizationId,
+      async (tx) => {
+        const snapshot = await this._brandHubRepository.loadSnapshot(
+          organizationId,
+          tx
+        );
+        const stored = snapshot.commentReplies ?? toCommentReplies(null);
+        const rules: CommentReplyRules = {
+          autoReply: dto.autoReply ?? stored.autoReply,
+          scope: dto.scope ?? stored.scope,
+          instructionsMd: dto.instructionsMd ?? stored.instructionsMd,
+          skipTones: dto.skipTones ?? stored.skipTones,
+          blockedHandles: mergeBlockList(
+            dto.blockedHandles,
+            stored.blockedHandles,
+            dto.addBlockedHandles,
+            dto.removeBlockedHandles,
+            normalizeHandle
+          ),
+          blockedEmails: mergeBlockList(
+            dto.blockedEmails,
+            stored.blockedEmails,
+            dto.addBlockedEmails,
+            dto.removeBlockedEmails,
+            normalizeEmail
+          ),
+        };
+
+        const tooMany = (['blockedHandles', 'blockedEmails'] as const).filter(
+          (key) => rules[key].length > MAX_BLOCKED_ENTRIES
+        );
+        if (tooMany.length) {
+          this.refuse(
+            tooMany.map((path) => ({
+              path,
+              message: `Use at most ${MAX_BLOCKED_ENTRIES} entries.`,
+            }))
+          );
+        }
+
+        this.assertWithinCap(snapshot, { ...snapshot, commentReplies: rules });
+        return this._brandHubRepository.saveCommentReplies(
+          organizationId,
+          userId,
+          rules,
           tx
         );
       }

@@ -20,6 +20,7 @@ A tela tem uma lista de abas à esquerda:
 | **Posicionamento** | Sua categoria, para quem você vende, concorrentes diretos e o pitch |
 | **Audience** | Faixa de idade e interesses do público. Esta aba aparece em inglês, porque ainda não tem tradução |
 | **Produtos** | O que a organização vende |
+| **Respostas a comentários** | As regras para a IA responder comentários do Instagram e do YouTube (veja [Comentários](/help/comentarios)) |
 | **Exportação de Contexto** | Tudo isso em um único arquivo Markdown |
 | **Editores da Marca** | Quem pode editar (só para administradores) |
 
@@ -189,7 +190,7 @@ export const aprovacoesPage: HelpPage = {
   title: 'Aprovações',
   body: `# Aprovações
 
-A fila onde um administrador decide as campanhas propostas pelo agente: aprovar, dar um Boost x2, passar ou pedir para refazer.
+A fila onde um administrador decide as campanhas propostas pelo agente (aprovar, dar um Boost x2, passar ou pedir para refazer) e os posts que estão em rascunho (aprovar ou excluir).
 
 ## Quem vê e quem decide
 
@@ -201,6 +202,22 @@ Aprovações é um item do menu lateral só para **Administradores** e **Super A
 ## O que é uma campanha
 
 Uma campanha é uma proposta do agente para uma organização: um texto, uma imagem (e, às vezes, um vídeo), os canais, a data de publicação e um orçamento de Meta Ads. O Postiz não tem um botão para criar campanhas: elas chegam à fila quando um agente ou uma integração as envia pela API. Se nenhuma foi enviada, a fila fica vazia (**No campaigns are waiting for you.**).
+
+## Rascunhos
+
+Todo post em rascunho das suas organizações também espera na aba **Awaiting approval**, depois das campanhas, com a marcação **Draft**: os que o Claude ou a API criaram e os que alguém salvou como rascunho no calendário. Cada rascunho é um post de um canal, com o texto, as mídias, os comentários e as configurações do canal que ele já tem.
+
+| Decisão | Efeito |
+|---|---|
+| **Approve** | Agenda o rascunho como ele está, para a data dele, e o post é publicado na hora marcada. Antes, o Postiz confere o canal e as regras da plataforma |
+| **Pass** | Exclui o rascunho, depois de uma confirmação (**Delete this draft?**). Ele sai também do calendário |
+
+**Rework** e **Boost ×2** não existem para rascunhos. **Open preview** (no celular, **Details**) abre a prévia do post em outra aba. No celular, **Skip for now** deixa o rascunho para depois e mostra o próximo cartão.
+
+> [!WARNING]
+> Um rascunho cuja hora já passou mostra **Its time has passed**. Aprová-lo publica o post na mesma hora, por isso a tela pede uma confirmação (**Publish it now?**).
+
+Quando o rascunho não pode ser agendado, nada muda e um aviso diz o motivo: **Reconnect** seguido do canal, quando o canal está desativado ou precisa ser reconectado, ou **This post cannot be scheduled** seguido do que a plataforma recusa. Se o rascunho foi alterado depois que você abriu a tela, ele não é aprovado nem excluído: aparece **This changed since you opened it. Check it again.** e a lista é atualizada. Um rascunho que outra pessoa já agendou ou excluiu sai da fila com **This draft was already decided.**
 
 ## As quatro decisões
 
@@ -266,7 +283,7 @@ O vídeo das campanhas é renderizado por um worker local. Se ele não avisou qu
 
 ## Pelo Claude
 
-Os posts enviados pelo Claude para a fila aparecem aqui como **Awaiting approval**, com um texto e uma imagem para todos os canais. Um administrador pode aprová-los nesta tela ou em outra conversa com o Claude (conexão por OAuth de um administrador, com confirmação dupla), com a mesma regra de quem pode aprovar. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila. Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
+Os posts enviados pelo Claude para a fila aparecem aqui como **Awaiting approval**, com um texto e uma imagem para todos os canais. Um administrador pode aprová-los nesta tela ou em outra conversa com o Claude (conexão por OAuth de um administrador, com confirmação dupla), com a mesma regra de quem pode aprovar. Os rascunhos que o Claude cria também aparecem aqui, como **Draft**, e são aprovados nesta tela; é assim que esperam os posts de canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes). Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
 `,
 };
 
@@ -331,5 +348,59 @@ Alguns casos em que o clipping para: vídeo privado ou indisponível, vídeo sem
 ## Pelo Claude
 
 O Claude usa as ferramentas clippingTool e clippingStatusTool. Elas aparecem nas URLs diretas do MCP, mas não no conector do diretório do Claude. Veja [O que o MCP pode fazer](/help/mcp-acoes).
+`,
+};
+
+export const comentariosPage: HelpPage = {
+  slug: 'comentarios',
+  title: 'Comentários',
+  body: `# Comentários
+
+A tela que mostra os comentários recebidos nos seus canais do Instagram e do YouTube e permite respondê-los à mão ou com ajuda da IA.
+
+## Onde fica
+
+No menu lateral, clique em **Comentários**. Todos os membros da organização conseguem abrir a tela.
+
+## O que a tela mostra
+
+No topo ficam os canais que aceitam comentários, cada um com um interruptor, e dois filtros: **canal** e **status**. Abaixo, uma lista dos comentários mais novos primeiro. Cada linha mostra quem comentou, o canal, há quanto tempo, o texto, o status e os botões que valem para ele. A lista carrega 30 por vez; use **Carregar mais** para ver os anteriores.
+
+## Ligar e desligar o monitoramento
+
+O monitoramento vem desligado. Só administradores mexem nos interruptores. Ao ligar um canal, o Postiz passa a buscar os comentários novos dali em diante (os comentários antigos não entram). O Instagram é consultado a cada 10 minutos e o YouTube a cada 30. Ao desligar, o canal deixa de ser consultado. Uma organização com todos os canais desligados não faz nenhuma chamada.
+
+Se um canal está ligado mas parado, o motivo aparece ao lado do interruptor: canal desativado, reconexão necessária, configuração do canal inacabada, limite diário atingido ou erro ao ler os comentários (o Postiz tenta de novo na consulta seguinte).
+
+## Status
+
+| Status | O que significa |
+|---|---|
+| **Novo / Aguardando** | O comentário chegou e ainda não foi tratado |
+| **Enviando a resposta** | A resposta está sendo enviada. Se ficar assim por mais de 10 minutos, aparecem **Marcar respondido** e **Marcar falhou** |
+| **Respondido** | Respondido pela IA, por um membro ou pelo MCP |
+| **Pulado** | Não foi respondido, com o motivo na linha |
+| **Falhou** | A resposta não foi enviada. Use **Tentar de novo**, **Responder** ou **Ignorar** |
+
+Motivos de um comentário pulado ou parado: comentário da própria conta, perfil bloqueado, resposta automática desligada, sem chave de IA, limite de respostas atingido, tom (ofensivo, spam, ironia, reclamação ou assunto sensível), fora do escopo, a IA não respondeu, resposta da IA inválida, ignorado por um membro, erro de rede, erro da IA ou antigo demais (a IA só responde sozinha a comentários das últimas 24 horas; os mais antigos ficam aguardando um membro).
+
+## Responder, sugerir e ignorar
+
+- **Responder** abre uma caixa de texto (até 2.200 caracteres). A resposta sai em nome do canal e é registrada como sua.
+- **Sugerir com IA** escreve um rascunho na caixa, mas nunca envia. Você edita e envia. Funciona mesmo com a resposta automática desligada ou com o comentário pulado por tom, mas nunca para perfis bloqueados. Precisa da chave de IA própria da organização.
+- **Ignorar** marca o comentário como pulado, com o seu nome.
+
+As regras de bloqueio da Marca valem para a IA, nunca para um membro respondendo à mão. Se outra pessoa responder antes de você, a tela avisa "Este comentário acabou de ser respondido" e atualiza a lista.
+
+## Resposta automática e a aba da Marca
+
+A IA só responde sozinha se a resposta automática estiver ligada na aba **Respostas a comentários** da [Central da Marca](/help/marca). Quando estiver desligada, a tela mostra um aviso com o link para a aba. Nela você define o escopo, as instruções, os perfis bloqueados e os tons que a IA deve pular. A IA usa apenas a chave de IA própria da organização e responde com no máximo 500 caracteres.
+
+## Limite diário no YouTube
+
+O YouTube cobra cota por chamada: cada consulta custa 1 unidade e cada resposta custa 50. Por isso o Postiz limita as respostas automáticas a 20 por dia em cada canal do YouTube (e 30 por hora em qualquer canal). Ao atingir o limite diário de cota, o canal fica parado e volta no dia seguinte. As respostas feitas por membros não são recusadas por esse limite.
+
+> [!NOTE]
+> O Instagram e o YouTube não expõem e-mails dos autores dos comentários. A lista de e-mails bloqueados da aba da Marca é guardada, mas não é aplicada aqui.
 `,
 };

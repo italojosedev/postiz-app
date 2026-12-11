@@ -77,6 +77,8 @@ model Organization {
   salesOutbox         SalesOutboxMessage[]
   salesReplies        SalesReply[]
   salesErasures       SalesErasure[]
+  commentMonitors     CommentMonitor[]
+  socialComments      SocialComment[]
 
   @@index([apiKey])
   @@index([streakSince])
@@ -162,6 +164,8 @@ model User {
   adSalesSources        AdSalesSource[]
   adLeadSources         AdLeadSource[]
   adTelegramLink        AdTelegramLink?
+  commentRepliesUpdates BrandDna[]           @relation("commentRepliesUpdatedBy")
+  socialCommentsReplied SocialComment[]      @relation("socialCommentRepliedBy")
 
   @@unique([email, providerName])
   @@index([providerId, providerName])
@@ -443,6 +447,8 @@ model Integration {
   orderItems            OrderItems[]
   plugs                 Plugs[]
   posts                 Post[]
+  commentMonitor        CommentMonitor?
+  socialComments        SocialComment[]
 
   @@unique([organizationId, internalId])
   @@index([rootInternalId])
@@ -523,7 +529,7 @@ model Post {
   submittedForOrganizationId String?
   approvedSubmitForOrder     APPROVED_SUBMIT_FOR_ORDER @default(NO)
   creationMethod             CreationMethod            @default(UNKNOWN)
-  // user id of who approved it in the conversation (MCP), no relation on purpose: adding a foreign key scans Post
+  // user id of who approved it, in the conversation (MCP) or as a draft in Approvals, no relation on purpose: adding a foreign key scans Post
   approvedById               String?
   lastMessageId              String?
   intervalInDays             Int?
@@ -798,6 +804,9 @@ model BrandDna {
   visualIdentity            Json?
   visualIdentityUpdatedAt   DateTime?
   visualIdentityUpdatedById String?
+  commentReplies            Json?
+  commentRepliesUpdatedAt   DateTime?
+  commentRepliesUpdatedById String?
   audienceAgeMin            Int?
   audienceAgeMax            Int?
   audienceInterests         String[]     @default([])
@@ -807,10 +816,12 @@ model BrandDna {
   brandVoiceUpdatedBy       User?        @relation("brandVoiceUpdatedBy", fields: [brandVoiceUpdatedById], references: [id], onDelete: SetNull)
   positioningUpdatedBy      User?        @relation("positioningUpdatedBy", fields: [positioningUpdatedById], references: [id], onDelete: SetNull)
   visualIdentityUpdatedBy   User?        @relation("visualIdentityUpdatedBy", fields: [visualIdentityUpdatedById], references: [id], onDelete: SetNull)
+  commentRepliesUpdatedBy   User?        @relation("commentRepliesUpdatedBy", fields: [commentRepliesUpdatedById], references: [id], onDelete: SetNull)
 
   @@index([brandVoiceUpdatedById])
   @@index([positioningUpdatedById])
   @@index([visualIdentityUpdatedById])
+  @@index([commentRepliesUpdatedById])
 }
 
 model BrandFile {
@@ -3004,4 +3015,75 @@ model SalesErasure {
   organization   Organization       @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId, createdAt])
+}
+
+enum SocialCommentStatus {
+  NEW
+  PENDING
+  REPLYING
+  REPLIED
+  SKIPPED
+  FAILED
+}
+
+enum SocialCommentVia {
+  AUTO
+  APP
+  MCP
+}
+
+model CommentMonitor {
+  id             String          @id @default(cuid())
+  organizationId String
+  integrationId  String          @unique
+  enabled        Boolean         @default(false)
+  startedAt      DateTime
+  lastPolledAt   DateTime?
+  cursor         Json?
+  pausedReason   String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration    Integration     @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  comments       SocialComment[]
+
+  @@index([organizationId])
+}
+
+model SocialComment {
+  id               String              @id @default(cuid())
+  organizationId   String
+  integrationId    String
+  monitorId        String
+  externalId       String
+  externalPostId   String
+  postId           String?
+  postUrl          String?
+  postText         String?
+  authorExternalId String
+  authorHandle     String
+  authorName       String
+  text             String
+  commentedAt      DateTime
+  status           SocialCommentStatus @default(NEW)
+  reason           String?
+  detail           String?
+  tone             String?
+  replyText        String?
+  replyExternalId  String?
+  repliedVia       SocialCommentVia?
+  repliedById      String?
+  repliedAt        DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration      Integration         @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  monitor          CommentMonitor      @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  repliedBy        User?               @relation("socialCommentRepliedBy", fields: [repliedById], references: [id], onDelete: SetNull)
+
+  @@unique([integrationId, externalId])
+  @@index([organizationId, status, commentedAt])
+  @@index([organizationId, commentedAt])
+  @@index([monitorId, status])
+  @@index([repliedById])
 }

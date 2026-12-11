@@ -4,7 +4,9 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
 } from '@nestjs/common';
+import { CommentsRepository } from '@gitroom/nestjs-libraries/database/prisma/comments/comments.repository';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
@@ -39,6 +41,8 @@ dayjs.extend(utc);
 
 @Injectable()
 export class IntegrationService {
+  private readonly _logger = new Logger(IntegrationService.name);
+
   private storage = UploadFactory.createStorage();
   constructor(
     private _integrationRepository: IntegrationRepository,
@@ -48,7 +52,8 @@ export class IntegrationService {
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
     private _temporalService: TemporalService,
-    private _encryptionService: EncryptionService
+    private _encryptionService: EncryptionService,
+    private _commentsRepository: CommentsRepository
   ) {}
 
   async changeActiveCron(orgId: string) {
@@ -441,7 +446,17 @@ export class IntegrationService {
   }
 
   async deleteChannel(org: string, id: string) {
-    return this._integrationRepository.deleteChannel(org, id);
+    const deleted = await this._integrationRepository.deleteChannel(org, id);
+
+    // The comments of a deleted channel go with it; its loop sees the monitor
+    // gone on the next poll. A failure here never undoes the deletion
+    try {
+      await this._commentsRepository.deleteForIntegrations(org, [id]);
+    } catch (err) {
+      this._logger.error(`Comments of channel ${id} were not removed: ${err}`);
+    }
+
+    return deleted;
   }
 
   async disableIntegrations(org: string, totalChannels: number) {

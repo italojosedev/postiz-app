@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   ads: [] as any[],
   // the real useAdApprovals, through the real SWR, reads the mocked fetch
   realAds: false,
+  // the same array, as SWR keeps its data between renders
+  drafts: [] as any[],
 }));
 
 vi.mock('swr', async (importOriginal) => ({
@@ -74,6 +76,7 @@ vi.mock(
         state.realAds
           ? actual.useAdApprovals(orgIds)
           : { data: state.ads, mutate: adsMutate },
+      useDraftApprovals: () => ({ data: state.drafts }),
     };
   }
 );

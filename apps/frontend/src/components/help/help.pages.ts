@@ -11,6 +11,7 @@ import {
   agentePage,
   aprovacoesPage,
   clippingPage,
+  comentariosPage,
   marcaPage,
 } from '@gitroom/frontend/components/help/content/marca';
 import {
@@ -55,7 +56,13 @@ export const helpSections: HelpSection[] = [
   },
   {
     title: 'Marca e conteúdo',
-    pages: [marcaPage, agentePage, aprovacoesPage, clippingPage],
+    pages: [
+      marcaPage,
+      agentePage,
+      aprovacoesPage,
+      clippingPage,
+      comentariosPage,
+    ],
   },
   {
     title: 'Ads e Vendas',
