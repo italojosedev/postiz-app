@@ -529,7 +529,7 @@ model Post {
   submittedForOrganizationId String?
   approvedSubmitForOrder     APPROVED_SUBMIT_FOR_ORDER @default(NO)
   creationMethod             CreationMethod            @default(UNKNOWN)
-  // user id of who approved it in the conversation (MCP), no relation on purpose: adding a foreign key scans Post
+  // user id of who approved it, in the conversation (MCP) or as a draft in Approvals, no relation on purpose: adding a foreign key scans Post
   approvedById               String?
   lastMessageId              String?
   intervalInDays             Int?

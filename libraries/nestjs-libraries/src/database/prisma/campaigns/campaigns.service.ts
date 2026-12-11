@@ -24,6 +24,7 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   ApproveCampaignDto,
+  DraftDecisionDto,
   CampaignVersionDto,
   CreateCampaignDto,
   PassCampaignDto,
@@ -77,6 +78,33 @@ export interface CampaignView {
   renderWaiting: boolean;
 }
 
+// A draft post waiting in Approvals: approving schedules it at its date, on
+// its channel. expectedUpdatedAt is the draft as the queue showed it
+export interface DraftApprovalItem {
+  id: string;
+  organization: { id: string; name: string };
+  publishDate: string;
+  content: string;
+  media: { path: string; thumbnail: string | null }[];
+  comments: number;
+  channel: {
+    integrationId: string;
+    name: string;
+    picture: string | null;
+    providerIdentifier: string;
+  };
+  expectedUpdatedAt: string;
+}
+
+// An approve of a draft refused before anything changed
+export type DraftDecision =
+  | { ok: true }
+  | {
+      ok: false;
+      problem: CampaignChannelProblem['problem'];
+      reason: string | null;
+    };
+
 export interface RenderQueueItem {
   id: string;
   name: string;
@@ -85,6 +113,10 @@ export interface RenderQueueItem {
   videoSeconds: number;
   priority: number;
 }
+
+type PostValidation = Awaited<
+  ReturnType<PostsService['validatePosts']>
+>[number];
 
 const DECIDABLE: CampaignStatus[] = [
   CampaignStatus.AWAITING,
@@ -360,6 +392,137 @@ export class CampaignsService {
     return this._view(orgIds, id);
   }
 
+  // The draft posts of the organizations the user decides for, by publish date
+  async drafts(
+    userId: string,
+    orgIds?: string[]
+  ): Promise<DraftApprovalItem[]> {
+    const allowed = await this._allowedOrgIds(userId, orgIds);
+    if (!allowed.length) {
+      return [];
+    }
+
+    const drafts = await this._postsService.getDraftsForApproval(allowed);
+
+    return drafts.map((draft) => ({
+      id: draft.id,
+      organization: draft.organization,
+      publishDate: draft.publishDate.toISOString(),
+      content: draft.content,
+      media: draft.media.map(({ path, thumbnail }) => ({
+        path,
+        thumbnail: thumbnail ?? null,
+      })),
+      comments: draft.comments,
+      channel: {
+        integrationId: draft.integration.id,
+        name: draft.integration.name,
+        picture: draft.integration.picture,
+        providerIdentifier: draft.integration.providerIdentifier,
+      },
+      expectedUpdatedAt: draft.updatedAt.toISOString(),
+    }));
+  }
+
+  // Schedules the draft as it is, validated like any post that is scheduled.
+  // A channel that needs reconnecting or a post the channel refuses is
+  // answered, and the draft stays as it was
+  async approveDraft(
+    userId: string,
+    id: string,
+    body: DraftDecisionDto
+  ): Promise<DraftDecision> {
+    const draft = await this._findDraft(userId, id);
+    if (draft.integration.disabled || draft.integration.refreshNeeded) {
+      return { ok: false, problem: 'DISCONNECTED', reason: null };
+    }
+
+    const orgId = draft.organization.id;
+    const thread = await this._postsService.getPostsRecursively(
+      id,
+      false,
+      orgId,
+      true
+    );
+    const [validation] = await this._postsService.validatePosts(orgId, [
+      {
+        integration: { id: draft.integration.id },
+        settings: this._parse(thread[0]?.settings, {}),
+        value: thread.map((post) => ({
+          content: post.content,
+          image: this._parse(post.image, []),
+        })),
+      },
+    ]);
+    if (this._invalid(validation)) {
+      return {
+        ok: false,
+        problem: 'INVALID_POST',
+        reason: this._invalidReason(validation),
+      };
+    }
+
+    const done = await this._postsService.approveDraft(
+      orgId,
+      {
+        id,
+        group: draft.group,
+        providerIdentifier: draft.integration.providerIdentifier,
+      },
+      userId,
+      this._shownAt(body)
+    );
+
+    return this._draftDecided(done);
+  }
+
+  // Passing a draft deletes it, the same as deleting it in the calendar
+  async passDraft(userId: string, id: string, body: DraftDecisionDto) {
+    const draft = await this._findDraft(userId, id);
+    const done = await this._postsService.deleteDraft(
+      draft.organization.id,
+      { id, group: draft.group },
+      this._shownAt(body)
+    );
+
+    return this._draftDecided(done);
+  }
+
+  private async _findDraft(userId: string, id: string) {
+    const [draft] = await this._postsService.getDraftsForApproval(
+      await this._allowedOrgIds(userId),
+      id
+    );
+    if (!draft) {
+      throw new NotFoundException('Draft not found.');
+    }
+
+    return draft;
+  }
+
+  private _shownAt(body: DraftDecisionDto) {
+    return body.expectedUpdatedAt
+      ? new Date(body.expectedUpdatedAt)
+      : undefined;
+  }
+
+  private _draftDecided(done: boolean): { ok: true } {
+    if (!done) {
+      throw new ConflictException('The draft changed or was already decided.');
+    }
+
+    return { ok: true };
+  }
+
+  // The settings or the media of a post as it stores them
+  private _parse<T>(value: string | null | undefined, fallback: T): T {
+    try {
+      return value ? JSON.parse(value) : fallback;
+    } catch (err) {
+      return fallback;
+    }
+  }
+
   private async _decided(orgIds: string[], id: string, done: boolean) {
     if (!done) {
       const { status } = await this._find(orgIds, id);
@@ -444,10 +607,7 @@ export class CampaignsService {
     const validation = posts.length
       ? await this._postsService.validatePosts(orgId, posts)
       : [];
-    const invalid = validation.filter(
-      (item) =>
-        !item.valid || item.errors !== true || item.emptyContent || item.tooLong
-    );
+    const invalid = validation.filter((item) => this._invalid(item));
 
     const problems: CampaignChannelProblem[] = version.channels.flatMap(
       ({ integrationId }): CampaignChannelProblem[] => {
@@ -470,13 +630,7 @@ export class CampaignsService {
                 integrationId,
                 name: item.name,
                 problem: 'INVALID_POST',
-                reason: item.emptyContent
-                  ? 'The post should have at least one character or one image'
-                  : !item.valid
-                  ? item.settingsError || 'Please fix your settings'
-                  : item.errors !== true
-                  ? item.errors
-                  : `The maximum characters is ${item.maximumCharacters}`,
+                reason: this._invalidReason(item),
               },
             ]
           : [];
@@ -484,6 +638,23 @@ export class CampaignsService {
     );
 
     return { posts, problems };
+  }
+
+  // What validatePosts refuses of a post
+  private _invalid(item: PostValidation) {
+    return (
+      !item.valid || item.errors !== true || item.emptyContent || item.tooLong
+    );
+  }
+
+  private _invalidReason(item: PostValidation) {
+    return item.emptyContent
+      ? 'The post should have at least one character or one image'
+      : !item.valid
+      ? item.settingsError || 'Please fix your settings'
+      : item.errors !== true
+      ? item.errors
+      : `The maximum characters is ${item.maximumCharacters}`;
   }
 
   // The publish date with its UTC hours and minutes replaced by the channel time

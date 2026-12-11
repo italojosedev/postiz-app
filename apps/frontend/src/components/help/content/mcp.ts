@@ -57,7 +57,7 @@ A tabela abaixo mostra o que cada tipo de conexão pode fazer, incluindo o que c
 
 Aprovar um post na conversa segue a mesma regra da tela de Aprovações, então o MCP nunca é um caminho para contornar quem pode aprovar.
 
-Canais que exigem configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila de Aprovações hoje. Para esses canais, um administrador aprova na hora, na conversa, ou o post é criado no calendário.
+Canais que exigem configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ser enviados à fila com a \`postToApprovalQueueTool\`. Para esses canais, o Claude salva o post como rascunho, com as configurações do canal: o rascunho aparece na fila de Aprovações e um administrador o aprova lá. Um administrador também pode aprovar na hora, na conversa.
 
 ## Próximos passos
 
@@ -235,7 +235,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Transformar um vídeo longo do YouTube em cortes curtos com legenda | "Faça cortes deste vídeo: \`https://youtu.be/exemplo\`" | \`clippingTool\` | Disponível | — |
 | Acompanhar o clipping e pegar os cortes | "Como está o clipping?" | \`clippingStatusTool\` | Disponível | — |
 
-Ao agendar ou publicar, o Claude mostra um resumo e só executa depois de uma segunda confirmação de um administrador conectado por OAuth; o código da confirmação vale por 10 minutos, serve uma única vez e só para aquele post exato. Se a pessoa não é administrador, usa chave de API ou prefere que o post espere um administrador, o post vai para a fila de Aprovações; se ela cancela, nada é criado. Alterar as mídias ou as configurações de um post agendado segue a mesma regra de administrador e confirmação dupla; rascunhos são alterados sem confirmação. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila: um administrador aprova na hora, ou o post é criado no calendário. Saiba mais em [MCP e Claude](/help/mcp).
+Ao agendar ou publicar, o Claude mostra um resumo e só executa depois de uma segunda confirmação de um administrador conectado por OAuth; o código da confirmação vale por 10 minutos, serve uma única vez e só para aquele post exato. Se a pessoa não é administrador, usa chave de API ou prefere que o post espere um administrador, o post vai para a fila de Aprovações; se ela cancela, nada é criado. Alterar as mídias ou as configurações de um post agendado segue a mesma regra de administrador e confirmação dupla; rascunhos são alterados sem confirmação. Todo rascunho aparece na fila de Aprovações, onde um administrador o aprova (o post é agendado para a data dele) ou o exclui. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) esperam na fila como rascunho, com as suas configurações, ou um administrador aprova na hora. Saiba mais em [MCP e Claude](/help/mcp).
 `,
 };
 
@@ -260,9 +260,9 @@ Disponível hoje. O Claude usa a \`setupStatusTool\` e segue a ordem marca, cana
 
 > **Você:** Escreva 5 posts para o Instagram da próxima semana sobre o lançamento do nosso novo sabor, e deixe como rascunho.
 >
-> **Claude:** Li o tom de voz da marca e criei 5 rascunhos, de segunda a sexta às 10h. Você pode abrir cada um no calendário para revisar.
+> **Claude:** Li o tom de voz da marca e criei 5 rascunhos, de segunda a sexta às 10h. Eles estão na fila de Aprovações: um administrador aprova cada um para agendá-lo.
 
-Disponível hoje. O Claude usa \`brandContextTool\` e \`integrationSchedulePostTool\` com o tipo rascunho, que não publica nada.
+Disponível hoje. O Claude usa \`brandContextTool\` e \`integrationSchedulePostTool\` com o tipo rascunho, que não publica nada. Os rascunhos aparecem no calendário e na fila de [Aprovações](/help/aprovacoes), onde um administrador os aprova.
 
 ## 3. Criar uma arte (Em breve)
 
@@ -282,7 +282,7 @@ Hoje você pode gerar uma imagem com IA (\`generateImageTool\`) ou enviar a sua 
 >
 > **Claude:** Agendado.
 
-Disponível hoje. Só administradores aprovam na conversa, e só em conexões por OAuth, mesmo que você diga que o post já está aprovado. Para os demais, o post vai para a fila de Aprovações como em espera. Rascunhos não pedem confirmação.
+Disponível hoje. Só administradores aprovam na conversa, e só em conexões por OAuth, mesmo que você diga que o post já está aprovado. Para os demais, o post vai para a fila de Aprovações como em espera. Rascunhos não pedem confirmação e também aparecem na fila de Aprovações, para um administrador aprovar no app.
 
 ## 5. Enviar um post para a fila
 
@@ -290,7 +290,7 @@ Disponível hoje. Só administradores aprovam na conversa, e só em conexões po
 >
 > **Claude:** Enviei para a fila de Aprovações. Um administrador pode aprová-lo no app ou em outra conversa.
 
-Disponível hoje, com \`postToApprovalQueueTool\`. Um post na fila tem um texto e uma imagem para todos os canais. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila: um administrador os aprova na hora, na conversa, ou o post é criado no calendário. Depois, um administrador vê os posts em espera (\`approvalsListTool\`) e os aprova com confirmação dupla (\`approvalApproveTool\`).
+Disponível hoje, com \`postToApprovalQueueTool\`. Um post na fila tem um texto e uma imagem para todos os canais. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não entram por essa ferramenta: o Claude salva o post como rascunho, que espera na fila com as suas configurações, ou um administrador o aprova na hora, na conversa. Depois, um administrador vê os posts em espera (\`approvalsListTool\`) e os aprova com confirmação dupla (\`approvalApproveTool\`); os rascunhos são aprovados na tela de Aprovações.
 
 ## 6. Consultar métricas
 

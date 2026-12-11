@@ -190,7 +190,7 @@ export const aprovacoesPage: HelpPage = {
   title: 'Aprovações',
   body: `# Aprovações
 
-A fila onde um administrador decide as campanhas propostas pelo agente: aprovar, dar um Boost x2, passar ou pedir para refazer.
+A fila onde um administrador decide as campanhas propostas pelo agente (aprovar, dar um Boost x2, passar ou pedir para refazer) e os posts que estão em rascunho (aprovar ou excluir).
 
 ## Quem vê e quem decide
 
@@ -202,6 +202,22 @@ Aprovações é um item do menu lateral só para **Administradores** e **Super A
 ## O que é uma campanha
 
 Uma campanha é uma proposta do agente para uma organização: um texto, uma imagem (e, às vezes, um vídeo), os canais, a data de publicação e um orçamento de Meta Ads. O Postiz não tem um botão para criar campanhas: elas chegam à fila quando um agente ou uma integração as envia pela API. Se nenhuma foi enviada, a fila fica vazia (**No campaigns are waiting for you.**).
+
+## Rascunhos
+
+Todo post em rascunho das suas organizações também espera na aba **Awaiting approval**, depois das campanhas, com a marcação **Draft**: os que o Claude ou a API criaram e os que alguém salvou como rascunho no calendário. Cada rascunho é um post de um canal, com o texto, as mídias, os comentários e as configurações do canal que ele já tem.
+
+| Decisão | Efeito |
+|---|---|
+| **Approve** | Agenda o rascunho como ele está, para a data dele, e o post é publicado na hora marcada. Antes, o Postiz confere o canal e as regras da plataforma |
+| **Pass** | Exclui o rascunho, depois de uma confirmação (**Delete this draft?**). Ele sai também do calendário |
+
+**Rework** e **Boost ×2** não existem para rascunhos. **Open preview** (no celular, **Details**) abre a prévia do post em outra aba. No celular, **Skip for now** deixa o rascunho para depois e mostra o próximo cartão.
+
+> [!WARNING]
+> Um rascunho cuja hora já passou mostra **Its time has passed**. Aprová-lo publica o post na mesma hora, por isso a tela pede uma confirmação (**Publish it now?**).
+
+Quando o rascunho não pode ser agendado, nada muda e um aviso diz o motivo: **Reconnect** seguido do canal, quando o canal está desativado ou precisa ser reconectado, ou **This post cannot be scheduled** seguido do que a plataforma recusa. Se o rascunho foi alterado depois que você abriu a tela, ele não é aprovado nem excluído: aparece **This changed since you opened it. Check it again.** e a lista é atualizada. Um rascunho que outra pessoa já agendou ou excluiu sai da fila com **This draft was already decided.**
 
 ## As quatro decisões
 
@@ -267,7 +283,7 @@ O vídeo das campanhas é renderizado por um worker local. Se ele não avisou qu
 
 ## Pelo Claude
 
-Os posts enviados pelo Claude para a fila aparecem aqui como **Awaiting approval**, com um texto e uma imagem para todos os canais. Um administrador pode aprová-los nesta tela ou em outra conversa com o Claude (conexão por OAuth de um administrador, com confirmação dupla), com a mesma regra de quem pode aprovar. Canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ficar na fila. Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
+Os posts enviados pelo Claude para a fila aparecem aqui como **Awaiting approval**, com um texto e uma imagem para todos os canais. Um administrador pode aprová-los nesta tela ou em outra conversa com o Claude (conexão por OAuth de um administrador, com confirmação dupla), com a mesma regra de quem pode aprovar. Os rascunhos que o Claude cria também aparecem aqui, como **Draft**, e são aprovados nesta tela; é assim que esperam os posts de canais com configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes). Veja [O que o MCP pode fazer](/help/mcp-acoes) e [Exemplos de conversa](/help/mcp-exemplos).
 `,
 };
 

@@ -149,6 +149,20 @@ export class ApproveCampaignDto {
   excludeIntegrationIds?: string[];
 }
 
+// The draft as Approvals showed it: a draft changed since is not decided
+export class DraftDecisionDto {
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+}
+
+// GET /campaigns/drafts: absent means every organization the user decides for
+export class DraftApprovalsQueryDto {
+  @IsOptional()
+  @IsString()
+  orgs?: string;
+}
+
 export class CampaignListQueryDto {
   @IsString()
   @Matches(commaList(Object.values(CampaignStatus)), {
