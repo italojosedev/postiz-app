@@ -1342,17 +1342,33 @@ export class InstagramProvider
   ): Promise<{ replyExternalId: string }> {
     const [accessToken] = token.split('___');
 
-    const { id } = await (
-      await this.fetch(
+    let response: Response;
+    try {
+      response = await this.fetch(
         `https://${type}/${META_GRAPH_API_VERSION}/${commentExternalId}/replies?message=${encodeURIComponent(
           text
         )}&access_token=${accessToken}`,
         {
           method: 'POST',
         }
-      )
-    ).json();
+      );
+    } catch (err) {
+      // A deleted comment answers with error_subcode 33, which handleErrors
+      // reads as a broken connection. Here it is only this comment: asking to
+      // reconnect would flag a channel that still works
+      const json: string = (err as any)?.details?.[0]?.json || '';
+      if (json.indexOf('"error_subcode":33') > -1) {
+        throw new BadBody(
+          this.identifier,
+          json,
+          '{}',
+          'This comment was deleted on Instagram'
+        );
+      }
+      throw err;
+    }
 
+    const { id } = await response.json();
     return { replyExternalId: id };
   }
 

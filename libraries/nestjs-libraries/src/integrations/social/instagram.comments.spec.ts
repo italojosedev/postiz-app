@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
 import { InstagramProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.provider';
-import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  BadBody,
+  RefreshToken,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.standalone.provider';
 
 const json = (body: unknown, status = 200) =>
@@ -293,6 +296,46 @@ describe('Instagram comments', () => {
     expect(page.calls).toBe(3);
     // the failing media is read again on the next poll
     expect(page.cursor.counts).toEqual({ m2: 1 });
+  });
+
+  it('a reply to a deleted comment fails without asking to reconnect', async () => {
+    fetchMock.mockImplementation(() =>
+      json(
+        {
+          error: {
+            message: "Unsupported post request. Object with ID 'c1' does not exist",
+            type: 'GraphMethodException',
+            code: 100,
+            error_subcode: 33,
+          },
+        },
+        400
+      )
+    );
+
+    const reply = new InstagramProvider()
+      .replyToComment(integration, 'page-token', 'c1', 'Thanks')
+      .catch((err) => err);
+
+    const err = await reply;
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err).not.toBeInstanceOf(RefreshToken);
+    expect(err.message).toBe('This comment was deleted on Instagram');
+  });
+
+  it('a reply with an expired token still asks to reconnect', async () => {
+    fetchMock.mockImplementation(() =>
+      json({ error: { message: 'expired' } }, 401)
+    );
+
+    await expect(
+      new InstagramProvider().replyToComment(
+        integration,
+        'page-token',
+        'c1',
+        'Thanks'
+      )
+    ).rejects.toBeInstanceOf(RefreshToken);
   });
 
   it('an auth error on a media still throws', async () => {
