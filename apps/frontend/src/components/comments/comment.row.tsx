@@ -28,6 +28,7 @@ const useReasonLabels = (): Record<string, string> => {
       'comments_reason_auto_reply_off',
       'automatic replies are off'
     ),
+    no_text: t('comments_reason_no_text', 'the comment has no text'),
     no_ai_key: t('comments_reason_no_ai_key', 'no AI key'),
     limit_reached: t('comments_reason_limit_reached', 'reply limit reached'),
     out_of_scope: t('comments_reason_out_of_scope', 'outside the reply scope'),

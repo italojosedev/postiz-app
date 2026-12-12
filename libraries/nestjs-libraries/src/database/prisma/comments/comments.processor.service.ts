@@ -124,6 +124,12 @@ export class CommentsProcessorService {
       return;
     }
 
+    // A GIF or sticker comment comes without text: the AI would answer nothing
+    if (!comment.text.trim()) {
+      await done('PENDING', 'no_text');
+      return;
+    }
+
     if (!(await this._commentsNetworkService.autoBudget(integration))) {
       await done('NEW', 'limit_reached');
       return;

@@ -118,6 +118,29 @@ describe('comments processor', () => {
     expect(answer).not.toHaveBeenCalled();
   });
 
+  it('a comment with no text waits for a member and never calls the AI', async () => {
+    const empty = await seed({ text: '' });
+    const blank = await seed({ text: '  ' });
+    await processor.process(empty);
+    await processor.process(blank);
+
+    for (const id of [empty, blank]) {
+      const r = await row(id);
+      expect([r.status, r.reason]).toEqual(['PENDING', 'no_text']);
+    }
+    expect(answer).not.toHaveBeenCalled();
+    expect(fx.network.autoBudget).not.toHaveBeenCalled();
+  });
+
+  it('a comment with no text and auto-reply off keeps auto_reply_off', async () => {
+    rulesOn({ autoReply: false });
+    const id = await seed({ text: '' });
+    await processor.process(id);
+
+    const r = await row(id);
+    expect([r.status, r.reason]).toEqual(['PENDING', 'auto_reply_off']);
+  });
+
   it("without the organization's own key the comment waits as no_ai_key", async () => {
     answer.mockResolvedValue('no_key');
     const id = await seed();

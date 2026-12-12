@@ -2975,6 +2975,7 @@
   "comments_reason_own_comment": "it is your own comment",
   "comments_reason_blocked_handle": "blocked handle",
   "comments_reason_auto_reply_off": "automatic replies are off",
+  "comments_reason_no_text": "the comment has no text",
   "comments_reason_no_ai_key": "no AI key",
   "comments_reason_limit_reached": "reply limit reached",
   "comments_reason_out_of_scope": "outside the reply scope",
