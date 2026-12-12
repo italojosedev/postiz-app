@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-09-comment-replies-design.md`. Plan:
 `docs/superpowers/plans/2026-12-09-comment-replies.md`. Updated as each task finishes.
 
-Last update: 2026-12-10
+Last update: 2026-12-12
 
 ## Tasks
 
@@ -21,9 +21,30 @@ Last update: 2026-12-10
 
 Merged into `dev` on 2026-12-10 (fast-forward to `4c9d57db`).
 
+## QA with real channels (2026-12-10 to 2026-12-12)
+
+Run locally and on `impulsa.fly.dev` with the Gamelo Instagram and YouTube channels, auto replies off.
+
+Passed:
+- Brand Hub tab: instructions and a blocked handle save and survive a reload; the handle is stored lower-case without `@`.
+- Monitors switch on, start one workflow each and poll on time (Instagram every 10 minutes); comments made before the switch are never collected.
+- A broken YouTube token pauses the monitor as `refresh_needed`, makes one Google call and no more, flags the channel and the screen says to reconnect.
+- The channel's own comment (`@gamelo.live`) is stored as `SKIPPED/own_comment`; follower comments land as `PENDING/auto_reply_off`.
+- The MCP list tool returns the collected comments of `impulsa.fly.dev`.
+
+Bugs found and fixed:
+- An Instagram comment without text (GIF or sticker) failed the whole insert, and as the cursor only moves on success the channel never collected again. Missing text and author are now empty strings (`ab8bb52e`).
+- A reply to a comment deleted on Instagram got `error_subcode 33`, which the provider maps to refresh-token; the refresh Instagram cannot do flagged a working channel for reconnection in production. `replyToComment` now fails only that comment with "This comment was deleted on Instagram" (`4cf1c9a6`).
+
+Seen in QA, not fixed yet:
+- The monitor switches and the channel filter show only the channel name, so two channels with the same name (Instagram and YouTube "Gamelo") cannot be told apart. The API already sends `providerIdentifier` and `picture`.
+- A comment deleted and another added on the same media within one tick keep `comments_count` unchanged, so the new one is skipped (the cost of the `comments_count` ruling). It happened in the first real test, when a comment was deleted and posted again.
+- A failed reply shows the server's English text ("The reply could not be sent") in the Portuguese screen.
+
 ## Waiting on the user
 
-- QA with a real Instagram channel and a real YouTube channel.
+- Reconnect the Gamelo Instagram and YouTube channels on `impulsa.fly.dev` (Instagram was flagged by the deleted-comment bug, YouTube's Google token expired), after deploying `ab8bb52e` and `4cf1c9a6`.
+- Finish the QA: a manual reply, an MCP reply and a YouTube reply on test comments.
 - `db push` on production (`pnpm run prisma-db-push`) before the feature ships.
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
 
