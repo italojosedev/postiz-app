@@ -64,13 +64,13 @@ export class CommentsNetworkService {
       return { stored: 0 };
     }
 
-    const channel = await this._commentsRepository.channel(
-      monitor.integrationId
-    );
+    const row = await this._commentsRepository.channel(monitor.integrationId);
     // poll() ends the loop and removes the rows of a deleted channel
-    if (!channel || channel.deletedAt) {
+    if (!row || row.deletedAt) {
       return { stored: 0 };
     }
+    // The tokens are stored encrypted (plain on rows written before that)
+    const channel = await this._integrationService.decryptTokens(row);
 
     const pause = (reason: string) => this._pause(monitor, reason);
 
@@ -217,10 +217,12 @@ export class CommentsNetworkService {
     let provider: SocialProvider;
     let replyExternalId: string;
     try {
-      channel = await this._commentsRepository.channel(comment.integrationId);
-      if (!channel) {
+      const row = await this._commentsRepository.channel(comment.integrationId);
+      if (!row) {
         throw new Error('The channel does not exist anymore');
       }
+      // The tokens are stored encrypted (plain on rows written before that)
+      channel = await this._integrationService.decryptTokens(row);
 
       provider = this._integrationManager.getSocialIntegration(
         channel.providerIdentifier
