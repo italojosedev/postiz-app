@@ -122,6 +122,30 @@ describe('Instagram comments', () => {
     expect(page.cursor.seen).toEqual(['c1']);
   });
 
+  it('instagram lists a comment with no text or author as empty strings', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({ data: [{ id: 'm1', timestamp: recent }] })
+        : json({ data: [{ id: 'gif', timestamp: recent }] })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since
+    );
+
+    expect(page.comments).toEqual([
+      expect.objectContaining({
+        externalId: 'gif',
+        authorExternalId: '',
+        authorHandle: '',
+        authorName: '',
+        text: '',
+      }),
+    ]);
+  });
+
   it('instagram replies through /replies', async () => {
     fetchMock.mockImplementation(() => json({ id: 'r1' }));
     const result = await new InstagramProvider().replyToComment(

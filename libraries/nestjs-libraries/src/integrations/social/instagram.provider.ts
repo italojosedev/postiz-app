@@ -1305,10 +1305,11 @@ export class InstagramProvider
             externalPostId: item.id,
             postUrl: item.permalink || null,
             postText: item.caption || null,
-            authorExternalId: comment.from?.id || comment.username,
-            authorHandle: comment.username,
-            authorName: comment.username,
-            text: comment.text,
+            authorExternalId: comment.from?.id || comment.username || '',
+            authorHandle: comment.username || '',
+            authorName: comment.username || '',
+            // a GIF or sticker comment comes without text
+            text: comment.text ?? '',
             commentedAt: new Date(comment.timestamp),
           });
         }
