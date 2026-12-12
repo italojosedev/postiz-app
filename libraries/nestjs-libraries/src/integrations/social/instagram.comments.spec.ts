@@ -320,7 +320,9 @@ describe('Instagram comments', () => {
     const err = await reply;
     expect(err).toBeInstanceOf(BadBody);
     expect(err).not.toBeInstanceOf(RefreshToken);
-    expect(err.message).toBe('This comment was deleted on Instagram');
+    expect(err.message).toBe(
+      'This comment was deleted on Instagram or can not be answered'
+    );
   });
 
   it('a reply with an expired token still asks to reconnect', async () => {

@@ -1362,7 +1362,7 @@ export class InstagramProvider
           this.identifier,
           json,
           '{}',
-          'This comment was deleted on Instagram'
+          'This comment was deleted on Instagram or can not be answered'
         );
       }
       throw err;
