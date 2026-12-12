@@ -31,6 +31,7 @@ describe('Instagram comments', () => {
 
   const since = dayjs().subtract(1, 'day').toDate();
   const recent = dayjs().subtract(1, 'hour').toISOString();
+  const lastTick = dayjs().subtract(10, 'minute').toISOString();
 
   const mockMedia = (timestamp: string) =>
     fetchMock.mockImplementation((url: string) => {
@@ -220,12 +221,95 @@ describe('Instagram comments', () => {
       integration,
       'page-token',
       since,
-      { seen: ['c1'], counts: { m1: 2 } }
+      { seen: ['c1'], counts: { m1: 2 }, fullReadAt: lastTick }
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(page.calls).toBe(1);
-    expect(page.cursor).toEqual({ seen: ['c1'], counts: { m1: 2, m2: 0 } });
+    expect(page.cursor).toEqual({
+      seen: ['c1'],
+      counts: { m1: 2, m2: 0 },
+      fullReadAt: lastTick,
+    });
+  });
+
+  it('instagram reads every media with comments again after an hour', async () => {
+    // a deleted comment and a new one leave the count where it was
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({
+            data: [
+              { id: 'm1', timestamp: recent, comments_count: 2 },
+              { id: 'm2', timestamp: recent, comments_count: 0 },
+            ],
+          })
+        : json({
+            data: [
+              {
+                id: 'c7',
+                text: 'Posted again',
+                timestamp: recent,
+                username: 'Ana',
+                from: { id: 'u1' },
+              },
+              {
+                id: 'c1',
+                text: 'Seen',
+                timestamp: recent,
+                username: 'Bia',
+                from: { id: 'u2' },
+              },
+            ],
+          })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      {
+        seen: ['c1'],
+        counts: { m1: 2 },
+        fullReadAt: dayjs().subtract(61, 'minute').toISOString(),
+      }
+    );
+
+    // a media with no comments is still not read
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toContain('/m1/comments');
+    expect(page.comments.map((c) => c.externalId)).toEqual(['c7']);
+    expect(page.cursor.counts).toEqual({ m1: 2, m2: 0 });
+    expect(dayjs().diff(page.cursor.fullReadAt, 'second')).toBeLessThan(5);
+  });
+
+  it('a cursor saved before the hourly read reads every media with comments', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({ data: [{ id: 'm1', timestamp: recent, comments_count: 2 }] })
+        : json({ data: [] })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      { seen: ['c1'], counts: { m1: 2 } }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(page.cursor.fullReadAt).toBeDefined();
+
+    fetchMock.mockClear();
+    const broken = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      { seen: ['c1'], counts: { m1: 2 }, fullReadAt: 'not a date' }
+    );
+
+    // a date that can not be read never stops the hourly read
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(dayjs(broken.cursor.fullReadAt).isValid()).toBe(true);
   });
 
   it('instagram reads the comments of a media whose count changed', async () => {
