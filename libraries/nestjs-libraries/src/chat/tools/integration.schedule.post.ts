@@ -103,7 +103,7 @@ On success, each item in output contains a previewUrl the user can open to see t
 If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
 
 Approval on MCP connections (this changed: scheduling or publishing used to happen on the first call):
-- "draft" posts need no confirmation and are created on the first call, on any connection.
+- "draft" posts need no confirmation and are created on the first call, on any connection. A draft waits in the Approvals screen of the app: an admin approves it there (it is then scheduled at its date) or deletes it.
 - "schedule" and "now" need the approval of an admin of this organization connected with OAuth. An API-key connection or a member who is not an admin cannot approve: send the post to the Approvals queue with postToApprovalQueueTool, or save it as a draft.
 - Call this tool once without confirmationToken: nothing is created, the result is output.confirmation with a token and a preview of every post. Show the preview to the client and ask them to confirm again explicitly ("Confirm this post is approved and can be scheduled?"), even if they already said it was approved.
 - Only after they confirm, call this tool again with the same socialPost and confirmationToken set to the token. The token is used once and expires in 10 minutes; any change to socialPost needs a new preview and a new token.

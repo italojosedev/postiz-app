@@ -1431,6 +1431,83 @@ export class PostsService {
     return { id, state };
   }
 
+  // The drafts of these organizations as Approvals lists them, each with the
+  // media it holds and how many comments follow it; with an id, only that
+  // draft. It only reads: the media is not refreshed the way the editor does
+  async getDraftsForApproval(orgIds: string[], id?: string) {
+    const drafts = await this._postRepository.getDraftsForApproval(orgIds, id);
+    if (!drafts.length) {
+      return [];
+    }
+
+    const comments = await this._postRepository.countCommentsByGroup(
+      drafts.map(({ group }) => group)
+    );
+
+    return drafts.map(({ image, ...draft }) => {
+      let media: { path?: string; thumbnail?: string }[] = [];
+      try {
+        media = JSON.parse(image || '[]');
+      } catch (err) {}
+
+      return {
+        ...draft,
+        comments: comments[draft.group] ?? 0,
+        media: media.filter((item) => typeof item?.path === 'string'),
+      };
+    });
+  }
+
+  // Approvals: the draft becomes scheduled, with who approved it, and its
+  // workflow starts. False means it was changed or decided since Approvals
+  // showed it
+  async approveDraft(
+    orgId: string,
+    draft: { id: string; group: string; providerIdentifier: string },
+    approvedById: string,
+    expectedUpdatedAt?: Date
+  ) {
+    if (
+      !(await this._postRepository.decideDraft(
+        orgId,
+        draft.id,
+        draft.group,
+        { state: 'QUEUE', approvedById },
+        expectedUpdatedAt
+      ))
+    ) {
+      return false;
+    }
+
+    try {
+      await this.startWorkflow(
+        draft.providerIdentifier.split('-')[0].toLowerCase(),
+        draft.id,
+        orgId,
+        'QUEUE'
+      );
+    } catch (err) {}
+
+    return true;
+  }
+
+  // Approvals: the draft is deleted with its comments, only while it is still
+  // a draft (a post scheduled meanwhile is never deleted). A draft has no
+  // running workflow to stop
+  deleteDraft(
+    orgId: string,
+    draft: { id: string; group: string },
+    expectedUpdatedAt?: Date
+  ) {
+    return this._postRepository.decideDraft(
+      orgId,
+      draft.id,
+      draft.group,
+      { deletedAt: new Date() },
+      expectedUpdatedAt
+    );
+  }
+
   async changeDate(
     orgId: string,
     id: string,

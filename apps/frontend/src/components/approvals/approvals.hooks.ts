@@ -101,6 +101,25 @@ export interface AdApprovalItem {
   expectedUpdatedAt: string;
 }
 
+// Mirrors DraftApprovalItem of the backend CampaignsService: a draft post
+// waiting in Approvals. id is the first post of its thread; content is the
+// HTML the editor saved
+export interface DraftApprovalItem {
+  id: string;
+  organization: { id: string; name: string };
+  publishDate: string;
+  content: string;
+  media: { path: string; thumbnail: string | null }[];
+  comments: number;
+  channel: {
+    integrationId: string;
+    name: string;
+    picture: string | null;
+    providerIdentifier: string;
+  };
+  expectedUpdatedAt: string;
+}
+
 export interface ApprovalOrganization {
   id: string;
   name: string;
@@ -123,6 +142,17 @@ export type AdApprovalResult =
   | { ok: true }
   | { ok: false; status: number }
   | { ok: false; refusal: AdApprovalRefusal };
+
+// An approve of a draft refused before anything changed
+export interface DraftApprovalRefusal {
+  problem: 'DISCONNECTED' | 'INVALID_POST';
+  reason: string | null;
+}
+
+export type DraftApprovalResult =
+  | { ok: true }
+  | { ok: false; status: number }
+  | { ok: false; refusal: DraftApprovalRefusal };
 
 // null means "no filter" (the orgs param is left out); an empty list means
 // every organization is unchecked, so the hooks below skip the request
@@ -253,6 +283,25 @@ export const useAdApprovals = (orgIds: string[] | null) => {
   );
 };
 
+// The draft posts waiting, by publish date. The key starts with "campaigns-"
+// like the ads one; a draft decision uses the hook's own mutate, which
+// answers the list it fetched. A failed answer is an SWR error, never data
+export const useDraftApprovals = (orgIds: string[] | null) => {
+  const fetch = useFetch();
+  const url = withQuery('/campaigns/drafts', orgsQuery(orgIds));
+  const load = useCallback(async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`The draft approvals answered ${response.status}`);
+    }
+    return response.json();
+  }, [url]);
+  return useSWR<DraftApprovalItem[]>(
+    noOrgs(orgIds) ? null : `campaigns-drafts-${url}`,
+    load
+  );
+};
+
 // Does not mutate SWR and shows no toast: callers revalidate with SWR `mutate`
 // (the keys of the list, counts and summary hooks above start with
 // "campaigns-"; the organizations and provider names keys do not, so a decision
@@ -338,5 +387,40 @@ export const useAdApprovalDecision = () => {
       decide(`${id}/${adPassPaths[kind]}`),
     rework: ({ id }: AdApprovalItem, note: string) =>
       decide(`${id}/proposal/rewrite`, { note }),
+  };
+};
+
+// The decisions of a draft post. Same contract as useCampaignDecision: no
+// mutate, no toast
+export const useDraftApprovalDecision = () => {
+  const fetch = useFetch();
+
+  const decide = useCallback(
+    async (path: string, body: object): Promise<DraftApprovalResult> => {
+      const response = await fetch(`/campaigns/drafts/${path}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        return { ok: false, status: response.status };
+      }
+      const data = await response.json();
+      if (data?.ok !== false) {
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        refusal: { problem: data.problem, reason: data.reason },
+      };
+    },
+    []
+  );
+
+  return {
+    // the draft as it showed it: 409 when it changed since
+    approve: ({ id, expectedUpdatedAt }: DraftApprovalItem) =>
+      decide(`${id}/approve`, { expectedUpdatedAt }),
+    pass: ({ id, expectedUpdatedAt }: DraftApprovalItem) =>
+      decide(`${id}/pass`, { expectedUpdatedAt }),
   };
 };

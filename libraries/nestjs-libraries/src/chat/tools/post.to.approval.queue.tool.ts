@@ -32,7 +32,7 @@ export class PostToApprovalQueueTool implements AgentToolInterface {
       description: `
 Send a post to the Approvals queue of the organization, where it waits as AWAITING until an admin approves it in the Postiz app (Approvals screen) or in another conversation. Nothing is published or scheduled now.
 Use it when this connection cannot approve (an API-key connection, or a member who is not an admin) or when the client wants the post to wait for an admin: integrationSchedulePostTool tells you when. If the client cancels, create nothing.
-An awaiting post holds one plain text and at most one image for all its channels, with no comments and no channel settings. A richer post (several images, comments, a channel that needs settings such as a Pinterest board) must be approved now with integrationSchedulePostTool by an admin connected with OAuth, or simplified.
+An awaiting post holds one plain text and at most one image for all its channels, with no comments and no channel settings. A richer post (several images, comments, a channel that needs settings such as a Pinterest board) is saved as a draft with integrationSchedulePostTool, which waits in the Approvals screen with everything it holds, or approved now with integrationSchedulePostTool by an admin connected with OAuth, or simplified.
 Show the client the text, image, channels and date before sending it.
 The result is { campaign, approvalsUrl } with the awaiting post and the link to the Approvals screen, or { errors } explaining why nothing was created.
 `,
@@ -130,7 +130,7 @@ The result is { campaign, approvalsUrl } with the awaiting post and the link to 
                   ? `- ${
                       name || 'Channel'
                     } (${integrationId}): not a connected channel of this organization (missing, deleted, disabled or waiting to be reconnected). Reconnect it in Postiz or leave it out.`
-                  : `- ${name} (${integrationId}): ${reason}. An awaiting post holds one text and one image with no channel settings: an admin connected with OAuth can approve it now with integrationSchedulePostTool, or fix the post or leave the channel out.`
+                  : `- ${name} (${integrationId}): ${reason}. An awaiting post holds one text and one image with no channel settings: save it as a draft with integrationSchedulePostTool (a draft waits in Approvals with its settings), have an admin connected with OAuth approve it now with integrationSchedulePostTool, or fix the post or leave the channel out.`
               )
               .join('\n')}`,
           };

@@ -8,6 +8,7 @@ import {
   AdApprovalItem,
   CampaignStatus,
   CampaignView,
+  DraftApprovalItem,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
   formatMoney,
@@ -15,6 +16,7 @@ import {
 } from '@gitroom/frontend/components/approvals/campaign.format';
 import { LimitLine } from '@gitroom/frontend/components/approvals/campaign.card';
 import { AdRowCells } from '@gitroom/frontend/components/approvals/ad.approval';
+import { DraftRowCells } from '@gitroom/frontend/components/approvals/draft.approval';
 
 const columns =
   'grid grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-[12px]';
@@ -36,14 +38,16 @@ const Problem: FC<{ campaign: CampaignView }> = ({ campaign }) => {
   );
 };
 
-// adRows: the Ads items, after the campaigns, selected by their key
+// adRows: the Ads items, after the campaigns, selected by their key.
+// draftRows: the draft posts, after them, selected by their id
 export const CampaignTable: FC<{
   rows: CampaignView[];
   adRows?: AdApprovalItem[];
+  draftRows?: DraftApprovalItem[];
   status: CampaignStatus;
   selectedId?: string;
   onSelect: (id: string) => void;
-}> = ({ rows, adRows = [], status, selectedId, onSelect }) => {
+}> = ({ rows, adRows = [], draftRows = [], status, selectedId, onSelect }) => {
   const t = useT();
   const failedTab = status === 'FAILED';
 
@@ -161,6 +165,22 @@ export const CampaignTable: FC<{
           )}
         >
           <AdRowCells item={item} />
+        </button>
+      ))}
+      {draftRows.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onSelect(item.id)}
+          className={clsx(
+            columns,
+            'p-[12px] rounded-[12px] border bg-newBgColorInner text-newTextColor text-start',
+            item.id === selectedId
+              ? 'border-btnPrimary'
+              : 'border-newTableBorder'
+          )}
+        >
+          <DraftRowCells item={item} />
         </button>
       ))}
     </div>

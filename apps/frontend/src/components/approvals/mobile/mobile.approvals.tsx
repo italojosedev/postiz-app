@@ -12,12 +12,16 @@ import {
   CampaignDecisionResult,
   CampaignPassReason,
   CampaignView,
+  DraftApprovalItem,
+  DraftApprovalResult,
   isAdApprovalsKey,
   useAdApprovalDecision,
   useAdApprovals,
   useApprovalOrganizations,
   useCampaignDecision,
   useCampaigns,
+  useDraftApprovalDecision,
+  useDraftApprovals,
   useProviderNames,
   useRenderWaitingCampaigns,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
@@ -31,6 +35,16 @@ import {
   adPassCopy,
   useAdOutcome,
 } from '@gitroom/frontend/components/approvals/ad.approval';
+import {
+  DraftCard,
+  DraftConfirm,
+  DraftGesture,
+  draftConfirmCopy,
+  draftGesture,
+  draftHref,
+  draftLate,
+  useDraftOutcome,
+} from '@gitroom/frontend/components/approvals/draft.approval';
 import {
   formatMoney,
   providerLabel,
@@ -59,7 +73,8 @@ import { ChevronDownIcon } from '@gitroom/frontend/components/ui/icons';
 import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
 import { PanelAction } from '@gitroom/frontend/components/approvals/desktop/campaign.panel';
 
-type SheetKind = 'pass' | 'rework' | 'details';
+// late: the confirm before approving a draft whose time has passed
+type SheetKind = 'pass' | 'rework' | 'details' | 'late';
 
 // A sheet belongs to the card it was opened for, by its id or ad key
 interface Sheet {
@@ -83,11 +98,14 @@ const actions: Record<SwipeDirection, PanelAction> = {
 };
 const directions = Object.keys(actions) as SwipeDirection[];
 
-const isAd = (card: CampaignView | AdApprovalItem): card is AdApprovalItem =>
-  'kind' in card;
+type DeckCard = CampaignView | AdApprovalItem | DraftApprovalItem;
 
-const cardKey = (card: CampaignView | AdApprovalItem) =>
-  isAd(card) ? card.key : card.id;
+const isAd = (card: DeckCard): card is AdApprovalItem => 'kind' in card;
+
+const isDraft = (card: DeckCard): card is DraftApprovalItem =>
+  'channel' in card;
+
+const cardKey = (card: DeckCard) => (isAd(card) ? card.key : card.id);
 
 const OrganizationFilter: FC<{
   orgIds: string[] | null;
@@ -155,6 +173,14 @@ export const MobileApprovals: FC = () => {
   } = useAdApprovals(orgIds);
   const adDecisions = useAdApprovalDecision();
   const adOutcome = useAdOutcome();
+  // The draft posts come last
+  const {
+    data: draftData,
+    error: draftError,
+    mutate: recheckDrafts,
+  } = useDraftApprovals(orgIds);
+  const draftDecisions = useDraftApprovalDecision();
+  const draftOutcome = useDraftOutcome();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [openSheet, setOpenSheet] = useState<Sheet | null>(null);
@@ -166,6 +192,8 @@ export const MobileApprovals: FC = () => {
   const [hidden, setHidden] = useState<string[]>([]);
   // Decided ad keys, the same way, until /ads/approvals stops returning them
   const [hiddenAds, setHiddenAds] = useState<string[]>([]);
+  // Decided draft ids, until /campaigns/drafts stops returning them
+  const [hiddenDrafts, setHiddenDrafts] = useState<string[]>([]);
   // Cards the API answered with FAILED, until the list catches up
   const [failed, setFailed] = useState<Record<string, CampaignView>>({});
 
@@ -189,20 +217,45 @@ export const MobileApprovals: FC = () => {
     );
   }, [adData]);
 
-  // A skipped card goes behind the ad cards too
+  useEffect(() => {
+    if (!draftData) {
+      return;
+    }
+    setHiddenDrafts((ids) =>
+      ids.filter((id) => draftData.some((item) => item.id === id))
+    );
+  }, [draftData]);
+
+  // A skipped campaign goes behind the ad cards and the drafts; a skipped
+  // draft, which offers only approve and pass, goes last
   const deck = useMemo(() => {
     const rows = (data || [])
       .filter((c) => !hidden.includes(c.id))
       .map((c) => failed[c.id] || c);
     const ads = (adData || []).filter((item) => !hiddenAds.includes(item.key));
+    const drafts = (draftData || []).filter(
+      (item) => !hiddenDrafts.includes(item.id)
+    );
     return [
       ...rows.filter((c) => !skipped.includes(c.id)),
       ...ads,
+      ...drafts.filter((item) => !skipped.includes(item.id)),
       ...rows.filter((c) => skipped.includes(c.id)),
+      // in the order they were skipped, so skipping again goes through them
+      ...skipped.flatMap((id) => drafts.filter((item) => item.id === id)),
     ];
-  }, [data, hidden, failed, skipped, adData, hiddenAds]);
+  }, [
+    data,
+    hidden,
+    failed,
+    skipped,
+    adData,
+    hiddenAds,
+    draftData,
+    hiddenDrafts,
+  ]);
 
-  const card = deck[0] as CampaignView | AdApprovalItem | undefined;
+  const card = deck[0] as DeckCard | undefined;
   const topKey = card && cardKey(card);
   // shown only while its card is on top; a new top closes it
   const sheet = openSheet && openSheet.key === topKey ? openSheet.kind : null;
@@ -211,10 +264,13 @@ export const MobileApprovals: FC = () => {
   useEffect(() => {
     setOpenSheet((open) => (open?.key === topKey ? open : null));
   }, [topKey]);
-  const top = card && !isAd(card) ? card : undefined;
+  const top = card && !isAd(card) && !isDraft(card) ? card : undefined;
   const topAd = card && isAd(card) ? card : undefined;
+  const topDraft = card && isDraft(card) ? card : undefined;
   const allowed = topAd
     ? directions.filter((dir) => adGesture(topAd, actions[dir]))
+    : topDraft
+    ? directions.filter((dir) => draftGesture(actions[dir]))
     : directions;
   const label = (c: CampaignView, integrationId: string) => {
     const identifier = c.channels.find(
@@ -329,6 +385,44 @@ export const MobileApprovals: FC = () => {
     }
   };
 
+  // A refused approve keeps the card on top; whatever the answer, the list is
+  // fetched again and says whether it still waits: a 404 or a 409 on a card
+  // still listed changed since it loaded
+  const settleDraft = async (
+    item: DraftApprovalItem,
+    gesture: DraftGesture,
+    request: Promise<DraftApprovalResult>
+  ) => {
+    setBusy(true);
+    setToast(null);
+    setWorkerToast(null);
+    try {
+      const result = await request.catch(() => undefined);
+      if (result?.ok) {
+        setHiddenDrafts((ids) => [...ids, item.id]);
+      }
+      const fresh = await recheckDrafts();
+      const listed = !!fresh?.some(({ id }) => id === item.id);
+      const status = (result as { status: number } | undefined)?.status;
+      if (result?.ok) {
+        const { title, body = '' } = draftOutcome.decided(item, gesture);
+        show('success', title, body);
+      } else if (result && 'refusal' in result) {
+        show('warning', draftOutcome.refused(item, result.refusal), '');
+      } else if (status === 404 || status === 409) {
+        show('warning', draftOutcome.conflict(listed), '');
+      } else {
+        show(
+          'danger',
+          t('campaign_decision_failed', 'Could not save your decision'),
+          t('campaign_decision_failed_body', 'Nothing changed. Try again.')
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // excluded channels were not scheduled, so they are not counted
   const approvedToast = (decided: CampaignView, excluded: string[] = []) => {
     const scheduled = {
@@ -410,9 +504,26 @@ export const MobileApprovals: FC = () => {
     setSheet(gesture === 'pass' ? 'pass' : 'rework');
   };
 
+  // A hidden direction does nothing, so the card snaps back; a pass, and an
+  // approve of a draft whose time has passed, are confirmed first
+  const decideDraft = (item: DraftApprovalItem, dir: SwipeDirection) => {
+    const gesture = draftGesture(actions[dir]);
+    if (!gesture || busy) {
+      return;
+    }
+    setSheet(null);
+    if (gesture === 'approve' && !draftLate(item)) {
+      return settleDraft(item, gesture, draftDecisions.approve(item));
+    }
+    setSheet(gesture === 'pass' ? 'pass' : 'late');
+  };
+
   const decide = (dir: SwipeDirection) => {
     if (topAd) {
       return decideAd(topAd, dir);
+    }
+    if (topDraft) {
+      return decideDraft(topDraft, dir);
     }
     if (!top || busy) {
       return;
@@ -458,7 +569,13 @@ export const MobileApprovals: FC = () => {
   const swipe = useSwipe(decide, busy || !!sheet);
   const stamp =
     (swipe.dir && allowed.includes(swipe.dir) ? swipe.dir : null) ||
-    (sheet === 'pass' ? 'left' : sheet === 'rework' ? 'down' : null);
+    (sheet === 'pass'
+      ? 'left'
+      : sheet === 'rework'
+      ? 'down'
+      : sheet === 'late'
+      ? 'right'
+      : null);
 
   const names: Record<SwipeDirection, string> = {
     left: t('campaign_pass', 'Pass'),
@@ -487,7 +604,7 @@ export const MobileApprovals: FC = () => {
           {t('campaign_left', '{{count}} left', { count: deck.length })}
         </span>
       </div>
-      {data && (adData || adError) && !card ? (
+      {data && (adData || adError) && (draftData || draftError) && !card ? (
         <MobileSummary orgIds={orgIds} />
       ) : (
         <>
@@ -517,6 +634,14 @@ export const MobileApprovals: FC = () => {
                   <AdCard
                     item={topAd}
                     onDetails={() => !busy && router.push(adHref(topAd))}
+                  />
+                )}
+                {!!topDraft && (
+                  <DraftCard
+                    item={topDraft}
+                    onDetails={() =>
+                      !busy && window.open(draftHref(topDraft), '_blank')
+                    }
                   />
                 )}
                 {!!stamp && (
@@ -609,15 +734,32 @@ export const MobileApprovals: FC = () => {
               </div>
             </div>
           ) : (
-            <RoundButtons
-              onDecide={decide}
-              labels={names}
-              releases={releases}
-              active={stamp}
-              disabled={busy || !card}
-              showLabels
-              allowed={allowed}
-            />
+            <>
+              <RoundButtons
+                onDecide={decide}
+                labels={names}
+                releases={releases}
+                active={stamp}
+                disabled={busy || !card}
+                showLabels
+                allowed={allowed}
+              />
+              {!!topDraft && deck.length > 1 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    setSkipped((ids) => [
+                      ...ids.filter((id) => id !== topDraft.id),
+                      topDraft.id,
+                    ])
+                  }
+                  className="h-[44px] rounded-[8px] border border-newTableBorder text-newTextColor text-[14px] font-semibold disabled:opacity-60"
+                >
+                  {t('campaign_skip', 'Skip for now')}
+                </button>
+              )}
+            </>
           )}
         </>
       )}
@@ -687,6 +829,31 @@ export const MobileApprovals: FC = () => {
             onSend={(note) => {
               setSheet(null);
               settleAd(topAd, 'rework', adDecisions.rework(topAd, note));
+            }}
+          />
+        </BottomSheet>
+      )}
+      {!!topDraft && (sheet === 'pass' || sheet === 'late') && (
+        <BottomSheet
+          title={
+            draftConfirmCopy(t, topDraft, sheet === 'pass' ? 'pass' : 'approve')
+              .title
+          }
+          onClose={() => setSheet(null)}
+        >
+          <DraftConfirm
+            item={topDraft}
+            gesture={sheet === 'pass' ? 'pass' : 'approve'}
+            onCancel={() => setSheet(null)}
+            onConfirm={() => {
+              setSheet(null);
+              settleDraft(
+                topDraft,
+                sheet === 'pass' ? 'pass' : 'approve',
+                sheet === 'pass'
+                  ? draftDecisions.pass(topDraft)
+                  : draftDecisions.approve(topDraft)
+              );
             }}
           />
         </BottomSheet>

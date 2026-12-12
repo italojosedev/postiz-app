@@ -47,8 +47,14 @@ Seen in QA, not fixed yet:
 
 - Reconnect the Gamelo Instagram and YouTube channels on `impulsa.fly.dev` (Instagram was flagged by the deleted-comment bug, YouTube's Google token expired), after deploying the QA fixes.
 - Finish the QA: a manual reply, an MCP reply and a YouTube reply on test comments.
-- `db push` on production (`pnpm run prisma-db-push`) before the feature ships.
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
+
+## Release
+
+- Shipped on 2026-12-11 with PR #6 (`dev` into `main`, merge commit `60ddb4b1`), together with the
+  draft posts in Approvals (see `approvals-drafts-status.md`). The "Deploy to Fly" run ended in
+  success; the app runs `prisma db push` when it boots, which creates the new tables.
+- Turning a monitor on and reading comments in production was checked in the QA above.
 
 ## Decisions
 

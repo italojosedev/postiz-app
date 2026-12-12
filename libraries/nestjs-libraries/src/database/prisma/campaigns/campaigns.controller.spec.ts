@@ -45,6 +45,9 @@ describe('CampaignsController', () => {
     ['boost', RequestMethod.POST, '/:id/boost'],
     ['pass', RequestMethod.POST, '/:id/pass'],
     ['rework', RequestMethod.POST, '/:id/rework'],
+    ['drafts', RequestMethod.GET, '/drafts'],
+    ['approveDraft', RequestMethod.POST, '/drafts/:id/approve'],
+    ['passDraft', RequestMethod.POST, '/drafts/:id/pass'],
   ];
 
   it('routes and methods match the table above', () => {

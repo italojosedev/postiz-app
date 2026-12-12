@@ -31,6 +31,8 @@ const adsMutate = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({
   rows: [] as any[],
   ads: [] as any[] | undefined,
+  // the same array, as SWR keeps its data between renders
+  drafts: [] as any[],
 }));
 
 vi.mock('swr', async (importOriginal) => ({
@@ -57,6 +59,7 @@ vi.mock(
     useRenderWaitingCampaigns: () => ({ mutate: vi.fn() }),
     useCampaignDecision: () => decisions,
     useAdApprovals: () => ({ data: state.ads, mutate: adsMutate }),
+    useDraftApprovals: () => ({ data: state.drafts }),
   })
 );
 vi.mock('@gitroom/frontend/components/approvals/mobile/mobile.summary', () => ({

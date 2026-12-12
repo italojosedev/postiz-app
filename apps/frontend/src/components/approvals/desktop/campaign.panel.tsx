@@ -6,6 +6,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   AdApprovalItem,
   CampaignView,
+  DraftApprovalItem,
   useProviderNames,
 } from '@gitroom/frontend/components/approvals/approvals.hooks';
 import {
@@ -23,6 +24,10 @@ import {
   AdPanelBody,
   adGestures,
 } from '@gitroom/frontend/components/approvals/ad.approval';
+import {
+  DraftPanelBody,
+  draftGestures,
+} from '@gitroom/frontend/components/approvals/draft.approval';
 
 export type PanelAction = 'pass' | 'rework' | 'boost' | 'approve';
 
@@ -318,5 +323,20 @@ export const AdPanel: FC<{
       busy={busy}
       onAction={onAction}
     />
+  </aside>
+);
+
+// A draft post offers approve and pass
+export const DraftPanel: FC<{
+  item: DraftApprovalItem;
+  busy: boolean;
+  onAction: (action: PanelAction) => void;
+  onDetails: () => void;
+}> = ({ item, busy, onAction, onDetails }) => (
+  <aside className="w-[420px] shrink-0 bg-newBgColorInner flex flex-col text-newTextColor min-h-0">
+    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+      <DraftPanelBody item={item} onDetails={onDetails} />
+    </div>
+    <DecisionButtons offered={draftGestures} busy={busy} onAction={onAction} />
   </aside>
 );

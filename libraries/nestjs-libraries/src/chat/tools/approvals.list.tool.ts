@@ -66,6 +66,7 @@ export class ApprovalsListTool implements AgentToolInterface {
       description: `
 List the posts waiting in the Approvals queue of this organization (AWAITING), with their text, image, date and channels.
 Use it when the user asks what is waiting for approval, then approve one with approvalApproveTool.
+Draft posts wait in the Approvals screen too, but are not listed here: postsListTool lists them (state DRAFT), and an admin approves or deletes them in the Approvals screen (approvalsUrl).
 "needs_admin" means this connection cannot see or approve them: only an admin of this organization connected with OAuth can.
 `,
       inputSchema: z.object({}),

@@ -67,6 +67,8 @@ vi.mock('@gitroom/frontend/components/approvals/approvals.hooks', () => ({
   useCampaignDecision: () => decisions,
   useAdApprovals: () => ({ data: [] as any[] }),
   useAdApprovalDecision: () => ({}),
+  useDraftApprovals: () => ({ data: [] as any[] }),
+  useDraftApprovalDecision: () => ({}),
 }));
 
 import { DesktopApprovals } from '@gitroom/frontend/components/approvals/desktop/desktop.approvals';
