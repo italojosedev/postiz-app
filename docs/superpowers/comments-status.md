@@ -41,6 +41,7 @@ Bugs found and fixed:
 Seen in QA, not fixed yet:
 - The monitor switches and the channel filter show only the channel name, so two channels with the same name (Instagram and YouTube "Gamelo") cannot be told apart. The API already sends `providerIdentifier` and `picture`.
 - A failed reply shows the server's English text ("The reply could not be sent") in the Portuguese screen.
+- On 2026-12-12 Meta refused the Gamelo Instagram token itself (code 190) when listing and on Retry. The provider's `handleErrors` maps `190,` to a bad body ("The account is missing some permissions..."), shared with posting, so the monitor pauses as `error` and keeps trying every 10 minutes instead of pausing as `refresh_needed`. Reconnecting the channel fixes it. Retry of the deleted "adorei esse post!" comment can never succeed: ignore it.
 
 ## Waiting on the user
 
