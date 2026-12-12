@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-09-comment-replies-design.md`. Plan:
 `docs/superpowers/plans/2026-12-09-comment-replies.md`. Updated as each task finishes.
 
-Last update: 2026-12-10
+Last update: 2026-12-12
 
 ## Tasks
 
@@ -19,12 +19,42 @@ Last update: 2026-12-10
 | 8   | Brand Hub tab                                       | Done    | see `git log` |
 | 9   | Comments screen, menu, help                         | Done    | see `git log` |
 
+Merged into `dev` on 2026-12-10 (fast-forward to `4c9d57db`).
+
+## QA with real channels (2026-12-10 to 2026-12-12)
+
+Run locally and on `impulsa.fly.dev` with the Gamelo Instagram and YouTube channels, auto replies off.
+
+Passed:
+- Brand Hub tab: instructions and a blocked handle save and survive a reload; the handle is stored lower-case without `@`.
+- Monitors switch on, start one workflow each and poll on time (Instagram every 10 minutes); comments made before the switch are never collected.
+- A broken YouTube token pauses the monitor as `refresh_needed`, makes one Google call and no more, flags the channel and the screen says to reconnect.
+- The channel's own comment (`@gamelo.live`) is stored as `SKIPPED/own_comment`; follower comments land as `PENDING/auto_reply_off`.
+- The MCP list tool returns the collected comments of `impulsa.fly.dev`.
+
+Bugs found and fixed:
+- An Instagram comment without text (GIF or sticker) failed the whole insert, and as the cursor only moves on success the channel never collected again. Missing text and author are now empty strings (`ab8bb52e`).
+- A reply to a comment deleted on Instagram got `error_subcode 33`, which the provider maps to refresh-token; the refresh Instagram cannot do flagged a working channel for reconnection in production. `replyToComment` now fails only that comment with "This comment was deleted on Instagram" (`4cf1c9a6`).
+- A comment deleted and another added on the same media within one tick kept `comments_count` unchanged, so the new one was skipped. It happened in the first real test. Instagram now reads every media with comments again once an hour whatever its count (`fullReadAt` in the provider cursor; a cursor saved before has none, so the first poll after the deploy reads them all). Media with no comments are still skipped.
+- With auto replies on, a comment without text (GIF or sticker) would have gone to the AI as an empty comment. It now waits for a member as `PENDING/no_text`, without calling the AI.
+
+Seen in QA, not fixed yet:
+- The monitor switches and the channel filter show only the channel name, so two channels with the same name (Instagram and YouTube "Gamelo") cannot be told apart. The API already sends `providerIdentifier` and `picture`.
+- A failed reply shows the server's English text ("The reply could not be sent") in the Portuguese screen.
+- On 2026-12-12 Meta refused the Gamelo Instagram token itself (code 190) when listing and on Retry. The provider's `handleErrors` maps `190,` to a bad body ("The account is missing some permissions..."), shared with posting, so the monitor pauses as `error` and keeps trying every 10 minutes instead of pausing as `refresh_needed`. Reconnecting the channel fixes it. Retry of the deleted "adorei esse post!" comment can never succeed: ignore it.
+
 ## Waiting on the user
 
-- QA with a real Instagram channel and a real YouTube channel.
-- `db push` on production (`pnpm run prisma-db-push`) before the feature ships.
+- Reconnect the Gamelo Instagram and YouTube channels on `impulsa.fly.dev` (Instagram was flagged by the deleted-comment bug, YouTube's Google token expired), after deploying the QA fixes.
+- Finish the QA: a manual reply, an MCP reply and a YouTube reply on test comments.
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
-- Merge into `dev`.
+
+## Release
+
+- Shipped on 2026-12-11 with PR #6 (`dev` into `main`, merge commit `60ddb4b1`), together with the
+  draft posts in Approvals (see `approvals-drafts-status.md`). The "Deploy to Fly" run ended in
+  success; the app runs `prisma db push` when it boots, which creates the new tables.
+- Turning a monitor on and reading comments in production was checked in the QA above.
 
 ## Decisions
 
@@ -40,5 +70,5 @@ Last update: 2026-12-10
   - A provider or storage error in `fetchNew` no longer throws: it is logged, pauses the monitor as `error` (the next successful poll clears it) and, when the list call itself failed on a provider with a quota, still counts one list call. The workflow is unchanged; the loop simply waits the provider's normal interval.
   - Each poll moves the monitor's `NEW` comments older than 24 hours to `PENDING/too_old`, and the AI takes the remaining `NEW` ones newest first. Only `NEW` comments can be claimed by `AUTO`; the app and the MCP keep `NEW|PENDING|SKIPPED|FAILED`. `retry` claims only from `FAILED`, whatever the stored via, so a failed AI reply can be sent again (it keeps via `AUTO` and counts against the AI limits).
   - `resolve` settles a `REPLYING` comment only after 10 minutes without a change (`updatedAt`), otherwise 409 "This reply is still being sent"; the screen shows "Sending…" until then. The comment view gains `updatedAt` (the MCP output leaves it out).
-  - YouTube reads every page whole (skipping seen and old threads), follows the next page only while one had something new, up to 4 pages. Instagram asks for `comments_count` and skips the comments call of a media whose count is 0 or unchanged (`counts` in the provider cursor, kept to the media of the current list).
+  - YouTube reads every page whole (skipping seen and old threads), follows the next page only while one had something new, up to 4 pages. Instagram asks for `comments_count` and skips the comments call of a media whose count is 0 or unchanged (`counts` in the provider cursor, kept to the media of the current list); once an hour (`fullReadAt`) it reads every media with comments whatever the count, since a deletion plus a new comment keep the count.
   - Block-list entries are capped (500 per list or edit, 100 characters per handle, 254 per e-mail). The AI prompt keeps `instructionsMd` in its rules block, so the instructions survive the 32,000-character cut of the brand context. Comment text is marked as third-party data in the MCP list tool and instructions. New index `SocialComment(organizationId, commentedAt)`.

@@ -1209,6 +1209,7 @@
   "comments_reason_own_comment": "é um comentário da própria conta",
   "comments_reason_blocked_handle": "perfil bloqueado",
   "comments_reason_auto_reply_off": "resposta automática desligada",
+  "comments_reason_no_text": "comentário sem texto",
   "comments_reason_no_ai_key": "sem chave de IA",
   "comments_reason_limit_reached": "limite de respostas atingido",
   "comments_reason_out_of_scope": "fora do escopo de resposta",

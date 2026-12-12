@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
 import { InstagramProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.provider';
-import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  BadBody,
+  RefreshToken,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.standalone.provider';
 
 const json = (body: unknown, status = 200) =>
@@ -28,6 +31,7 @@ describe('Instagram comments', () => {
 
   const since = dayjs().subtract(1, 'day').toDate();
   const recent = dayjs().subtract(1, 'hour').toISOString();
+  const lastTick = dayjs().subtract(10, 'minute').toISOString();
 
   const mockMedia = (timestamp: string) =>
     fetchMock.mockImplementation((url: string) => {
@@ -122,6 +126,30 @@ describe('Instagram comments', () => {
     expect(page.cursor.seen).toEqual(['c1']);
   });
 
+  it('instagram lists a comment with no text or author as empty strings', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({ data: [{ id: 'm1', timestamp: recent }] })
+        : json({ data: [{ id: 'gif', timestamp: recent }] })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since
+    );
+
+    expect(page.comments).toEqual([
+      expect.objectContaining({
+        externalId: 'gif',
+        authorExternalId: '',
+        authorHandle: '',
+        authorName: '',
+        text: '',
+      }),
+    ]);
+  });
+
   it('instagram replies through /replies', async () => {
     fetchMock.mockImplementation(() => json({ id: 'r1' }));
     const result = await new InstagramProvider().replyToComment(
@@ -193,12 +221,95 @@ describe('Instagram comments', () => {
       integration,
       'page-token',
       since,
-      { seen: ['c1'], counts: { m1: 2 } }
+      { seen: ['c1'], counts: { m1: 2 }, fullReadAt: lastTick }
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(page.calls).toBe(1);
-    expect(page.cursor).toEqual({ seen: ['c1'], counts: { m1: 2, m2: 0 } });
+    expect(page.cursor).toEqual({
+      seen: ['c1'],
+      counts: { m1: 2, m2: 0 },
+      fullReadAt: lastTick,
+    });
+  });
+
+  it('instagram reads every media with comments again after an hour', async () => {
+    // a deleted comment and a new one leave the count where it was
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({
+            data: [
+              { id: 'm1', timestamp: recent, comments_count: 2 },
+              { id: 'm2', timestamp: recent, comments_count: 0 },
+            ],
+          })
+        : json({
+            data: [
+              {
+                id: 'c7',
+                text: 'Posted again',
+                timestamp: recent,
+                username: 'Ana',
+                from: { id: 'u1' },
+              },
+              {
+                id: 'c1',
+                text: 'Seen',
+                timestamp: recent,
+                username: 'Bia',
+                from: { id: 'u2' },
+              },
+            ],
+          })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      {
+        seen: ['c1'],
+        counts: { m1: 2 },
+        fullReadAt: dayjs().subtract(61, 'minute').toISOString(),
+      }
+    );
+
+    // a media with no comments is still not read
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toContain('/m1/comments');
+    expect(page.comments.map((c) => c.externalId)).toEqual(['c7']);
+    expect(page.cursor.counts).toEqual({ m1: 2, m2: 0 });
+    expect(dayjs().diff(page.cursor.fullReadAt, 'second')).toBeLessThan(5);
+  });
+
+  it('a cursor saved before the hourly read reads every media with comments', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/ig-1/media')
+        ? json({ data: [{ id: 'm1', timestamp: recent, comments_count: 2 }] })
+        : json({ data: [] })
+    );
+
+    const page = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      { seen: ['c1'], counts: { m1: 2 } }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(page.cursor.fullReadAt).toBeDefined();
+
+    fetchMock.mockClear();
+    const broken = await new InstagramProvider().listComments(
+      integration,
+      'page-token',
+      since,
+      { seen: ['c1'], counts: { m1: 2 }, fullReadAt: 'not a date' }
+    );
+
+    // a date that can not be read never stops the hourly read
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(dayjs(broken.cursor.fullReadAt).isValid()).toBe(true);
   });
 
   it('instagram reads the comments of a media whose count changed', async () => {
@@ -269,6 +380,48 @@ describe('Instagram comments', () => {
     expect(page.calls).toBe(3);
     // the failing media is read again on the next poll
     expect(page.cursor.counts).toEqual({ m2: 1 });
+  });
+
+  it('a reply to a deleted comment fails without asking to reconnect', async () => {
+    fetchMock.mockImplementation(() =>
+      json(
+        {
+          error: {
+            message: "Unsupported post request. Object with ID 'c1' does not exist",
+            type: 'GraphMethodException',
+            code: 100,
+            error_subcode: 33,
+          },
+        },
+        400
+      )
+    );
+
+    const reply = new InstagramProvider()
+      .replyToComment(integration, 'page-token', 'c1', 'Thanks')
+      .catch((err) => err);
+
+    const err = await reply;
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err).not.toBeInstanceOf(RefreshToken);
+    expect(err.message).toBe(
+      'This comment was deleted on Instagram or can not be answered'
+    );
+  });
+
+  it('a reply with an expired token still asks to reconnect', async () => {
+    fetchMock.mockImplementation(() =>
+      json({ error: { message: 'expired' } }, 401)
+    );
+
+    await expect(
+      new InstagramProvider().replyToComment(
+        integration,
+        'page-token',
+        'c1',
+        'Thanks'
+      )
+    ).rejects.toBeInstanceOf(RefreshToken);
   });
 
   it('an auth error on a media still throws', async () => {

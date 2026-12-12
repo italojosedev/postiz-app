@@ -10,17 +10,26 @@ Last update: 2026-12-11
 
 | #   | Task                                                                                  | Status | Commits         |
 | --- | ------------------------------------------------------------------------------------- | ------ | --------------- |
-| 1   | Backend: list, approve and pass a draft (`/campaigns/drafts`)                         | Done   | not yet in git  |
-| 2   | Desktop Approvals: draft rows, panel, confirms                                        | Done   | not yet in git  |
-| 3   | Mobile Approvals: draft cards, confirms                                               | Done   | not yet in git  |
-| 4   | MCP instructions, tool descriptions and help pages say drafts wait in Approvals       | Done   | not yet in git  |
-| 5   | Pattern review against the existing code (CLAUDE.md), and its fixes                   | Done   | not yet in git  |
+| 1   | Backend: list, approve and pass a draft (`/campaigns/drafts`)                         | Done   | `6e03c158`      |
+| 2   | Desktop Approvals: draft rows, panel, confirms                                        | Done   | `6e03c158`      |
+| 3   | Mobile Approvals: draft cards, confirms                                               | Done   | `6e03c158`      |
+| 4   | MCP instructions, tool descriptions and help pages say drafts wait in Approvals       | Done   | `6e03c158`      |
+| 5   | Pattern review against the existing code (CLAUDE.md), and its fixes                   | Done   | `6e03c158`      |
+
+## Release
+
+- Commit `6e03c158` on `dev`, then PR #6 (`dev` into `main`, merge commit `60ddb4b1`), merged on
+  2026-12-11. The user chose to ship everything that was in `dev`, so the same release carries the
+  comment replies feature (see `comments-status.md`), which had never been deployed.
+- Deploy: the "Deploy to Fly" run for `60ddb4b1` ended in success on 2026-12-11 (19:15 UTC). After
+  it, `https://impulsa.fly.dev/api/` answers "App is running!", `/api/comments/monitors` answers 401
+  (it was 404 before this release) and the MCP reads the organization's brand and channels.
+- This change has no schema change. The comment replies tables in the same release are created by
+  `prisma db push` when the app boots.
 
 ## Waiting on the user
 
-- Commit and deploy: the change is in the working tree of `dev`, not committed.
-- QA in the browser with the Gamelo drafts (desktop and mobile).
-- No schema change: nothing to `db push`.
+- QA in the browser with the Gamelo drafts (desktop and mobile); the steps are in PR #6.
 - Decide: a cut-off for old drafts. Every draft of the organization enters the queue, whatever its
   date, and the list has no page size. Fine for an organization with tens of drafts; one with
   hundreds of old ones (clipping, autopost and the post generator also create drafts) gets them all.

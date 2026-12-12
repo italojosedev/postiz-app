@@ -1236,12 +1236,24 @@ export class InstagramProvider
     integration: Integration,
     token: string,
     since: Date,
-    cursor?: { seen?: string[]; counts?: Record<string, number> },
+    cursor?: {
+      seen?: string[];
+      counts?: Record<string, number>;
+      fullReadAt?: string;
+    },
     type = 'graph.facebook.com'
   ): Promise<SocialCommentsPage> {
     const [accessToken] = token.split('___');
     const seen = new Set<string>(cursor?.seen || []);
     const known = cursor?.counts || {};
+    // A deleted comment and a new one leave the count where it was, so every
+    // hour each media with comments is read again whatever its count
+    const lastFullRead = cursor?.fullReadAt;
+    const fullRead =
+      !lastFullRead ||
+      !dayjs(lastFullRead).isValid() ||
+      dayjs(lastFullRead).isBefore(dayjs().subtract(1, 'hour'));
+    const fullReadAt = fullRead ? new Date().toISOString() : lastFullRead;
     // The comments_count of each media of this list whose comments were read:
     // a media with no comments, or the same count, makes no call next time
     const counts: Record<string, number> = {};
@@ -1263,7 +1275,7 @@ export class InstagramProvider
       const count = item.comments_count;
       if (
         typeof count === 'number' &&
-        (count === 0 || count === known[item.id])
+        (count === 0 || (!fullRead && count === known[item.id]))
       ) {
         counts[item.id] = count;
         continue;
@@ -1305,10 +1317,11 @@ export class InstagramProvider
             externalPostId: item.id,
             postUrl: item.permalink || null,
             postText: item.caption || null,
-            authorExternalId: comment.from?.id || comment.username,
-            authorHandle: comment.username,
-            authorName: comment.username,
-            text: comment.text,
+            authorExternalId: comment.from?.id || comment.username || '',
+            authorHandle: comment.username || '',
+            authorName: comment.username || '',
+            // a GIF or sticker comment comes without text
+            text: comment.text ?? '',
             commentedAt: new Date(comment.timestamp),
           });
         }
@@ -1327,6 +1340,7 @@ export class InstagramProvider
           -500
         ),
         counts,
+        fullReadAt,
       },
       calls,
     };
@@ -1341,17 +1355,33 @@ export class InstagramProvider
   ): Promise<{ replyExternalId: string }> {
     const [accessToken] = token.split('___');
 
-    const { id } = await (
-      await this.fetch(
+    let response: Response;
+    try {
+      response = await this.fetch(
         `https://${type}/${META_GRAPH_API_VERSION}/${commentExternalId}/replies?message=${encodeURIComponent(
           text
         )}&access_token=${accessToken}`,
         {
           method: 'POST',
         }
-      )
-    ).json();
+      );
+    } catch (err) {
+      // A deleted comment answers with error_subcode 33, which handleErrors
+      // reads as a broken connection. Here it is only this comment: asking to
+      // reconnect would flag a channel that still works
+      const json: string = (err as any)?.details?.[0]?.json || '';
+      if (json.indexOf('"error_subcode":33') > -1) {
+        throw new BadBody(
+          this.identifier,
+          json,
+          '{}',
+          'This comment was deleted on Instagram or can not be answered'
+        );
+      }
+      throw err;
+    }
 
+    const { id } = await response.json();
     return { replyExternalId: id };
   }
 
