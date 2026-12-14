@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-09-comment-replies-design.md`. Plan:
 `docs/superpowers/plans/2026-12-09-comment-replies.md`. Updated as each task finishes.
 
-Last update: 2026-12-12
+Last update: 2026-12-14
 
 ## Tasks
 
@@ -31,6 +31,7 @@ Passed:
 - A broken YouTube token pauses the monitor as `refresh_needed`, makes one Google call and no more, flags the channel and the screen says to reconnect.
 - The channel's own comment (`@gamelo.live`) is stored as `SKIPPED/own_comment`; follower comments land as `PENDING/auto_reply_off`.
 - The MCP list tool returns the collected comments of `impulsa.fly.dev`.
+- After the token fix (PR #8, deployed 2026-12-14): the Instagram monitor collects again without another reconnect, the first poll read every media with comments at once, and the "Teste 1" comment that had been deleted and posted again was collected. A reply through the MCP (`commentReplyTool`) went out on Instagram (`REPLIED`, via `MCP`). Retry on the reply to a comment deleted on Instagram fails with "This comment was deleted on Instagram or can not be answered" and leaves the channel connected; Ignore moves it out of the failed list.
 
 Bugs found and fixed:
 - An Instagram comment without text (GIF or sticker) failed the whole insert, and as the cursor only moves on success the channel never collected again. Missing text and author are now empty strings (`ab8bb52e`).
@@ -42,12 +43,14 @@ Bugs found and fixed:
 Seen in QA, not fixed yet:
 - The monitor switches and the channel filter show only the channel name, so two channels with the same name (Instagram and YouTube "Gamelo") cannot be told apart. The API already sends `providerIdentifier` and `picture`.
 - A failed reply shows the server's English text ("The reply could not be sent") in the Portuguese screen.
+- The channel's own comments older than 24 hours end as `PENDING/too_old` instead of `SKIPPED/own_comment`: each poll moves the old `NEW` comments to pending before the processor applies its rules, so the brand's own old comments show as waiting.
+- A reply that fails because the channel needs reconnecting is stored with an empty `detail` (the `ChannelNeedsRefresh` error has no message), so the screen shows only "network error".
 - The provider's `handleErrors` maps any `190,` (an access token Meta refuses) to a bad body ("The account is missing some permissions..."), shared with posting, so a refused token pauses the comments monitor as `error` (it keeps trying every 10 minutes) instead of `refresh_needed`. Retry of the deleted "adorei esse post!" comment can never succeed: ignore it.
 
 ## Waiting on the user
 
 - Reconnect the Gamelo Instagram and YouTube channels on `impulsa.fly.dev` (Instagram was flagged by the deleted-comment bug, YouTube's Google token expired), after deploying the QA fixes.
-- Finish the QA: a manual reply, an MCP reply and a YouTube reply on test comments.
+- Reconnect the Gamelo YouTube channel once more (it is still flagged from the refresh that sent the encrypted refresh token), then finish the QA with the YouTube reply ("Retry" on "Teste YT").
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
 
 ## Release
