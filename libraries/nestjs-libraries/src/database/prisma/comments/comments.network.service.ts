@@ -103,10 +103,12 @@ export class CommentsNetworkService {
     let page: Awaited<ReturnType<NonNullable<typeof provider.listComments>>>;
     let listed = false;
     try {
-      page = await this._withToken(channel, provider, (token) => {
+      // The tokens are stored encrypted (plain on rows written before that)
+      const decrypted = await this._integrationService.decryptTokens(channel);
+      page = await this._withToken(decrypted, provider, (token) => {
         listed = true;
         return provider.listComments!(
-          channel,
+          decrypted,
           token,
           monitor.startedAt,
           monitor.cursor ?? undefined
@@ -217,10 +219,12 @@ export class CommentsNetworkService {
     let provider: SocialProvider;
     let replyExternalId: string;
     try {
-      channel = await this._commentsRepository.channel(comment.integrationId);
-      if (!channel) {
+      const row = await this._commentsRepository.channel(comment.integrationId);
+      if (!row) {
         throw new Error('The channel does not exist anymore');
       }
+      // The tokens are stored encrypted (plain on rows written before that)
+      channel = await this._integrationService.decryptTokens(row);
 
       provider = this._integrationManager.getSocialIntegration(
         channel.providerIdentifier

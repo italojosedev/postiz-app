@@ -19,6 +19,7 @@ import {
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { SocialCommentItem } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import { ENCRYPTED_PREFIX } from '@gitroom/nestjs-libraries/services/encryption.service';
 import {
   CommentsFixture,
   QUOTA,
@@ -96,6 +97,8 @@ describe('comments network service', () => {
         refreshNeeded: false,
         inBetweenSteps: false,
         deletedAt: null,
+        token: 'fixture-token-secret',
+        refreshToken: 'fixture-refresh-secret',
         tokenExpiration: new Date(Date.now() + 3600 * 1000),
       },
     });
@@ -245,6 +248,36 @@ describe('comments network service', () => {
       expect(fx.providers.instagram.listComments.mock.calls[1][1]).toBe(
         'fresh-token'
       );
+    });
+
+    it('an encrypted token is decrypted before the provider gets it', async () => {
+      await fx.prisma.integration.update({
+        where: { id: fx.instagram },
+        data: { token: `${ENCRYPTED_PREFIX}fixture-token-secret` },
+      });
+      const monitorId = await fx.monitorFor(fx.instagram);
+      fx.providers.instagram.listComments.mockResolvedValue({
+        comments: [],
+        cursor: null,
+        calls: 1,
+      });
+
+      await fx.network.fetchNew(monitorId);
+
+      expect(fx.providers.instagram.listComments.mock.calls[0][1]).toBe(
+        'fixture-token-secret'
+      );
+    });
+
+    it('tokens that can not be decrypted pause as error and do not throw', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      fx.decryptTokens.mockRejectedValueOnce(new Error('wrong key'));
+
+      expect(await fx.network.fetchNew(monitorId)).toEqual({
+        stored: 0,
+        paused: 'error',
+      });
+      expect(fx.providers.instagram.listComments).not.toHaveBeenCalled();
     });
 
     it('a disconnect pauses the monitor even when disconnecting fails', async () => {
@@ -415,6 +448,62 @@ describe('comments network service', () => {
       expect(row?.repliedVia).toBe('APP');
       expect(row?.replyExternalId).toBe('r1');
       expect(row?.repliedAt).not.toBeNull();
+    });
+
+    it('a reply decrypts the token and the refresh token of the channel', async () => {
+      await fx.prisma.integration.update({
+        where: { id: fx.youtube },
+        data: {
+          token: `${ENCRYPTED_PREFIX}fixture-token-secret`,
+          refreshToken: `${ENCRYPTED_PREFIX}fixture-refresh-secret`,
+          tokenExpiration: new Date(Date.now() - 1000),
+        },
+      });
+      const monitorId = await fx.monitorFor(fx.youtube);
+      const id = await fx.seedComment(fx.youtube, monitorId);
+      fx.refresh.mockResolvedValue({ accessToken: 'fresh-token' });
+      fx.providers[fx.youtubeIdentifier].replyToComment.mockResolvedValue({
+        replyExternalId: 'r1',
+      });
+
+      expect(await fx.network.send(id, 'Thanks!', 'APP')).toBe('replied');
+
+      expect(fx.refresh.mock.calls[0][0].refreshToken).toBe(
+        'fixture-refresh-secret'
+      );
+      expect(
+        fx.providers[fx.youtubeIdentifier].replyToComment.mock.calls[0][1]
+      ).toBe('fresh-token');
+    });
+
+    it('a reply with a token that is not expired sends it decrypted', async () => {
+      await fx.prisma.integration.update({
+        where: { id: fx.instagram },
+        data: { token: `${ENCRYPTED_PREFIX}fixture-token-secret` },
+      });
+      const monitorId = await fx.monitorFor(fx.instagram);
+      const id = await fx.seedComment(fx.instagram, monitorId);
+      fx.providers.instagram.replyToComment.mockResolvedValue({
+        replyExternalId: 'r1',
+      });
+
+      expect(await fx.network.send(id, 'Thanks!', 'APP')).toBe('replied');
+
+      expect(fx.providers.instagram.replyToComment.mock.calls[0][1]).toBe(
+        'fixture-token-secret'
+      );
+    });
+
+    it('a reply whose tokens can not be decrypted records FAILED', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      const id = await fx.seedComment(fx.instagram, monitorId);
+      fx.decryptTokens.mockRejectedValueOnce(new Error('wrong key'));
+
+      expect(await fx.network.send(id, 'Thanks!', 'APP')).toBe('failed');
+
+      const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+      expect([row?.status, row?.detail]).toEqual(['FAILED', 'wrong key']);
+      expect(fx.providers.instagram.replyToComment).not.toHaveBeenCalled();
     });
 
     it('a network error records FAILED with the message', async () => {

@@ -9,6 +9,7 @@ import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integ
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ENCRYPTED_PREFIX } from '@gitroom/nestjs-libraries/services/encryption.service';
 
 export const QUOTA = {
   listUnits: 1,
@@ -37,6 +38,7 @@ export interface CommentsFixture {
   providers: Record<string, FixtureProvider>;
   refresh: ReturnType<typeof vi.fn>;
   disconnectChannel: ReturnType<typeof vi.fn>;
+  decryptTokens: ReturnType<typeof vi.fn>;
   network: CommentsNetworkService;
   monitorFor: (integrationId: string) => Promise<string>;
   seedComment: (
@@ -72,6 +74,17 @@ export const createCommentsFixture = async (): Promise<CommentsFixture> => {
 
   const refresh = vi.fn();
   const disconnectChannel = vi.fn();
+  // Like IntegrationService.decryptTokens: a value with the prefix is
+  // "decrypted" (the prefix dropped), a plain one is used as it is
+  const decrypt = (value: string | null) =>
+    value?.startsWith(ENCRYPTED_PREFIX)
+      ? value.slice(ENCRYPTED_PREFIX.length)
+      : value;
+  const decryptTokens = vi.fn(async (integration: any) => ({
+    ...integration,
+    token: decrypt(integration.token),
+    refreshToken: decrypt(integration.refreshToken),
+  }));
   const repository = new CommentsRepository(
     new PrismaRepository<'commentMonitor'>(prisma),
     new PrismaRepository<'socialComment'>(prisma),
@@ -85,7 +98,7 @@ export const createCommentsFixture = async (): Promise<CommentsFixture> => {
       getSocialIntegration: (identifier: string) => providers[identifier],
     } as unknown as IntegrationManager,
     { refresh } as unknown as RefreshIntegrationService,
-    { disconnectChannel } as unknown as IntegrationService
+    { disconnectChannel, decryptTokens } as unknown as IntegrationService
   );
 
   const cleanup = async () => {
@@ -140,6 +153,7 @@ export const createCommentsFixture = async (): Promise<CommentsFixture> => {
       providers,
       refresh,
       disconnectChannel,
+      decryptTokens,
       network,
       monitorFor: async (integrationId: string) =>
         (
