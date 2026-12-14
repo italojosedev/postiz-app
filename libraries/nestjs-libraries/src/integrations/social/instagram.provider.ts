@@ -12,6 +12,7 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import dayjs from 'dayjs';
 import {
   BadBody,
+  CommentNotFound,
   Disconnect,
   SocialAbstract,
   ValidityMedia,
@@ -1371,7 +1372,7 @@ export class InstagramProvider
       // reconnect would flag a channel that still works
       const json: string = (err as any)?.details?.[0]?.json || '';
       if (json.indexOf('"error_subcode":33') > -1) {
-        throw new BadBody(
+        throw new CommentNotFound(
           this.identifier,
           json,
           '{}',

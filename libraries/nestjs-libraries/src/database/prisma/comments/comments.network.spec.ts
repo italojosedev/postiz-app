@@ -15,6 +15,7 @@ import timezone from 'dayjs/plugin/timezone';
 import { Logger } from '@nestjs/common';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
+  CommentNotFound,
   Disconnect,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -504,6 +505,42 @@ describe('comments network service', () => {
       const row = await fx.prisma.socialComment.findUnique({ where: { id } });
       expect([row?.status, row?.detail]).toEqual(['FAILED', 'wrong key']);
       expect(fx.providers.instagram.replyToComment).not.toHaveBeenCalled();
+    });
+
+    it('a channel that needs reconnecting records FAILED as refresh_needed', async () => {
+      await fx.prisma.integration.update({
+        where: { id: fx.youtube },
+        data: { tokenExpiration: new Date(Date.now() - 1000) },
+      });
+      const monitorId = await fx.monitorFor(fx.youtube);
+      const id = await fx.seedComment(fx.youtube, monitorId);
+      fx.refresh.mockResolvedValue(false);
+
+      expect(await fx.network.send(id, 'Thanks!', 'APP')).toBe('failed');
+
+      const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+      expect([row?.status, row?.reason, row?.detail]).toEqual([
+        'FAILED',
+        'refresh_needed',
+        'The channel needs to be reconnected',
+      ]);
+    });
+
+    it('a comment that is gone records FAILED as comment_not_found', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      const id = await fx.seedComment(fx.instagram, monitorId);
+      fx.providers.instagram.replyToComment.mockRejectedValue(
+        new CommentNotFound('instagram', '{}', '{}', 'deleted')
+      );
+
+      expect(await fx.network.send(id, 'Thanks!', 'APP')).toBe('failed');
+
+      const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+      expect([row?.status, row?.reason, row?.detail]).toEqual([
+        'FAILED',
+        'comment_not_found',
+        'deleted',
+      ]);
     });
 
     it('a network error records FAILED with the message', async () => {

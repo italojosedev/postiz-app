@@ -147,6 +147,11 @@ export class BadBody extends ApplicationFailure {
   }
 }
 
+// The comment a reply was meant for does not exist anymore (deleted on the
+// platform) or can no longer be answered: only that comment fails, the channel
+// still works
+export class CommentNotFound extends BadBody {}
+
 export class NotEnoughScopes {
   constructor(
     public message = 'Not enough scopes, when choosing a provider, please add all the scopes'
