@@ -77,7 +77,6 @@ export interface ActionResult<T = CommentView> {
   ok: boolean;
   status: number;
   data?: T;
-  message?: string;
 }
 
 export const useComments = (filters: CommentFilters, page: number) => {
@@ -124,12 +123,7 @@ export const useCommentActions = () => {
         await refresh();
       } catch (err) {}
       if (!response.ok) {
-        const message = json?.message;
-        return {
-          ok: false,
-          status: response.status,
-          message: Array.isArray(message) ? message.join(' ') : message,
-        };
+        return { ok: false, status: response.status };
       }
       return { ok: true, status: response.status, data: json as T };
     },

@@ -245,6 +245,73 @@ describe('CommentsComponent', () => {
     expect(state.mutate).toHaveBeenCalled();
   });
 
+  it('a reply the platform refused shows a translated toast, not the server message', async () => {
+    setPage([comment({ status: 'FAILED', reason: 'network_error' })]);
+    state.fetch = vi.fn(async () =>
+      jsonResponse(502, { message: 'The account is missing some permissions' })
+    );
+    render(<CommentsComponent />);
+    await act(async () => {
+      fireEvent.click(button('Retry'));
+    });
+    expect(state.toast).toHaveBeenCalledWith(
+      'The reply could not be sent',
+      'warning'
+    );
+  });
+
+  it('any other failure shows the generic toast', async () => {
+    state.fetch = vi.fn(async () =>
+      jsonResponse(400, { message: ['text must be shorter'] })
+    );
+    render(<CommentsComponent />);
+    await act(async () => {
+      fireEvent.click(button('Ignore'));
+    });
+    expect(state.toast).toHaveBeenCalledWith(
+      'The action could not be completed.',
+      'warning'
+    );
+  });
+
+  it('a failed reply says why', () => {
+    setPage([
+      comment({ id: 'a', status: 'FAILED', reason: 'refresh_needed' }),
+      comment({
+        id: 'b',
+        authorHandle: 'joao',
+        status: 'FAILED',
+        reason: 'comment_not_found',
+      }),
+    ]);
+    render(<CommentsComponent />);
+    expect(
+      screen.getByText('Failed: the channel needs to be reconnected')
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Failed: the comment was deleted or can not be answered')
+    ).toBeTruthy();
+  });
+
+  it('every channel shows its platform', () => {
+    state.monitors.channels.push({
+      integrationId: 'i2',
+      name: 'Marca',
+      picture: null,
+      providerIdentifier: 'youtube',
+      enabled: false,
+      pausedReason: null,
+    });
+    render(<CommentsComponent />);
+    // the switches and the filter tell apart two channels with the same name
+    expect(screen.getByRole('switch', { name: 'Marca · Instagram' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Marca · YouTube' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Marca · YouTube' })).toBeTruthy();
+    // the monitor of each channel and the row of the comment
+    expect(screen.getAllByAltText('instagram')).toHaveLength(2);
+    expect(screen.getAllByAltText('youtube')).toHaveLength(1);
+  });
+
   it('a REPLYING row being sent shows no buttons', () => {
     setPage([comment({ status: 'REPLYING', updatedAt: minutesAgo(9) })]);
     render(<CommentsComponent />);

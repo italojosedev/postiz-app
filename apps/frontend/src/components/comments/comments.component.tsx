@@ -7,9 +7,11 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { Switch } from '@gitroom/frontend/components/ui/switch.component';
+import { PlatformIcon } from '@gitroom/frontend/components/ui/platform.icon.component';
 import { CommentRow } from '@gitroom/frontend/components/comments/comment.row';
 import {
   CommentFilters,
+  CommentMonitorChannel,
   useCommentActions,
   useCommentMonitors,
   useComments,
@@ -17,6 +19,19 @@ import {
 
 const selectClass =
   'rounded-[8px] border border-newBorder bg-newBgColorInner px-[12px] h-[36px] text-[14px] text-newTextColor outline-none';
+
+// The platforms that collect comments, to tell apart two channels with the
+// same name where no icon can be shown (a filter option, a switch's label)
+const platformNames: Record<string, string> = {
+  instagram: 'Instagram',
+  'instagram-standalone': 'Instagram',
+  youtube: 'YouTube',
+};
+
+const channelLabel = (channel: CommentMonitorChannel) =>
+  platformNames[channel.providerIdentifier]
+    ? `${channel.name} · ${platformNames[channel.providerIdentifier]}`
+    : channel.name;
 
 const STATUSES = [
   'NEW',
@@ -148,10 +163,16 @@ export const CommentsComponent: FC = () => {
                 key={channel.integrationId}
                 className="flex items-center gap-[8px] text-[14px] text-newTextColor"
               >
+                <PlatformIcon
+                  identifier={channel.providerIdentifier}
+                  size={16}
+                  channel=""
+                  iconClassName="rounded-[4px]"
+                />
                 <span>{channel.name}</span>
                 <Switch
                   checked={channel.enabled}
-                  label={channel.name}
+                  label={channelLabel(channel)}
                   disabled={!isAdmin}
                   onChange={(value) => toggle(channel.integrationId, value)}
                 />
@@ -192,7 +213,7 @@ export const CommentsComponent: FC = () => {
             </option>
             {(monitors?.channels ?? []).map((channel) => (
               <option key={channel.integrationId} value={channel.integrationId}>
-                {channel.name}
+                {channelLabel(channel)}
               </option>
             ))}
           </select>
