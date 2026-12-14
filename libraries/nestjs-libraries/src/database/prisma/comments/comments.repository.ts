@@ -209,17 +209,6 @@ export class CommentsRepository {
     return count;
   }
 
-  // A NEW comment older than `before` waits for a member: the AI never answers
-  // a backlog, nor what was left when a monitor is switched on again
-  async pendOlderThan(monitorId: string, before: Date) {
-    const { count } = await this._comment.model.socialComment.updateMany({
-      where: { monitorId, status: 'NEW', commentedAt: { lt: before } },
-      data: { status: 'PENDING', reason: 'too_old' },
-    });
-
-    return count;
-  }
-
   // The newest first, so a busy channel answers what was just written
   async newIds(monitorId: string, take: number) {
     const rows = await this._comment.model.socialComment.findMany({
@@ -259,6 +248,7 @@ export class CommentsRepository {
         authorExternalId: true,
         authorHandle: true,
         text: true,
+        commentedAt: true,
         integration: {
           select: {
             id: true,

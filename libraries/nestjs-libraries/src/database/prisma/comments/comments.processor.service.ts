@@ -66,11 +66,6 @@ export class CommentsProcessorService {
       return { stop: false, commentIds: [], waitMinutes };
     }
 
-    await this._commentsRepository.pendOlderThan(
-      monitorId,
-      new Date(Date.now() - MAX_AGE_HOURS * 60 * 60 * 1000)
-    );
-
     return {
       stop: false,
       commentIds: await this._commentsRepository.newIds(monitorId, BATCH),
@@ -116,6 +111,16 @@ export class CommentsProcessorService {
     );
     if (this._blocked(rules.blockedHandles, handle)) {
       await done('SKIPPED', 'blocked_handle');
+      return;
+    }
+
+    // The AI never answers a backlog, nor what was left when a monitor is
+    // switched on again: an old comment waits for a member
+    if (
+      comment.commentedAt.getTime() <
+      Date.now() - MAX_AGE_HOURS * 60 * 60 * 1000
+    ) {
+      await done('PENDING', 'too_old');
       return;
     }
 
