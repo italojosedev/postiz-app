@@ -81,7 +81,7 @@ Stage 3 decisions:
 - Approvals campaigns are only created through the API (`POST /campaigns`); nothing in the app or the agent creates them today. Stage 3 adds the MCP path.
 - Approving a campaign schedules posts only; its Meta Ads budget creates no ad.
 - `dev` merged into `feat/mcp-assistant` (`dd758ff9`): it brought Sales group B and Ads C2. The Ads and Sales help pages now describe them (`74e164ce`).
-- Ads and Sales screens have no pt translation keys (they show in English); Ads C2 (metrics, hourly pull, limit cut) is now in `dev`.
+- Ads screens have no pt translation keys (they show in English); Ads C2 (metrics, hourly pull, limit cut) is now in `dev`. Sales is translated in every locale target of `i18n.json` since 2026-12-14.
 - Clipping has no screen; it runs through the Agent, the MCP or the public API on installs with the video services.
 
 - Stage 2 plan rulings: logos and graphic elements stay in the app (Brand Hub accepts SVG files only); the ad accounts tool links to the Ads Connections screen instead of starting the platform OAuth; the in-app agent gets no setup-status instruction (MCP server instructions only).

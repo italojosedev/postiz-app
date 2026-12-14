@@ -6,6 +6,7 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import { Button } from '@gitroom/react/form/button';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { PlatformIcon } from '@gitroom/frontend/components/ui/platform.icon.component';
 import {
   CommentView,
   SuggestError,
@@ -38,6 +39,14 @@ const useReasonLabels = (): Record<string, string> => {
       'the AI reply was not valid'
     ),
     ignored: t('comments_reason_ignored', 'ignored'),
+    refresh_needed: t(
+      'comments_reason_refresh_needed',
+      'the channel needs to be reconnected'
+    ),
+    comment_not_found: t(
+      'comments_reason_comment_not_found',
+      'the comment was deleted or can not be answered'
+    ),
     network_error: t('comments_reason_network_error', 'network error'),
     ai_error: t('comments_reason_ai_error', 'AI error'),
     too_old: t('comments_reason_too_old', 'too old for an automatic reply'),
@@ -143,7 +152,7 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
   };
 
   const run = async (
-    fn: () => Promise<{ ok: boolean; status: number; message?: string }>
+    fn: () => Promise<{ ok: boolean; status: number }>
   ) => {
     setBusy(true);
     try {
@@ -152,11 +161,14 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
         setOpen(false);
         return;
       }
+      // The server's message is in English: the reason of the comment, shown
+      // on its row, says why it failed
       toaster.show(
         result.status === 409
           ? t('comments_already_answered', 'This comment was just answered')
-          : result.message ||
-              t('comments_action_failed', 'The action could not be completed.'),
+          : result.status === 502
+          ? t('comments_reply_failed', 'The reply could not be sent')
+          : t('comments_action_failed', 'The action could not be completed.'),
         'warning'
       );
     } catch (err) {
@@ -215,7 +227,16 @@ export const CommentRow: FC<{ comment: CommentView; ownAiKey: boolean }> = ({
             <span className="font-[600] text-newTextColor">
               @{comment.authorHandle}
             </span>
-            <span>· {comment.channelName}</span>
+            <span className="flex items-center gap-[4px]">
+              ·
+              <PlatformIcon
+                identifier={comment.providerIdentifier}
+                size={16}
+                channel=""
+                iconClassName="rounded-[4px]"
+              />
+              {comment.channelName}
+            </span>
             <span>· {dayjs(comment.commentedAt).fromNow()}</span>
             {comment.postUrl && (
               <a

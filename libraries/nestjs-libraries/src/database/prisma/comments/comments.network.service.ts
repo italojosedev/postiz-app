@@ -12,6 +12,7 @@ import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integ
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import {
+  CommentNotFound,
   Disconnect,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -30,7 +31,11 @@ const DETAIL_MAX = 500;
 type Channel = Pick<Integration, 'id' | 'providerIdentifier'>;
 
 // The refresh gave nothing back: the channel needs the user
-class ChannelNeedsRefresh extends Error {}
+class ChannelNeedsRefresh extends Error {
+  constructor() {
+    super('The channel needs to be reconnected');
+  }
+}
 
 // A member or the MCP may answer a comment that waits, was skipped or failed.
 // The AI only takes a NEW one, so it never overrides a member's Ignore or a
@@ -239,11 +244,12 @@ export class CommentsNetworkService {
       ));
     } catch (err) {
       // Nothing went out. If this write fails too the row stays REPLYING,
-      // which no automatic path claims again
+      // which no automatic path claims again. The reason is a code the screen
+      // translates, the detail is what the platform said
       try {
         await this._commentsRepository.finish(commentId, {
           status: 'FAILED',
-          reason: 'network_error',
+          reason: this._failure(err),
           detail: this._message(err),
         });
       } catch (writeErr) {
@@ -391,6 +397,21 @@ export class CommentsNetworkService {
   private _message(err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     return message.slice(0, DETAIL_MAX);
+  }
+
+  // Why a reply did not go out, as the reason of the FAILED comment
+  private _failure(err: unknown) {
+    if (
+      err instanceof ChannelNeedsRefresh ||
+      err instanceof RefreshToken ||
+      err instanceof Disconnect
+    ) {
+      return 'refresh_needed';
+    }
+    if (err instanceof CommentNotFound) {
+      return 'comment_not_found';
+    }
+    return 'network_error';
   }
 
   private _ptDay() {

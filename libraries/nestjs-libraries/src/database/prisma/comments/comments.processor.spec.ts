@@ -78,7 +78,7 @@ describe('comments processor', () => {
         getSocialIntegration: (id: string) => fx.providers[id],
       } as unknown as IntegrationManager
     );
-    vi.spyOn(fx.network, 'autoBudget').mockResolvedValue(true);
+    vi.spyOn(fx.network, 'autoBudget').mockClear().mockResolvedValue(true);
     fx.providers.instagram.replyToComment.mockReset();
     fx.providers.instagram.replyToComment.mockResolvedValue({
       replyExternalId: 'r-1',
@@ -106,6 +106,33 @@ describe('comments processor', () => {
     const r = await row(id);
     expect([r.status, r.reason]).toEqual(['SKIPPED', 'blocked_handle']);
     expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('a comment older than a day waits as too_old and never calls the AI', async () => {
+    const old = await seed({
+      commentedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+    const fresh = await seed({
+      commentedAt: new Date(Date.now() - 23 * 60 * 60 * 1000),
+    });
+    await processor.process(old);
+    await processor.process(fresh);
+
+    const r = await row(old);
+    expect([r.status, r.reason]).toEqual(['PENDING', 'too_old']);
+    expect((await row(fresh)).status).toBe('REPLIED');
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
+  it("the brand's own old comment is skipped as own_comment, not too_old", async () => {
+    const id = await seed({
+      authorExternalId: 'ig-own-id',
+      commentedAt: new Date(Date.now() - 48 * 60 * 60 * 1000),
+    });
+    await processor.process(id);
+
+    const r = await row(id);
+    expect([r.status, r.reason]).toEqual(['SKIPPED', 'own_comment']);
   });
 
   it('auto-reply off leaves the comment pending and never calls the AI', async () => {
@@ -453,7 +480,7 @@ describe('comments processor', () => {
     expect(result.commentIds).toContain(id);
   });
 
-  it('poll moves a NEW comment older than a day to PENDING as too_old', async () => {
+  it('poll leaves an old NEW comment to the rules of process', async () => {
     fx.providers.instagram.listComments.mockResolvedValue({
       comments: [],
       cursor: null,
@@ -462,22 +489,11 @@ describe('comments processor', () => {
     const old = await seed({
       commentedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
     });
-    const fresh = await seed({
-      commentedAt: new Date(Date.now() - 23 * 60 * 60 * 1000),
-    });
-    const ignored = await seed({
-      status: 'SKIPPED',
-      commentedAt: new Date(Date.now() - 48 * 60 * 60 * 1000),
-    });
 
     const result = await processor.poll(monitorId);
 
-    expect(result.commentIds).not.toContain(old);
-    expect(result.commentIds).toContain(fresh);
-    const r = await row(old);
-    expect([r.status, r.reason]).toEqual(['PENDING', 'too_old']);
-    expect((await row(fresh)).status).toBe('NEW');
-    expect((await row(ignored)).status).toBe('SKIPPED');
+    expect(result.commentIds).toContain(old);
+    expect((await row(old)).status).toBe('NEW');
   });
 
   it('poll returns the newest NEW comments first', async () => {

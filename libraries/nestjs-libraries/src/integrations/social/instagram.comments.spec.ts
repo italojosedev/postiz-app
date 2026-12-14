@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
 import { InstagramProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.provider';
 import {
-  BadBody,
+  CommentNotFound,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.standalone.provider';
@@ -402,7 +402,7 @@ describe('Instagram comments', () => {
       .catch((err) => err);
 
     const err = await reply;
-    expect(err).toBeInstanceOf(BadBody);
+    expect(err).toBeInstanceOf(CommentNotFound);
     expect(err).not.toBeInstanceOf(RefreshToken);
     expect(err.message).toBe(
       'This comment was deleted on Instagram or can not be answered'
