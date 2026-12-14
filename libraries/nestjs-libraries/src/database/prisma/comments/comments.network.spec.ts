@@ -269,6 +269,17 @@ describe('comments network service', () => {
       );
     });
 
+    it('tokens that can not be decrypted pause as error and do not throw', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      fx.decryptTokens.mockRejectedValueOnce(new Error('wrong key'));
+
+      expect(await fx.network.fetchNew(monitorId)).toEqual({
+        stored: 0,
+        paused: 'error',
+      });
+      expect(fx.providers.instagram.listComments).not.toHaveBeenCalled();
+    });
+
     it('a disconnect pauses the monitor even when disconnecting fails', async () => {
       const monitorId = await fx.monitorFor(fx.instagram);
       fx.disconnectChannel.mockRejectedValue(new Error('mail down'));
@@ -481,6 +492,18 @@ describe('comments network service', () => {
       expect(fx.providers.instagram.replyToComment.mock.calls[0][1]).toBe(
         'fixture-token-secret'
       );
+    });
+
+    it('a reply whose tokens can not be decrypted records FAILED', async () => {
+      const monitorId = await fx.monitorFor(fx.instagram);
+      const id = await fx.seedComment(fx.instagram, monitorId);
+      fx.decryptTokens.mockRejectedValueOnce(new Error('wrong key'));
+
+      expect(await fx.network.send(id, 'Thanks!', 'APP')).toBe('failed');
+
+      const row = await fx.prisma.socialComment.findUnique({ where: { id } });
+      expect([row?.status, row?.detail]).toEqual(['FAILED', 'wrong key']);
+      expect(fx.providers.instagram.replyToComment).not.toHaveBeenCalled();
     });
 
     it('a network error records FAILED with the message', async () => {

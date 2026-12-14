@@ -64,13 +64,13 @@ export class CommentsNetworkService {
       return { stored: 0 };
     }
 
-    const row = await this._commentsRepository.channel(monitor.integrationId);
+    const channel = await this._commentsRepository.channel(
+      monitor.integrationId
+    );
     // poll() ends the loop and removes the rows of a deleted channel
-    if (!row || row.deletedAt) {
+    if (!channel || channel.deletedAt) {
       return { stored: 0 };
     }
-    // The tokens are stored encrypted (plain on rows written before that)
-    const channel = await this._integrationService.decryptTokens(row);
 
     const pause = (reason: string) => this._pause(monitor, reason);
 
@@ -103,10 +103,12 @@ export class CommentsNetworkService {
     let page: Awaited<ReturnType<NonNullable<typeof provider.listComments>>>;
     let listed = false;
     try {
-      page = await this._withToken(channel, provider, (token) => {
+      // The tokens are stored encrypted (plain on rows written before that)
+      const decrypted = await this._integrationService.decryptTokens(channel);
+      page = await this._withToken(decrypted, provider, (token) => {
         listed = true;
         return provider.listComments!(
-          channel,
+          decrypted,
           token,
           monitor.startedAt,
           monitor.cursor ?? undefined

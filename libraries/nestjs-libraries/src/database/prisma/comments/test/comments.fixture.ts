@@ -38,6 +38,7 @@ export interface CommentsFixture {
   providers: Record<string, FixtureProvider>;
   refresh: ReturnType<typeof vi.fn>;
   disconnectChannel: ReturnType<typeof vi.fn>;
+  decryptTokens: ReturnType<typeof vi.fn>;
   network: CommentsNetworkService;
   monitorFor: (integrationId: string) => Promise<string>;
   seedComment: (
@@ -79,11 +80,11 @@ export const createCommentsFixture = async (): Promise<CommentsFixture> => {
     value?.startsWith(ENCRYPTED_PREFIX)
       ? value.slice(ENCRYPTED_PREFIX.length)
       : value;
-  const decryptTokens = async (integration: any) => ({
+  const decryptTokens = vi.fn(async (integration: any) => ({
     ...integration,
     token: decrypt(integration.token),
     refreshToken: decrypt(integration.refreshToken),
-  });
+  }));
   const repository = new CommentsRepository(
     new PrismaRepository<'commentMonitor'>(prisma),
     new PrismaRepository<'socialComment'>(prisma),
@@ -152,6 +153,7 @@ export const createCommentsFixture = async (): Promise<CommentsFixture> => {
       providers,
       refresh,
       disconnectChannel,
+      decryptTokens,
       network,
       monitorFor: async (integrationId: string) =>
         (
