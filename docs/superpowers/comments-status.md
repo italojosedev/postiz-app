@@ -31,7 +31,7 @@ Passed:
 - A broken YouTube token pauses the monitor as `refresh_needed`, makes one Google call and no more, flags the channel and the screen says to reconnect.
 - The channel's own comment (`@gamelo.live`) is stored as `SKIPPED/own_comment`; follower comments land as `PENDING/auto_reply_off`.
 - The MCP list tool returns the collected comments of `impulsa.fly.dev`.
-- After the token fix (PR #8, deployed 2026-12-14): the Instagram monitor collects again without another reconnect, the first poll read every media with comments at once, and the "Teste 1" comment that had been deleted and posted again was collected. A reply through the MCP (`commentReplyTool`) went out on Instagram (`REPLIED`, via `MCP`). Retry on the reply to a comment deleted on Instagram fails with "This comment was deleted on Instagram or can not be answered" and leaves the channel connected; Ignore moves it out of the failed list.
+- After the token fix (PR #8, deployed 2026-12-14): the Instagram monitor collects again without another reconnect, the first poll read every media with comments at once, and the "Teste 1" comment that had been deleted and posted again was collected. A reply through the MCP (`commentReplyTool`) went out on Instagram (`REPLIED`, via `MCP`). Retry on the reply to a comment deleted on Instagram fails with "This comment was deleted on Instagram or can not be answered" and leaves the channel connected; Ignore moves it out of the failed list. After the YouTube channel was reconnected, Retry sent the app reply to "Teste YT" (`REPLIED`, via `APP`).
 
 Bugs found and fixed:
 - An Instagram comment without text (GIF or sticker) failed the whole insert, and as the cursor only moves on success the channel never collected again. Missing text and author are now empty strings (`ab8bb52e`).
@@ -50,7 +50,6 @@ Seen in QA, not fixed yet:
 ## Waiting on the user
 
 - Reconnect the Gamelo Instagram and YouTube channels on `impulsa.fly.dev` (Instagram was flagged by the deleted-comment bug, YouTube's Google token expired), after deploying the QA fixes.
-- Reconnect the Gamelo YouTube channel once more (it is still flagged from the refresh that sent the encrypted refresh token), then finish the QA with the YouTube reply ("Retry" on "Teste YT").
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
 
 ## Release
