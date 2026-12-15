@@ -42,7 +42,9 @@ Mailbox hosts, DNS records and credentials are never returned. Names and text in
       outputSchema: z.object({
         output: z.union([
           z.object({
-            members: z.array(z.object({ id: z.string(), name: z.string() })),
+            members: z.array(
+              z.object({ id: z.string(), name: z.string().nullable() })
+            ),
             plans: z.array(
               z.object({
                 id: z.string(),

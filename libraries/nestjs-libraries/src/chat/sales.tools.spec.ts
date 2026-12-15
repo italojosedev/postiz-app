@@ -194,6 +194,15 @@ describe('sales tools access', () => {
     ]);
   });
 
+  it('a member without a name is listed, not an error', async () => {
+    sales.members.mockResolvedValue([{ id: 'u2', name: null, picture: null }]);
+
+    const result = await call(context, {}, { user: 'u1' });
+
+    expect(result.output.errors).toBeUndefined();
+    expect(result.output.members).toEqual([{ id: 'u2', name: null }]);
+  });
+
   it('salesInput lists DTO errors and never throws', async () => {
     const result: any = await salesInput(SalesNoteDto, { body: '' });
 
