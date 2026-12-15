@@ -32,6 +32,8 @@ import { SalesCandidatesReviewTool } from '@gitroom/nestjs-libraries/chat/tools/
 import { SalesEnrollTool } from '@gitroom/nestjs-libraries/chat/tools/sales.enroll.tool';
 import { SalesOutboxEditTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.edit.tool';
 import { SalesReplyTool } from '@gitroom/nestjs-libraries/chat/tools/sales.reply.tool';
+import { SalesOutboxApproveTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.approve.tool';
+import { SalesDealStageTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.stage.tool';
 import { runWithContext } from '@gitroom/nestjs-libraries/chat/async.storage';
 
 const ORG_ID = 'org-approval-spec';
@@ -192,6 +194,8 @@ describe('destructive Agent tools', () => {
         SalesEnrollTool,
         SalesOutboxEditTool,
         SalesReplyTool,
+        SalesOutboxApproveTool,
+        SalesDealStageTool,
       ])
     );
   });

@@ -187,6 +187,8 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Colocar negócios numa sequência: só cria e-mails esperando aprovação na fila, nada é enviado | "Coloque esses negócios na sequência padrão" | \`salesEnrollTool\` | Disponível | — |
 | Editar o assunto e o texto de um e-mail da fila, ou pular e-mails para que nunca sejam enviados | "Troque o assunto do e-mail da Padaria Central" | \`salesOutboxEditTool\` | Disponível | — |
 | Classificar uma resposta como interessada ou agora não, ou ligá-la a um negócio | "Marque a resposta da Ana como interessada" | \`salesReplyTool\` | Disponível | — |
+| Mover um negócio de etapa: etapas abertas na hora; fechar como ganho, perdido ou encerrado só depois de ver o resumo e confirmar | "Mova o negócio da Padaria Central para reunião" | \`salesDealStageTool\` | Disponível | Dupla |
+| Aprovar e-mails da fila (até 20 por vez): só depois de ver destinatário, assunto e texto e confirmar, e então eles são enviados da caixa da empresa | "Aprove os e-mails da Padaria Central" | \`salesOutboxApproveTool\` | Disponível | Dupla |
 
 ## Canais
 
