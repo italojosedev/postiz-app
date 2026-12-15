@@ -30,9 +30,9 @@ const email = (id: string, over: Record<string, unknown> = {}) => ({
   state: 'READY',
   reason: null,
   missing: [],
-  sequence: 'Padaria',
+  sequence: { id: 'seq1', name: 'Padaria' },
   position: 1,
-  dayOffset: 0,
+  dayOffset: 0 as number | null,
   asReply: false,
   toEmail: `${id}@padaria.test`,
   subject: `Subject ${id}`,
@@ -47,6 +47,27 @@ const email = (id: string, over: Record<string, unknown> = {}) => ({
   mailbox: { id: 'mb1', address: 'vendas@postiz.test' },
   ...over,
 });
+
+// A DealView with the fields the tools do not read
+const dealView = {
+  id: 'd1',
+  currency: 'BRL',
+  owner: { id: 'u1', name: null, picture: null },
+  company: { id: 'c1', name: 'Padaria Central', city: null, signals: {} },
+  contact: null,
+  plan: null,
+  fitScore: 70,
+  engagement: 0,
+  nextAction: null,
+  nextActionAt: null,
+  stageChangedAt: '2030-01-01T00:00:00.000Z',
+  stale: false,
+  ready: true,
+  lostReason: null,
+  lostNote: null,
+  winBackOf: null,
+  reopenedFrom: null,
+};
 
 describe('sales confirmed tools', () => {
   let organizations: any;
@@ -69,23 +90,21 @@ describe('sales confirmed tools', () => {
     emails = [email('m1'), email('m2')];
     outbox = {
       outbox: vi.fn().mockImplementation(async () => ({
-        groups: [{ sequence: 'Padaria', items: emails }],
-        counts: {},
+        groups: [{ sequence: { id: 'seq1', name: 'Padaria' }, items: emails }],
+        counts: { waiting: emails.length },
         kpis: {},
       })),
       approve: vi
         .fn()
-        .mockResolvedValue({ approved: 2, blocked: 0, skipped: 0 }),
+        .mockResolvedValue({ approved: ['m1', 'm2'], blocked: [], skipped: [] }),
     };
     sales = {
       deal: vi.fn().mockResolvedValue({
-        id: 'd1',
+        ...dealView,
         pipeline: 'NEW_BUSINESS',
         stage: 'NEGOTIATION',
         winBackStage: null,
         valueCents: null,
-        currency: 'BRL',
-        company: { name: 'Padaria Central' },
       }),
       moveStage: vi.fn().mockResolvedValue({ id: 'd1', stage: 'MEETING' }),
     };
@@ -125,7 +144,11 @@ describe('sales confirmed tools', () => {
       };
 
       const { output } = await call(approve, input);
-      expect(output).toEqual({ approved: 2, blocked: 0, skipped: 0 });
+      expect(output).toEqual({
+        approved: ['m1', 'm2'],
+        blocked: [],
+        skipped: [],
+      });
       expect(outbox.approve).toHaveBeenCalledWith('org1', 'u1', ['m1', 'm2']);
 
       const again = await call(approve, input);
@@ -172,6 +195,37 @@ describe('sales confirmed tools', () => {
 
       expect(output.errors).toContain('invalid');
       expect(outbox.approve).not.toHaveBeenCalled();
+    });
+
+    it('previews an e-mail without a mailbox or a contact name', async () => {
+      emails = [
+        email('m1', { mailbox: null, contact: { name: null }, dayOffset: null }),
+      ];
+      const { output } = await call(approve, { ids: ['m1'] });
+
+      expect(output.errors).toBeUndefined();
+      expect(output.confirmation.preview.emails[0]).toMatchObject({
+        mailbox: null,
+        contact: { name: null },
+        sequence: { id: 'seq1', name: 'Padaria' },
+      });
+    });
+
+    it('approves only the previewed e-mails, not the ids that were skipped', async () => {
+      emails = [email('m1'), email('m2', { missing: ['subject'] })];
+      const input = { ids: ['m1', 'm2', 'other-org'] };
+      const { output: preview } = await call(approve, input);
+      expect(preview.confirmation.preview.willBeSkipped).toEqual([
+        'm2',
+        'other-org',
+      ]);
+
+      await call(approve, {
+        ...input,
+        confirmationToken: preview.confirmation.token,
+      });
+
+      expect(outbox.approve).toHaveBeenCalledWith('org1', 'u1', ['m1']);
     });
 
     it('more than 20 ids is refused', async () => {
@@ -253,6 +307,17 @@ describe('sales confirmed tools', () => {
       );
     });
 
+    it('the in-app chat needs the token to close a deal too', async () => {
+      const { output } = await call(
+        stage,
+        { dealId: 'd1', from: 'NEGOTIATION', to: 'WON' },
+        { ui: 'true' }
+      );
+
+      expect(output.confirmation.token).toBeTruthy();
+      expect(sales.moveStage).not.toHaveBeenCalled();
+    });
+
     it('closing as WON previews first, then moves with the token', async () => {
       const input = { dealId: 'd1', from: 'NEGOTIATION', to: 'WON' };
       const { output: preview } = await call(stage, input);
@@ -283,13 +348,11 @@ describe('sales confirmed tools', () => {
 
     it('closing a Win-back deal reads its win-back stage', async () => {
       sales.deal.mockResolvedValue({
-        id: 'd1',
+        ...dealView,
         pipeline: 'WIN_BACK',
         stage: null,
         winBackStage: 'NEW_OFFER',
         valueCents: 1000,
-        currency: 'BRL',
-        company: { name: 'Padaria Central' },
       });
 
       const { output } = await call(stage, {
