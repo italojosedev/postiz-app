@@ -56,8 +56,9 @@ leads from ads, checkout recovery, platform quota, Approvals). Each group ships 
 - No Instagram/LinkedIn/TikTok scraping or DM automation (Terms of Service; not researched enough).
 - No unofficial WhatsApp (Baileys, Evolution in Baileys mode, WAHA web) anywhere in the product.
 - No change to Ads models or screens in A and B. No change to the existing Approvals feature until C.
-- Sales data is **not** added to the public API, MCP, webhooks or the brand context export
-  (exposing it is a separate decision, CLAUDE.md).
+- Sales data is **not** added to the public API, webhooks or the brand context export
+  (exposing it is a separate decision, CLAUDE.md). The MCP is the exception, decided on
+  2026-12-14: see `2026-12-14-mcp-sales-design.md`.
 
 **Anti-goals (a failure even if it "works")**
 - A message reaches someone who did not pass through a human decision, or who opted out.

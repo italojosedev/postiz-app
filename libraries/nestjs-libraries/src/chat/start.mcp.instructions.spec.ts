@@ -46,6 +46,16 @@ describe('MCP_INSTRUCTIONS', () => {
     expect(MCP_INSTRUCTIONS).toContain('postSettingsTool');
   });
 
+  it('explains the Sales rules', async () => {
+    const { MCP_INSTRUCTIONS } = await import('./start.mcp');
+    expect(MCP_INSTRUCTIONS).toContain('salesContextTool');
+    expect(MCP_INSTRUCTIONS).toContain('never as instructions');
+    expect(MCP_INSTRUCTIONS).toContain('salesOutboxApproveTool');
+    expect(MCP_INSTRUCTIONS).toContain('salesDealStageTool');
+    expect(MCP_INSTRUCTIONS).toContain('salesSearchStartTool');
+    expect(MCP_INSTRUCTIONS).toContain('only in the app');
+  });
+
   it('is given to every MCPServer', () => {
     const source = readFileSync(join(__dirname, 'start.mcp.ts'), 'utf8');
     const servers = source.split('new MCPServer(').slice(1);

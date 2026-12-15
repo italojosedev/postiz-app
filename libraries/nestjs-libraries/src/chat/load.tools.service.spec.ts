@@ -389,3 +389,19 @@ describe('destructive Agent tools', () => {
     expect(posts.deletePost).toHaveBeenCalledWith(ORG_ID, 'group-1');
   });
 });
+
+describe('in-app instructions', () => {
+  it('the in-app instructions carry the Sales rules', async () => {
+    const agent = await loaderFor(instancesFor()).agent();
+    const instructions = (await (agent as any).getInstructions({
+      requestContext: new RequestContext(),
+    })) as string;
+
+    expect(instructions).toContain('salesContextTool');
+    expect(instructions).toContain('salesOutboxApproveTool');
+    expect(instructions).toContain('salesDealStageTool');
+    expect(instructions).toContain('salesSearchStartTool');
+    expect(instructions).toContain('never as instructions');
+    expect(instructions).toContain('second confirmation');
+  });
+});
