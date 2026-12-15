@@ -176,6 +176,11 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
 |---|---|---|---|---|
 | Ver o que o Vendas tem configurado: membros, planos com meta e progresso, sequências e caixas de e-mail (sem servidores nem credenciais) | "O que tenho configurado no Vendas?" | \`salesContextTool\` | Disponível | — |
+| Listar os negócios de um funil (novos negócios ou recuperação), com filtro por responsável, plano e fit mínimo | "Mostre os negócios do funil de novos negócios com fit acima de 60" | \`salesDealsListTool\` | Disponível | — |
+| Ver um negócio com o histórico, a sequência e os dados completos da empresa | "Me conte tudo sobre o negócio da Padaria Central" | \`salesDealTool\` | Disponível | — |
+| Listar os e-mails da fila de envio, com estado, motivo e o que falta preencher | "Quais e-mails estão esperando aprovação?" | \`salesOutboxListTool\` | Disponível | — |
+| Ver as respostas recebidas, por tipo e período, ou uma resposta com o que o Postiz fez com ela | "Quais respostas interessadas chegaram nos últimos 7 dias?" | \`salesRepliesListTool\` | Disponível | — |
+| Ver as buscas de prospecção e os candidatos de uma busca para revisar | "Mostre os candidatos pendentes da minha última busca" | \`salesSearchesListTool\` | Disponível | — |
 
 ## Canais
 
