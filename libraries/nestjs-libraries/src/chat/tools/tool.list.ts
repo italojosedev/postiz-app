@@ -52,6 +52,7 @@ import { SalesOutboxEditTool } from '@gitroom/nestjs-libraries/chat/tools/sales.
 import { SalesReplyTool } from '@gitroom/nestjs-libraries/chat/tools/sales.reply.tool';
 import { SalesOutboxApproveTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.approve.tool';
 import { SalesDealStageTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.stage.tool';
+import { SalesSearchStartTool } from '@gitroom/nestjs-libraries/chat/tools/sales.search.start.tool';
 
 export const toolList = [
   IntegrationListTool,
@@ -92,6 +93,7 @@ export const toolList = [
   SalesReplyTool,
   SalesOutboxApproveTool,
   SalesDealStageTool,
+  SalesSearchStartTool,
   SetupStatusTool,
   AdAccountsTool,
   GenerateVideoOptionsTool,

@@ -189,6 +189,7 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Classificar uma resposta como interessada ou agora não, ou ligá-la a um negócio | "Marque a resposta da Ana como interessada" | \`salesReplyTool\` | Disponível | — |
 | Mover um negócio de etapa: etapas abertas na hora; fechar como ganho, perdido ou encerrado só depois de ver o resumo e confirmar | "Mova o negócio da Padaria Central para reunião" | \`salesDealStageTool\` | Disponível | Dupla |
 | Aprovar e-mails da fila (até 20 por vez): só depois de ver destinatário, assunto e texto e confirmar, e então eles são enviados da caixa da empresa | "Aprove os e-mails da Padaria Central" | \`salesOutboxApproveTool\` | Disponível | Dupla |
+| Iniciar uma busca de prospecção dentro da cota gratuita da fonte: só depois de ver a fonte, a busca e a cota e confirmar. Buscas além da cota gratuita, com chave paga ou com o scraper são só no app | "Busque padarias em Campinas" | \`salesSearchStartTool\` | Disponível | Dupla |
 
 ## Canais
 

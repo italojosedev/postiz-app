@@ -665,6 +665,23 @@ export class ProspectService {
     };
   }
 
+  // The source a search would run on and what it would use of its quota,
+  // resolved the way startSearch does
+  async estimateSearch(
+    orgId: string,
+    body: ProspectSearchDto
+  ): Promise<{ provider: string; estimate: ProspectEstimate }> {
+    const provider =
+      body.mode === 'cnpj'
+        ? await this._cnpjProvider(orgId, body.provider)
+        : this._searchSource().identifier;
+
+    return {
+      provider,
+      estimate: await this.estimate(orgId, body.limit, provider),
+    };
+  }
+
   // How many of `count` calls may still be made this month before the
   // organization's hard limit for the SKU, 0 when there is no room left
   async assertWithinHard(
