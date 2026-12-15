@@ -38,6 +38,7 @@ import { BrandProductWriteTool } from '@gitroom/nestjs-libraries/chat/tools/bran
 import { BrandCommentRepliesWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.comment.replies.write.tool';
 import { CommentsListTool } from '@gitroom/nestjs-libraries/chat/tools/comments.list.tool';
 import { CommentReplyTool } from '@gitroom/nestjs-libraries/chat/tools/comment.reply.tool';
+import { SalesContextTool } from '@gitroom/nestjs-libraries/chat/tools/sales.context.tool';
 
 export const toolList = [
   IntegrationListTool,
@@ -64,6 +65,7 @@ export const toolList = [
   BrandCommentRepliesWriteTool,
   CommentsListTool,
   CommentReplyTool,
+  SalesContextTool,
   SetupStatusTool,
   AdAccountsTool,
   GenerateVideoOptionsTool,

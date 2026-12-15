@@ -171,6 +171,12 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Listar os comentários novos do Instagram e do YouTube, com filtro por canal e por status | "Quais comentários ainda não foram respondidos?" | \`commentsListTool\` | Disponível | — |
 | Responder a um comentário na hora, seguindo a seção "Respostas a comentários" da marca (a resposta é pública e sai sem confirmação; pessoas bloqueadas são recusadas) | "Responda ao comentário da Ana agradecendo" | \`commentReplyTool\` | Disponível | — |
 
+## Vendas
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Ver o que o Vendas tem configurado: membros, planos com meta e progresso, sequências e caixas de e-mail (sem servidores nem credenciais) | "O que tenho configurado no Vendas?" | \`salesContextTool\` | Disponível | — |
+
 ## Canais
 
 | Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
