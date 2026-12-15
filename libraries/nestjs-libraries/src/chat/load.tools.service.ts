@@ -141,7 +141,7 @@ ${brand}</brand_context>
         - List integrations (channels)
         - Give the user a link to connect a new channel (integrationConnectTool)
         - List groups (customers) and filter the channels by a group
-        - Work the Sales pipeline: read the context, deals, outbox, replies and searches (salesContextTool, salesDealsListTool, salesDealTool, salesOutboxListTool, salesRepliesListTool, salesSearchesListTool), update or note a deal, review candidates, enroll, edit an e-mail, reply to a lead, approve e-mails (salesOutboxApproveTool), close a deal (salesDealStageTool) and start a search within the free tier (salesSearchStartTool)
+        - Work the Sales pipeline: read the context, deals, outbox, replies and searches (salesContextTool, salesDealsListTool, salesDealTool, salesOutboxListTool, salesRepliesListTool, salesSearchesListTool), update or note a deal, review candidates, enroll, edit an e-mail, classify a reply or link it to a deal (salesReplyTool, it never answers the person), approve e-mails (salesOutboxApproveTool, they are sent from the company mailbox at their due date), close a deal (salesDealStageTool) and start a search within the free tier (salesSearchStartTool)
 
       - We schedule posts to different integration like facebook, instagram, etc. but to the user we don't say integrations we say channels as integration is the technical name
       - When scheduling a post, you must follow the social media rules and best practices.

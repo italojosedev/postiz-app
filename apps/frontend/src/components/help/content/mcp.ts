@@ -353,7 +353,7 @@ Disponível hoje nas URLs diretas (o conector do diretório do Claude não inclu
 >
 > **Você:** Confirmo.
 >
-> **Claude:** Aprovados: os 2 e-mails entram na fila de envio.
+> **Claude:** Aprovados: os 2 e-mails serão enviados da caixa da empresa na data prevista de cada um.
 
 Disponível hoje, com \`salesOutboxListTool\` e \`salesOutboxApproveTool\`. O Claude mostra destinatário, assunto e texto antes de aprovar, e só aprova depois do seu "sim", até 20 e-mails por vez. O código da confirmação vale por 10 minutos e serve uma única vez. Se um e-mail mudar depois do resumo, o código deixa de valer e o Claude mostra o resumo de novo. Só os e-mails que você viu são aprovados, e quem pediu para não receber mensagens continua bloqueado. Fechar um negócio como ganho, perdido ou encerrado e iniciar uma busca (dentro da cota gratuita da fonte) seguem o mesmo passo a passo.
 `,
