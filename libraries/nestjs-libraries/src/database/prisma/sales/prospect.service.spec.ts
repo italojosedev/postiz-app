@@ -256,7 +256,12 @@ describe('ProspectService', () => {
         get: () => cnpja,
       } as unknown as ModuleRef),
       {} as TemporalService,
-      {} as IbgeDirectory
+      {
+        municipality: async (code: string) =>
+          code === '3550308'
+            ? { code, name: 'São Paulo', state: 'SP' }
+            : null,
+      } as IbgeDirectory
     );
     await ctx.prospect.saveAccount(
       ctx.a.id,
@@ -277,6 +282,20 @@ describe('ProspectService', () => {
       await cnpjService.estimate(ctx.a.id, 20, 'cnpja')
     );
     expect(result.estimate.noKey).toBe(false);
+    expect(result.city).toEqual({
+      code: '3550308',
+      name: 'São Paulo',
+      state: 'SP',
+    });
+
+    await expect(
+      cnpjService.estimateSearch(ctx.a.id, {
+        mode: 'cnpj',
+        limit: 20,
+        cnaes: ['5611201'],
+        municipalityCode: '0000000',
+      } as any)
+    ).rejects.toThrow('City not found');
 
     await ctx.prospect.deleteAccount(ctx.a.id, 'cnpja');
     await expect(
@@ -299,6 +318,7 @@ describe('ProspectService', () => {
 
     expect(result.provider).toBe('google');
     expect(result.estimate).toEqual(await service.estimate(ctx.a.id, 20));
+    expect(result.city).toBeNull();
   });
 
   it('usage meter is near at 800 of 1000 and full at the hard limit', async () => {

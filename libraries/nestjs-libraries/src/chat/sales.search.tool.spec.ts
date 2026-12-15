@@ -111,25 +111,91 @@ describe('salesSearchStartTool', () => {
     expect(prospect.startSearch).toHaveBeenCalledTimes(1);
   });
 
-  it('a search by CNAE and city previews the CNAEs and the city', async () => {
-    prospect.estimateSearch.mockResolvedValue({
-      provider: 'cnpja',
-      estimate: estimate(),
-    });
-
+  it('a search by name previews where it runs', async () => {
     const { output } = await call(search, {
-      mode: 'cnpj',
-      cnaes: ['5611-2/01'],
-      municipalityCode: '3550308',
-      limit: 50,
+      ...input,
+      city: 'Campinas',
+      lat: -22.9,
+      lng: -47.06,
+      radiusKm: 5,
     });
 
     expect(output.confirmation.preview).toMatchObject({
-      provider: 'cnpja',
+      text: 'padaria',
+      city: 'Campinas',
+      lat: -22.9,
+      lng: -47.06,
+      radiusKm: 5,
+    });
+  });
+
+  describe('by CNAE and city', () => {
+    const cnpjInput = {
       mode: 'cnpj',
-      cnaes: ['5611201'],
+      cnaes: ['5611-2/01', '5611201', '4721102'],
       municipalityCode: '3550308',
       limit: 50,
+    };
+    const resolved = (provider: string) => ({
+      provider,
+      estimate: estimate(),
+      city: { code: '3550308', name: 'São Paulo', state: 'SP' },
+    });
+
+    beforeEach(() => {
+      prospect.estimateSearch.mockResolvedValue(resolved('cnpja'));
+    });
+
+    it('previews the source, the CNAEs and the city', async () => {
+      const { output } = await call(search, cnpjInput);
+
+      expect(output.confirmation.preview).toMatchObject({
+        provider: 'cnpja',
+        mode: 'cnpj',
+        cnaes: ['5611201', '4721102'],
+        municipalityCode: '3550308',
+        city: 'São Paulo (SP)',
+        limit: 50,
+      });
+    });
+
+    it('an unknown city comes back as errors and no token is issued', async () => {
+      prospect.estimateSearch.mockRejectedValue(
+        new HttpException('City not found', 400)
+      );
+
+      const { output } = await call(search, cnpjInput);
+
+      expect(output).toEqual({ errors: 'City not found' });
+    });
+
+    it('starts the search on the source of the preview', async () => {
+      const { output: preview } = await call(search, cnpjInput);
+
+      const { output } = await call(search, {
+        ...cnpjInput,
+        confirmationToken: preview.confirmation.token,
+      });
+
+      expect(output).toEqual({ search: { id: 's1' } });
+      expect(prospect.startSearch.mock.calls[0][2]).toMatchObject({
+        mode: 'cnpj',
+        provider: 'cnpja',
+        municipalityCode: '3550308',
+      });
+    });
+
+    it('the source changing after the preview refuses the token', async () => {
+      const { output: preview } = await call(search, cnpjInput);
+      prospect.estimateSearch.mockResolvedValue(resolved('casadosdados'));
+
+      const { output } = await call(search, {
+        ...cnpjInput,
+        confirmationToken: preview.confirmation.token,
+      });
+
+      expect(output.errors).toContain('confirmation token is invalid');
+      expect(prospect.startSearch).not.toHaveBeenCalled();
     });
   });
 

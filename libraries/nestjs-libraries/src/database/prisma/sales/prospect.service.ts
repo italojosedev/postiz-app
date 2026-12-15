@@ -670,15 +670,27 @@ export class ProspectService {
   async estimateSearch(
     orgId: string,
     body: ProspectSearchDto
-  ): Promise<{ provider: string; estimate: ProspectEstimate }> {
-    const provider =
-      body.mode === 'cnpj'
-        ? await this._cnpjProvider(orgId, body.provider)
-        : this._searchSource().identifier;
+  ): Promise<{
+    provider: string;
+    estimate: ProspectEstimate;
+    city: { code: string; name: string; state: string } | null;
+  }> {
+    const cnpj = body.mode === 'cnpj';
+    const provider = cnpj
+      ? await this._cnpjProvider(orgId, body.provider)
+      : this._searchSource().identifier;
+    // the city a search by CNAE runs in, as startSearch resolves it
+    const city = cnpj
+      ? await this._ibgeDirectory.municipality(body.municipalityCode!)
+      : null;
+    if (cnpj && !city) {
+      throw new HttpException('City not found', 400);
+    }
 
     return {
       provider,
       estimate: await this.estimate(orgId, body.limit, provider),
+      city,
     };
   }
 

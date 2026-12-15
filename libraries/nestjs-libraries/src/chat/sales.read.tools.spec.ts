@@ -111,9 +111,9 @@ describe('sales read tools', () => {
     expect(outbox.outbox).not.toHaveBeenCalled();
   });
 
-  it('deals pass the session org and the DTO, and cap at 100', async () => {
+  it('deals pass the session org and the DTO, and cap at 50', async () => {
     sales.deals.mockResolvedValue(
-      Array.from({ length: 120 }, (_, i) => deal(`d${i}`))
+      Array.from({ length: 60 }, (_, i) => deal(`d${i}`))
     );
 
     const result = await call(
@@ -126,7 +126,7 @@ describe('sales read tools', () => {
       'org1',
       expect.objectContaining({ pipeline: 'NEW_BUSINESS', minFit: 50 })
     );
-    expect(result.output.deals).toHaveLength(100);
+    expect(result.output.deals).toHaveLength(50);
     expect(result.output.truncated).toBe(true);
     expect(result.output.deals[0].fitParts).toBeUndefined();
     expect(result.output.deals[0].owner.name).toBeNull();
@@ -177,9 +177,33 @@ describe('sales read tools', () => {
       expect.objectContaining({ show: 'ready', sequenceId: 'q1' })
     );
     expect(result.output.groups).toEqual([]);
+    expect(result.output.truncated).toBe(false);
 
     const bad = await call(tools.outbox, { show: 'all' }, { user: 'u1' });
     expect(bad.output.errors).toContain('show');
+  });
+
+  it('the outbox cuts the e-mails at 50 across the groups and keeps the counts', async () => {
+    const item = (id: string) => ({ id });
+    const group = (id: string, size: number) => ({
+      sequence: { id, name: id },
+      items: Array.from({ length: size }, (_, i) => item(`${id}-${i}`)),
+    });
+    const counts = { ready: 70, held: 0, blocked: 0 };
+    outbox.outbox.mockResolvedValue({
+      groups: [group('a', 40), group('b', 20), group('c', 10)],
+      counts,
+      kpis: { waiting: 70 },
+    });
+
+    const result = await call(tools.outbox, {}, { user: 'u1' });
+
+    expect(result.output.truncated).toBe(true);
+    expect(result.output.groups.map((g: any) => g.items.length)).toEqual([
+      40, 10,
+    ]);
+    expect(result.output.counts).toEqual(counts);
+    expect(result.output.kpis).toEqual({ waiting: 70 });
   });
 
   it('one reply by id, or the list by kind', async () => {

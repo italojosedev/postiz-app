@@ -27,7 +27,7 @@ const call = (
 const email = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   status: 'WAITING_APPROVAL',
-  state: 'READY',
+  state: 'ready',
   reason: null,
   missing: [],
   sequence: { id: 'seq1', name: 'Padaria' },
@@ -195,6 +195,27 @@ describe('sales confirmed tools', () => {
 
       expect(output.errors).toContain('invalid');
       expect(outbox.approve).not.toHaveBeenCalled();
+    });
+
+    it('previews the state and the reason of each e-mail, a blocked one included', async () => {
+      emails = [
+        email('m1'),
+        email('m2', {
+          state: 'blocked',
+          reason: 'On the opt-out list since 01/01/2030',
+        }),
+      ];
+      const { output } = await call(approve, { ids: ['m1', 'm2'] });
+
+      expect(output.errors).toBeUndefined();
+      expect(output.confirmation.preview.emails).toEqual([
+        expect.objectContaining({ id: 'm1', state: 'ready', reason: null }),
+        expect.objectContaining({
+          id: 'm2',
+          state: 'blocked',
+          reason: 'On the opt-out list since 01/01/2030',
+        }),
+      ]);
     });
 
     it('previews an e-mail without a mailbox or a contact name', async () => {
