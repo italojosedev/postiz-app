@@ -26,6 +26,12 @@ import { BrandCommentRepliesWriteTool } from '@gitroom/nestjs-libraries/chat/too
 import { CommentReplyTool } from '@gitroom/nestjs-libraries/chat/tools/comment.reply.tool';
 import { ApprovalApproveTool } from '@gitroom/nestjs-libraries/chat/tools/approval.approve.tool';
 import { PostToApprovalQueueTool } from '@gitroom/nestjs-libraries/chat/tools/post.to.approval.queue.tool';
+import { SalesDealUpdateTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.update.tool';
+import { SalesDealNoteTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.note.tool';
+import { SalesCandidatesReviewTool } from '@gitroom/nestjs-libraries/chat/tools/sales.candidates.review.tool';
+import { SalesEnrollTool } from '@gitroom/nestjs-libraries/chat/tools/sales.enroll.tool';
+import { SalesOutboxEditTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.edit.tool';
+import { SalesReplyTool } from '@gitroom/nestjs-libraries/chat/tools/sales.reply.tool';
 import { runWithContext } from '@gitroom/nestjs-libraries/chat/async.storage';
 
 const ORG_ID = 'org-approval-spec';
@@ -180,6 +186,12 @@ describe('destructive Agent tools', () => {
         CommentReplyTool,
         PostToApprovalQueueTool,
         ApprovalApproveTool,
+        SalesDealUpdateTool,
+        SalesDealNoteTool,
+        SalesCandidatesReviewTool,
+        SalesEnrollTool,
+        SalesOutboxEditTool,
+        SalesReplyTool,
       ])
     );
   });

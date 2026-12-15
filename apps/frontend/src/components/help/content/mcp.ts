@@ -181,6 +181,12 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 | Listar os e-mails da fila de envio, com estado, motivo e o que falta preencher | "Quais e-mails estão esperando aprovação?" | \`salesOutboxListTool\` | Disponível | — |
 | Ver as respostas recebidas, por tipo e período, ou uma resposta com o que o Postiz fez com ela | "Quais respostas interessadas chegaram nos últimos 7 dias?" | \`salesRepliesListTool\` | Disponível | — |
 | Ver as buscas de prospecção e os candidatos de uma busca para revisar | "Mostre os candidatos pendentes da minha última busca" | \`salesSearchesListTool\` | Disponível | — |
+| Mudar o valor, o responsável, a próxima ação, a data ou o plano de um negócio (não muda a etapa) | "Coloque o valor do negócio da Padaria Central em R$ 5.000" | \`salesDealUpdateTool\` | Disponível | — |
+| Adicionar uma nota ao histórico de um negócio | "Anote no negócio da Padaria Central que pediram proposta" | \`salesDealNoteTool\` | Disponível | — |
+| Aceitar candidatos de uma busca como negócios (com plano opcional) ou descartá-los | "Aceite os 5 primeiros candidatos da busca" | \`salesCandidatesReviewTool\` | Disponível | — |
+| Colocar negócios numa sequência: só cria e-mails esperando aprovação na fila, nada é enviado | "Coloque esses negócios na sequência padrão" | \`salesEnrollTool\` | Disponível | — |
+| Editar o assunto e o texto de um e-mail da fila, ou pular e-mails para que nunca sejam enviados | "Troque o assunto do e-mail da Padaria Central" | \`salesOutboxEditTool\` | Disponível | — |
+| Classificar uma resposta como interessada ou agora não, ou ligá-la a um negócio | "Marque a resposta da Ana como interessada" | \`salesReplyTool\` | Disponível | — |
 
 ## Canais
 
