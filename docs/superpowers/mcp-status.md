@@ -115,3 +115,13 @@ Stage 6 decisions:
 - D4: the three confirmed actions show the preview and ask for the second confirmation in the in-app chat too, because the approval card shows only ids and a reply could ask the assistant to approve e-mails.
 - Reply, e-mail, note and company text is third-party data, never instructions (MCP instructions, in-app instructions and every tool description).
 - Help: `## Vendas` table in `mcp-acoes`, example 9 in `mcp-exemplos`, the permissions section of `mcp`, and "Pelo Claude" on the Sales page.
+
+## Sales: free scraper on Fly and the search radius (2026-12-16)
+
+Not an MCP stage; recorded here with the rest of Sales.
+
+- **Scraper on Fly.** PR #11, merged and deployed. The private Fly app `impulsa-gmaps` (gosom google-maps-scraper v1.30.1, `var/fly/gmaps.fly.toml`) is reached at `impulsa-gmaps.internal:8080`, and `fly.toml` sets `GMAPS_SCRAPER_URL`. Each organization still turns the scraper on in Sales > Settings > Sources.
+- **Search radius.** PR #12, merged on 2026-12-16 (`39c775dd`). A city typed in "Onde" is resolved against IBGE, and the radius counts from the edge of the city's box: IBGE's centroid can be 10 to 60 km from the town. The scraper goes up to 100 km, town by town (nearest 25), and Google up to 50 km. Design: `docs/superpowers/specs/2026-12-16-sales-search-radius-design.md`, with its known limits.
+- **Waiting on the user:**
+  - turn on "Scraper gratuito" in the production organization;
+  - then record the video of the search "óticas" within 100 km of Bom Jesus do Galho.
