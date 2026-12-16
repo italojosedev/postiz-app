@@ -2,8 +2,9 @@
 # machine, built from Dockerfile.fly. Deployed by
 # .github/workflows/deploy-fly.yml on every push to main.
 #
-# Postgres (impulsa-db), Temporal (var/fly/temporal.fly.toml) and Redis
-# (var/fly/redis.fly.toml) are separate Fly apps, deployed by hand.
+# Postgres (impulsa-db), Temporal (var/fly/temporal.fly.toml), Redis
+# (var/fly/redis.fly.toml) and the Sales scraper (var/fly/gmaps.fly.toml) are
+# separate Fly apps, deployed by hand.
 #
 # Secrets, set with `fly secrets`: DATABASE_URL, REDIS_URL, JWT_SECRET and the
 # provider keys listed in .env.example.
@@ -24,6 +25,8 @@ swap_size_mb = 2048
   MCP_URL = "https://impulsa.fly.dev"
   BACKEND_INTERNAL_URL = "http://localhost:3000"
   TEMPORAL_ADDRESS = "impulsa-temporal.internal:7233"
+  # The free scraper of Sales. Each organization still turns it on in Sources
+  GMAPS_SCRAPER_URL = "http://impulsa-gmaps.internal:8080"
   IS_GENERAL = "true"
   STORAGE_PROVIDER = "local"
   UPLOAD_DIRECTORY = "/uploads"
