@@ -40,7 +40,7 @@ Bugs found and fixed:
 - With auto replies on, a comment without text (GIF or sticker) would have gone to the AI as an empty comment. It now waits for a member as `PENDING/no_text`, without calling the AI.
 - The comments code read the channel straight from the database and never decrypted its tokens (`encrypt integration tokens`, `4ff97adf`). It only worked while a channel still had a plain token: after the Gamelo Instagram was reconnected on 2026-12-12 10:26 its token was stored encrypted, Meta answered "Cannot parse access token" (code 190, shown as "The account is missing some permissions...") to every poll and reply, and a YouTube refresh sent the encrypted refresh token to Google (`invalid_grant`), which flagged the channel. `fetchNew` and `send` now pass the channel through `IntegrationService.decryptTokens`, like the post activities. The YouTube "token expired" seen earlier in this QA was most likely the same bug.
 
-Seen in QA and fixed after it (not deployed yet, see Release):
+Seen in QA and fixed after it (deployed with PR #9, see Release):
 - The channel's own comments older than 24 hours ended as `PENDING/too_old` instead of `SKIPPED/own_comment`: each poll moved the old `NEW` comments to pending before the processor applied its rules. `pendOlderThan` is gone; the age is now a rule of `process`, after own comment and blocked handle and before any AI call, so an old comment still waits as `PENDING/too_old` and the brand's own one is skipped.
 - A reply that failed because the channel needs reconnecting was stored with an empty `detail` and the reason `network_error`. The reason of a `FAILED` reply now says why: `refresh_needed` (the channel has to be reconnected), `comment_not_found` (the comment was deleted or can not be answered, a new `CommentNotFound` error the provider throws) or `network_error` (anything else), and `ChannelNeedsRefresh` carries a message for `detail`.
 - A failed action showed the server's English text in the Portuguese screen. The toast is now translated ("The reply could not be sent" for a refused reply, the generic text otherwise); why it failed is on the comment's row.
@@ -51,7 +51,7 @@ Seen in QA, not fixed yet:
 
 ## Waiting on the user
 
-- Deploy the QA fixes above (merge the release PR from `dev` into `main`).
+- Run the QA of PR #9 on `impulsa.fly.dev` (the switches and rows show the platform, a failed reply says why, the toast is in Portuguese).
 - Set `YOUTUBE_COMMENTS_DAILY_UNITS` if the default of 6,000 units per day does not fit the YouTube quota. The cap is per instance (one Google project), shared by every monitored YouTube channel; a missing, non-numeric or non-positive value keeps 6,000.
 
 ## Release
@@ -61,7 +61,7 @@ Seen in QA, not fixed yet:
   success; the app runs `prisma db push` when it boots, which creates the new tables.
 - Turning a monitor on and reading comments in production was checked in the QA above.
 - The QA fixes shipped on 2026-12-14 with PR #7 (empty comments, deleted comment, hourly read, `no_text`) and PR #8 (token decryption), both deployed.
-- The four fixes found after them (old own comments, why a reply failed, translated toast, platform of each channel) wait in a release PR from `dev` into `main`, not merged: the deploy is for later.
+- The four fixes found after them (old own comments, why a reply failed, translated toast, platform of each channel) shipped on 2026-12-14 with PR #9 (merge commit `e3001a46`), together with the Sales translations for every locale. The "Deploy to Fly" run ended in success and `impulsa.fly.dev/api/` answers.
 
 ## Decisions
 

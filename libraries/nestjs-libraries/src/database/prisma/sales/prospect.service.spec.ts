@@ -26,6 +26,9 @@ import { SalesSettingsDto } from '@gitroom/nestjs-libraries/dtos/sales/sales.set
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import { GooglePlacesProvider } from '@gitroom/nestjs-libraries/prospect-sources/google/google.places.provider';
 import { TemporalService } from 'nestjs-temporal-core';
+import { ModuleRef } from '@nestjs/core';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import { CnpjaProvider } from '@gitroom/nestjs-libraries/prospect-sources/cnpja/cnpja.provider';
 
 const provider = new GooglePlacesProvider();
 const registered = {
@@ -242,6 +245,80 @@ describe('ProspectService', () => {
       status: null,
       updatedAt: null,
     });
+  });
+
+  it('estimateSearch resolves the CNPJ source of the organization', async () => {
+    const cnpja = new CnpjaProvider();
+    const cnpjService = new ProspectService(
+      ctx.prospect,
+      ctx.sales,
+      new ProspectSourceManager({
+        get: () => cnpja,
+      } as unknown as ModuleRef),
+      {} as TemporalService,
+      {
+        municipality: async (code: string) =>
+          code === '3550308'
+            ? { code, name: 'São Paulo', state: 'SP' }
+            : null,
+      } as IbgeDirectory
+    );
+    await ctx.prospect.saveAccount(
+      ctx.a.id,
+      'cnpja',
+      AuthService.fixedEncryption('cnpja-key'),
+      'CONNECTED'
+    );
+
+    const result = await cnpjService.estimateSearch(ctx.a.id, {
+      mode: 'cnpj',
+      limit: 20,
+      cnaes: ['5611201'],
+      municipalityCode: '3550308',
+    } as any);
+
+    expect(result.provider).toBe('cnpja');
+    expect(result.estimate).toEqual(
+      await cnpjService.estimate(ctx.a.id, 20, 'cnpja')
+    );
+    expect(result.estimate.noKey).toBe(false);
+    expect(result.city).toEqual({
+      code: '3550308',
+      name: 'São Paulo',
+      state: 'SP',
+    });
+
+    await expect(
+      cnpjService.estimateSearch(ctx.a.id, {
+        mode: 'cnpj',
+        limit: 20,
+        cnaes: ['5611201'],
+        municipalityCode: '0000000',
+      } as any)
+    ).rejects.toThrow('City not found');
+
+    await ctx.prospect.deleteAccount(ctx.a.id, 'cnpja');
+    await expect(
+      cnpjService.estimateSearch(ctx.a.id, {
+        mode: 'cnpj',
+        limit: 20,
+        cnaes: ['5611201'],
+        municipalityCode: '3550308',
+      } as any)
+    ).rejects.toThrow('Connect a CNPJ source in Sources first');
+  });
+
+  it('estimateSearch uses the Google source for a search by name', async () => {
+    await connect();
+
+    const result = await service.estimateSearch(ctx.a.id, {
+      limit: 20,
+      text: 'padaria',
+    } as any);
+
+    expect(result.provider).toBe('google');
+    expect(result.estimate).toEqual(await service.estimate(ctx.a.id, 20));
+    expect(result.city).toBeNull();
   });
 
   it('usage meter is near at 800 of 1000 and full at the hard limit', async () => {

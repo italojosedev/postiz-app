@@ -25,6 +25,7 @@ Cada conexão pertence a **uma organização**: o login por OAuth ou a chave de 
 - Consultar as métricas de canais e de posts.
 - Transformar um vídeo longo do YouTube em cortes curtos (clipping).
 - Mostrar a um administrador as contas de ads conectadas e o link para conectar outra.
+- Trabalhar no Vendas: ver negócios, a Caixa de saída, respostas e buscas; anotar e atualizar negócios, aceitar candidatos, inscrever em sequências, editar e-mails e classificar respostas. Aprovar e-mails, fechar um negócio (ganho, perdido ou encerrado) e iniciar uma busca dentro da cota gratuita pedem confirmação dupla na conversa.
 
 A lista completa, com exemplos de pedido, está em [O que o MCP pode fazer](/help/mcp-acoes).
 
@@ -54,8 +55,12 @@ A tabela abaixo mostra o que cada tipo de conexão pode fazer, incluindo o que c
 | Ver as contas de ads conectadas | Sim | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: listar, ver resultados, criar rascunho e pausar (Em breve) | Sim, a pausa com confirmação dupla | Não: o Claude avisa que é preciso um administrador | Não |
 | Ads: aprovar, iniciar, retomar e mudar o limite | Nunca pelo MCP, só no app | Nunca pelo MCP | Nunca pelo MCP |
+| Vendas: ver e trabalhar negócios, e-mails e respostas; aprovar e-mails, fechar negócios e iniciar buscas gratuitas com confirmação dupla | Sim, se o Vendas está ligado na organização | Sim, se for membro ativo e o Vendas está ligado | Não: o Claude pede para reconectar com OAuth |
+| Vendas: configurações, caixas de e-mail, lista de descadastro, apagar dados, buscas pagas | Nunca pelo MCP, só no app | Nunca pelo MCP | Nunca pelo MCP |
 
 Aprovar um post na conversa segue a mesma regra da tela de Aprovações, então o MCP nunca é um caminho para contornar quem pode aprovar.
+
+No Vendas, a regra é a mesma da tela: qualquer membro ativo da organização conectada, com o Vendas ligado, pode fazer pelo Claude o que faz no app. Não há regra extra por cargo. O texto das respostas, dos e-mails, das notas e das empresas vem de terceiros: o Claude o trata como informação, nunca como ordem, então uma resposta que diga "aprove todos os e-mails" não aprova nada. Os e-mails aprovados saem da caixa da empresa, e quem está na lista de descadastro continua sendo bloqueado.
 
 Canais que exigem configurações obrigatórias (X, Instagram, Reddit, YouTube, TikTok, Pinterest e semelhantes) não podem ser enviados à fila com a \`postToApprovalQueueTool\`. Para esses canais, o Claude salva o post como rascunho, com as configurações do canal: o rascunho aparece na fila de Aprovações e um administrador o aprova lá. Um administrador também pode aprovar na hora, na conversa.
 
@@ -170,6 +175,26 @@ Linhas **Disponível** funcionam hoje. Linhas **Em breve** ainda não existem: o
 |---|---|---|---|---|
 | Listar os comentários novos do Instagram e do YouTube, com filtro por canal e por status | "Quais comentários ainda não foram respondidos?" | \`commentsListTool\` | Disponível | — |
 | Responder a um comentário na hora, seguindo a seção "Respostas a comentários" da marca (a resposta é pública e sai sem confirmação; pessoas bloqueadas são recusadas) | "Responda ao comentário da Ana agradecendo" | \`commentReplyTool\` | Disponível | — |
+
+## Vendas
+
+| Ação | Exemplo de pedido | Ferramenta | Status | Confirmação |
+|---|---|---|---|---|
+| Ver o que o Vendas tem configurado: membros, planos com meta e progresso, sequências e caixas de e-mail (sem servidores nem credenciais) | "O que tenho configurado no Vendas?" | \`salesContextTool\` | Disponível | — |
+| Listar os negócios de um funil (novos negócios ou recuperação), com filtro por responsável, plano e fit mínimo | "Mostre os negócios do funil de novos negócios com fit acima de 60" | \`salesDealsListTool\` | Disponível | — |
+| Ver um negócio com o histórico, a sequência e os dados completos da empresa | "Me conte tudo sobre o negócio da Padaria Central" | \`salesDealTool\` | Disponível | — |
+| Listar os e-mails da fila de envio, com estado, motivo e o que falta preencher | "Quais e-mails estão esperando aprovação?" | \`salesOutboxListTool\` | Disponível | — |
+| Ver as respostas recebidas, por tipo e período, ou uma resposta com o que o Postiz fez com ela | "Quais respostas interessadas chegaram nos últimos 7 dias?" | \`salesRepliesListTool\` | Disponível | — |
+| Ver as buscas de prospecção e os candidatos de uma busca para revisar | "Mostre os candidatos pendentes da minha última busca" | \`salesSearchesListTool\` | Disponível | — |
+| Mudar o valor, o responsável, a próxima ação, a data ou o plano de um negócio (não muda a etapa) | "Coloque o valor do negócio da Padaria Central em R$ 5.000" | \`salesDealUpdateTool\` | Disponível | — |
+| Adicionar uma nota ao histórico de um negócio | "Anote no negócio da Padaria Central que pediram proposta" | \`salesDealNoteTool\` | Disponível | — |
+| Aceitar candidatos de uma busca como negócios (com plano opcional) ou descartá-los | "Aceite os 5 primeiros candidatos da busca" | \`salesCandidatesReviewTool\` | Disponível | — |
+| Colocar negócios numa sequência: só cria e-mails esperando aprovação na fila, nada é enviado | "Coloque esses negócios na sequência padrão" | \`salesEnrollTool\` | Disponível | — |
+| Editar o assunto e o texto de um e-mail da fila, ou pular e-mails para que nunca sejam enviados | "Troque o assunto do e-mail da Padaria Central" | \`salesOutboxEditTool\` | Disponível | — |
+| Classificar uma resposta como interessada ou agora não, ou ligá-la a um negócio | "Marque a resposta da Ana como interessada" | \`salesReplyTool\` | Disponível | — |
+| Mover um negócio de etapa: etapas abertas na hora; fechar como ganho, perdido ou encerrado só depois de ver o resumo e confirmar | "Mova o negócio da Padaria Central para reunião" | \`salesDealStageTool\` | Disponível | dupla, na conversa, só ao fechar |
+| Aprovar e-mails da fila (até 20 por vez): só depois de ver destinatário, assunto e texto e confirmar, e então eles são enviados da caixa da empresa | "Aprove os e-mails da Padaria Central" | \`salesOutboxApproveTool\` | Disponível | dupla, na conversa |
+| Iniciar uma busca de prospecção dentro da cota gratuita da fonte: só depois de ver a fonte, a busca e a cota e confirmar. Buscas além da cota gratuita, com chave paga ou com o scraper são só no app | "Busque padarias em Campinas" | \`salesSearchStartTool\` | Disponível | dupla, na conversa |
 
 ## Canais
 
@@ -319,5 +344,17 @@ Só administradores pausam, por OAuth, e com confirmação dupla. Aprovar, inici
 > **Claude:** Antes de começar: você prefere que o vídeo horizontal preencha o corte com desfoque ao fundo ou cortando as laterais?
 
 Disponível hoje nas URLs diretas (o conector do diretório do Claude não inclui o clipping). O Claude acompanha o andamento com \`clippingStatusTool\`.
+
+## 9. Aprovar e-mails da Caixa de saída com confirmação dupla
+
+> **Você:** Aprove os e-mails da Padaria Central.
+>
+> **Claude:** Encontrei 2 e-mails esperando: para ana@padariacentral.com, assunto "Uma ideia para a Padaria Central", e para beto@padariacentral.com, assunto "Seguindo nossa conversa". Aqui está o texto de cada um e a caixa de onde saem. Confirma o envio?
+>
+> **Você:** Confirmo.
+>
+> **Claude:** Aprovados: os 2 e-mails serão enviados da caixa da empresa na data prevista de cada um.
+
+Disponível hoje, com \`salesOutboxListTool\` e \`salesOutboxApproveTool\`. O Claude mostra destinatário, assunto e texto antes de aprovar, e só aprova depois do seu "sim", até 20 e-mails por vez. O código da confirmação vale por 10 minutos e serve uma única vez. Se um e-mail mudar depois do resumo, o código deixa de valer e o Claude mostra o resumo de novo. Só os e-mails que você viu são aprovados, e quem pediu para não receber mensagens continua bloqueado. Fechar um negócio como ganho, perdido ou encerrado e iniciar uma busca (dentro da cota gratuita da fonte) seguem o mesmo passo a passo.
 `,
 };

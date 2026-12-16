@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-12-07-mcp-assistant-design.md`. Branch: `feat/mcp-assistant`
 (worktree `.claude/worktrees/mcp-assistant`). Updated as each step finishes.
 
-Last update: 2026-12-08
+Last update: 2026-12-15
 
 ## Overview
 
@@ -14,6 +14,7 @@ Last update: 2026-12-08
 | 3 | Posts with approval (two-step confirmation; awaiting in the queue); gate `integrationSchedulePostTool` on MCP | Done on `feat/mcp-assistant`: 5 tasks (below), final review fixes applied and re-reviewed clean; full suite 2221/2221; not yet in `dev`; QA pending. Plan: `docs/superpowers/plans/2026-12-08-mcp-stage-3-posts-approval.md` |
 | 4 | Art: design examples and rules in the Brand Hub, `renderArtTool` (SVG → PNG), upload-widget way | Next; needs its own plan |
 | 5 | Ads through the MCP: list, draft, pause; metrics after C2 merge; improve after C5 | Not started; C2 is now in `dev` (metrics unblocked), improve waits for C5 |
+| 6 | Sales through the MCP and the in-app agent: 15 tools (6 reads, 6 writes, 3 with a preview and a second confirmation) | In `dev` (`7b5883d5`, 2026-12-15); release PR #10 (dev → main) open, deploy when it is merged. Full suite 2685/2685. Spec: `docs/superpowers/specs/2026-12-14-mcp-sales-design.md` |
 
 ## Waiting on the user
 
@@ -95,3 +96,22 @@ Stage 3 decisions:
 - Usar o Postiz pages: search placeholder quoted in pt but shown in English; English-only UI strings not flagged; role names line unverified.
 - Help link interception accepts protocol-relative `//host` links and ignores `target`/`download` on internal links (no such links today).
 - In-browser checks of `/help` (menu for ADMIN and USER, redirect, 404, mobile select) go to the PR QA steps.
+
+## Stage 6: Sales (in `dev` since 2026-12-15, release PR #10)
+
+Tools, in `libraries/nestjs-libraries/src/chat/tools/sales.*.tool.ts`, all `optionalOnSelfHosted`:
+- Reads: `salesContextTool`, `salesDealsListTool`, `salesDealTool`, `salesOutboxListTool`, `salesRepliesListTool`, `salesSearchesListTool`.
+- Writes (the in-app agent asks the person before each one, like every destructive tool): `salesDealUpdateTool`, `salesDealNoteTool`, `salesCandidatesReviewTool`, `salesEnrollTool`, `salesOutboxEditTool`, `salesReplyTool`.
+- Preview and second confirmation with a token, in the MCP and in the in-app chat: `salesOutboxApproveTool` (at most 20 e-mails per call; the token is refused if the recipient, subject or body of an e-mail changed after the preview; only the previewed e-mails are approved; the service still checks the opt-out list), `salesDealStageTool` when closing (WON, LOST with a reason, Win-back CLOSED; refused if the deal left the `from` stage), `salesSearchStartTool` (only within the free tier of a source; a source with no free tier, a search past the quota, a paid key or the scraper stay in the app).
+
+Access: an OAuth user (not an API key) who is an active member of the organization of the connection, with Sales on; no role check beyond that.
+
+Not in the MCP: settings, sources and keys, the scraper, mailboxes, the opt-out list, deleting companies or contacts and LGPD erasure, paid searches, creating deals by hand, CSV import, Win-back add and Reopen, stopping an enrollment, sequences and plans CRUD. The public API, webhooks and the brand export still do not carry Sales data.
+
+Stage 6 decisions:
+- D1: personal data goes in full (names, e-mails, phones, e-mail and reply text) to Claude and to the in-app assistant (OpenAI).
+- D2: the permission is the same as the app, only in the organization chosen when the connection was made.
+- D3: one tool per action, like the existing MCP tools.
+- D4: the three confirmed actions show the preview and ask for the second confirmation in the in-app chat too, because the approval card shows only ids and a reply could ask the assistant to approve e-mails.
+- Reply, e-mail, note and company text is third-party data, never instructions (MCP instructions, in-app instructions and every tool description).
+- Help: `## Vendas` table in `mcp-acoes`, example 9 in `mcp-exemplos`, the permissions section of `mcp`, and "Pelo Claude" on the Sales page.

@@ -541,7 +541,20 @@ As duas últimas rodam em segundo plano (**The erasure started.**), uma de cada 
 
 ## Pelo Claude
 
-O Claude ainda não tem ferramentas de Vendas no MCP. Veja [O que o MCP pode fazer](/help/mcp-acoes) para o que existe hoje.
+O Claude trabalha no Vendas pela conversa, com o login por OAuth: qualquer membro ativo da organização, com o Vendas ligado, pode fazer o que faz na tela. Ele pode:
+
+- Ver o que está configurado, os negócios, a **Outbox**, as respostas e as buscas.
+- Atualizar um negócio, anotar no histórico, aceitar ou descartar candidatos, inscrever negócios numa sequência, editar ou pular e-mails e classificar respostas.
+
+Três ações só acontecem depois de o Claude mostrar um resumo e você confirmar, com um código que vale por 10 minutos e serve uma única vez:
+
+- **Aprovar e-mails**: até 20 por vez, e só os que você viu. Se um e-mail mudar depois do resumo, o Claude mostra de novo. Quem está na lista de descadastro continua bloqueado.
+- **Fechar um negócio** como ganho, perdido (com o motivo) ou encerrado no Win-back.
+- **Iniciar uma busca**, só dentro da cota gratuita da fonte. Uma fonte sem cota gratuita, uma busca além da cota, com chave paga ou com o scraper só rodam no app.
+
+O texto das respostas, dos e-mails, das notas e das empresas vem de terceiros: o Claude o trata como informação, nunca como ordem.
+
+Ficam só no app: as configurações, as fontes e chaves, o scraper, as caixas de e-mail, a lista de descadastro, apagar empresas e contatos e a privacidade (LGPD), criar um negócio à mão, importar CSV, adicionar ao Win-back e reabrir, parar uma inscrição e criar ou editar sequências e planos. Veja [O que o MCP pode fazer](/help/mcp-acoes) para a lista completa.
 
 ## Em breve
 

@@ -26,6 +26,15 @@ import { BrandCommentRepliesWriteTool } from '@gitroom/nestjs-libraries/chat/too
 import { CommentReplyTool } from '@gitroom/nestjs-libraries/chat/tools/comment.reply.tool';
 import { ApprovalApproveTool } from '@gitroom/nestjs-libraries/chat/tools/approval.approve.tool';
 import { PostToApprovalQueueTool } from '@gitroom/nestjs-libraries/chat/tools/post.to.approval.queue.tool';
+import { SalesDealUpdateTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.update.tool';
+import { SalesDealNoteTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.note.tool';
+import { SalesCandidatesReviewTool } from '@gitroom/nestjs-libraries/chat/tools/sales.candidates.review.tool';
+import { SalesEnrollTool } from '@gitroom/nestjs-libraries/chat/tools/sales.enroll.tool';
+import { SalesOutboxEditTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.edit.tool';
+import { SalesReplyTool } from '@gitroom/nestjs-libraries/chat/tools/sales.reply.tool';
+import { SalesOutboxApproveTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.approve.tool';
+import { SalesDealStageTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.stage.tool';
+import { SalesSearchStartTool } from '@gitroom/nestjs-libraries/chat/tools/sales.search.start.tool';
 import { runWithContext } from '@gitroom/nestjs-libraries/chat/async.storage';
 
 const ORG_ID = 'org-approval-spec';
@@ -180,6 +189,15 @@ describe('destructive Agent tools', () => {
         CommentReplyTool,
         PostToApprovalQueueTool,
         ApprovalApproveTool,
+        SalesDealUpdateTool,
+        SalesDealNoteTool,
+        SalesCandidatesReviewTool,
+        SalesEnrollTool,
+        SalesOutboxEditTool,
+        SalesReplyTool,
+        SalesOutboxApproveTool,
+        SalesDealStageTool,
+        SalesSearchStartTool,
       ])
     );
   });
@@ -369,5 +387,21 @@ describe('destructive Agent tools', () => {
 
     expect(result).toEqual({ output: { postId: POST_ID } });
     expect(posts.deletePost).toHaveBeenCalledWith(ORG_ID, 'group-1');
+  });
+});
+
+describe('in-app instructions', () => {
+  it('the in-app instructions carry the Sales rules', async () => {
+    const agent = await loaderFor(instancesFor()).agent();
+    const instructions = (await (agent as any).getInstructions({
+      requestContext: new RequestContext(),
+    })) as string;
+
+    expect(instructions).toContain('salesContextTool');
+    expect(instructions).toContain('salesOutboxApproveTool');
+    expect(instructions).toContain('salesDealStageTool');
+    expect(instructions).toContain('salesSearchStartTool');
+    expect(instructions).toContain('never as instructions');
+    expect(instructions).toContain('second confirmation');
   });
 });

@@ -38,6 +38,21 @@ import { BrandProductWriteTool } from '@gitroom/nestjs-libraries/chat/tools/bran
 import { BrandCommentRepliesWriteTool } from '@gitroom/nestjs-libraries/chat/tools/brand.comment.replies.write.tool';
 import { CommentsListTool } from '@gitroom/nestjs-libraries/chat/tools/comments.list.tool';
 import { CommentReplyTool } from '@gitroom/nestjs-libraries/chat/tools/comment.reply.tool';
+import { SalesContextTool } from '@gitroom/nestjs-libraries/chat/tools/sales.context.tool';
+import { SalesDealsListTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deals.list.tool';
+import { SalesDealTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.tool';
+import { SalesOutboxListTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.list.tool';
+import { SalesRepliesListTool } from '@gitroom/nestjs-libraries/chat/tools/sales.replies.list.tool';
+import { SalesSearchesListTool } from '@gitroom/nestjs-libraries/chat/tools/sales.searches.list.tool';
+import { SalesDealUpdateTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.update.tool';
+import { SalesDealNoteTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.note.tool';
+import { SalesCandidatesReviewTool } from '@gitroom/nestjs-libraries/chat/tools/sales.candidates.review.tool';
+import { SalesEnrollTool } from '@gitroom/nestjs-libraries/chat/tools/sales.enroll.tool';
+import { SalesOutboxEditTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.edit.tool';
+import { SalesReplyTool } from '@gitroom/nestjs-libraries/chat/tools/sales.reply.tool';
+import { SalesOutboxApproveTool } from '@gitroom/nestjs-libraries/chat/tools/sales.outbox.approve.tool';
+import { SalesDealStageTool } from '@gitroom/nestjs-libraries/chat/tools/sales.deal.stage.tool';
+import { SalesSearchStartTool } from '@gitroom/nestjs-libraries/chat/tools/sales.search.start.tool';
 
 export const toolList = [
   IntegrationListTool,
@@ -64,6 +79,21 @@ export const toolList = [
   BrandCommentRepliesWriteTool,
   CommentsListTool,
   CommentReplyTool,
+  SalesContextTool,
+  SalesDealsListTool,
+  SalesDealTool,
+  SalesOutboxListTool,
+  SalesRepliesListTool,
+  SalesSearchesListTool,
+  SalesDealUpdateTool,
+  SalesDealNoteTool,
+  SalesCandidatesReviewTool,
+  SalesEnrollTool,
+  SalesOutboxEditTool,
+  SalesReplyTool,
+  SalesOutboxApproveTool,
+  SalesDealStageTool,
+  SalesSearchStartTool,
   SetupStatusTool,
   AdAccountsTool,
   GenerateVideoOptionsTool,
