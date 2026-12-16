@@ -28,6 +28,9 @@ export interface ProspectQuery {
   lat?: number;
   lng?: number;
   radiusKm?: number;
+  // When the centre is a city: its area, so the radius counts from the
+  // city's edge and the whole city is always inside it
+  bounds?: ProspectBounds;
   limit: number;
   // A search by CNAE and city: 7-digit CNAEs and the 7-digit IBGE city code
   cnaes?: string[];
@@ -35,7 +38,18 @@ export interface ProspectQuery {
   municipalityName?: string;
   // The UF, as in SP
   state?: string;
+  // A search with a centre and a radius: the cities inside the radius,
+  // nearest first, for a source that searches city by city
+  municipalities?: { name: string; state: string }[];
 }
+
+// The box around a city's area, in degrees
+export type ProspectBounds = {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+};
 
 // "São Paulo " -> "sao paulo", to compare and send names without accents
 export const withoutAccents = (text?: string | null) =>
@@ -44,6 +58,42 @@ export const withoutAccents = (text?: string | null) =>
     .replace(/\p{Diacritic}/gu, '')
     .trim()
     .toLowerCase();
+
+const EARTH_KM = 6371;
+
+// The great-circle distance between two points, in km
+export const distanceKm = (
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+) => {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const h =
+    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) *
+      Math.cos(rad(b.lat)) *
+      Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * EARTH_KM * Math.asin(Math.sqrt(h));
+};
+
+// How far a place is from the centre of a search, in km: from the edge of
+// the city's area when there is one (0 inside it), else from the point
+export const kmFromCentre = (
+  place: { lat: number; lng: number },
+  centre: { lat: number; lng: number; bounds?: ProspectBounds }
+) => {
+  const box = centre.bounds;
+  const clamp = (value: number, min: number, max: number) =>
+    Math.min(Math.max(value, min), max);
+  return distanceKm(
+    place,
+    box
+      ? {
+          lat: clamp(place.lat, box.south, box.north),
+          lng: clamp(place.lng, box.west, box.east),
+        }
+      : centre
+  );
+};
 
 export type ProspectSourceRole = 'search' | 'cnpj' | 'scraper' | 'cnpj-search';
 
@@ -106,6 +156,8 @@ export interface ProspectSourceParams {
   signupUrl?: string;
   // The source of a company accepted from this provider (default: google)
   companySource?: 'google' | 'cnpj' | 'scraper';
+  // The widest radius around a city this source searches, in km
+  maxRadiusKm?: number;
 }
 
 export function ProspectSource(params: ProspectSourceParams) {

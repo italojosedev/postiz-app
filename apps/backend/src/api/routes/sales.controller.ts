@@ -189,6 +189,11 @@ export class SalesController {
     return this._prospectService.cnaes(query.q);
   }
 
+  @Get('/ibge/centre')
+  async ibgeCentre(@Query() query: SalesIbgeQueryDto) {
+    return this._prospectService.centre(query.q);
+  }
+
   @Get('/settings')
   async settings(@GetOrgFromRequest() org: Organization) {
     return this._prospectService.settings(org.id);

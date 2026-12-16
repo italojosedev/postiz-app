@@ -1,6 +1,7 @@
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { Prisma, ProspectSourceStatus, SalesReview } from '@prisma/client';
+import { ProspectBounds } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.interface';
 
 export type ProspectSearchQuery = {
   text: string;
@@ -8,6 +9,8 @@ export type ProspectSearchQuery = {
   lat?: number;
   lng?: number;
   radiusKm?: number;
+  // The box of the city around a centre that came from IBGE
+  bounds?: ProspectBounds;
   limit: number;
   origin?: string;
   legalBasis?: string;

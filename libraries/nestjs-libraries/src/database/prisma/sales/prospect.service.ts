@@ -21,6 +21,9 @@ import { SalesRepository } from '@gitroom/nestjs-libraries/database/prisma/sales
 import { ProspectSourceManager } from '@gitroom/nestjs-libraries/prospect-sources/prospect.source.manager';
 import {
   CnpjLookupResult,
+  distanceKm,
+  kmFromCentre,
+  ProspectBounds,
   ProspectSourceAbstract,
   ProspectSourceError,
   RawCandidate,
@@ -33,6 +36,7 @@ import {
   CNPJ_SEARCH_LIMIT_MAX,
   ProspectSearchDto,
   SEARCH_LIMIT_MAX,
+  SEARCH_RADIUS_MAX_KM,
 } from '@gitroom/nestjs-libraries/dtos/sales/prospect.search.dto';
 import {
   ProspectAcceptDto,
@@ -122,7 +126,6 @@ const FAILURE_MAX = 2_000;
 const LOW_RATING = 4;
 const FEW_REVIEWS = 10;
 const NEW_COMPANY_MONTHS = 12;
-const EARTH_KM = 6371;
 const SCRUB_BATCH = 500;
 
 export type UsageMeterView = {
@@ -140,6 +143,7 @@ export type SalesSourcesView = {
     connected: boolean;
     status: 'CONNECTED' | 'INVALID' | null;
     updatedAt: string | null;
+    maxRadiusKm: number;
   };
   usage: UsageMeterView[];
   cnpjSearch: {
@@ -157,6 +161,7 @@ export type SalesSourcesView = {
     on: boolean;
     optInAt: string | null;
     optInBy: string | null;
+    maxRadiusKm: number;
   };
 };
 
@@ -312,19 +317,6 @@ const words = (text?: string | null) =>
 const hasWords = (text: string, part: string) =>
   !!part && ` ${text} `.includes(` ${part} `);
 
-const distanceKm = (
-  a: { lat: number; lng: number },
-  b: { lat: number; lng: number }
-) => {
-  const rad = (deg: number) => (deg * Math.PI) / 180;
-  const h =
-    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
-    Math.cos(rad(a.lat)) *
-      Math.cos(rad(b.lat)) *
-      Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-  return 2 * EARTH_KM * Math.asin(Math.sqrt(h));
-};
-
 // TEXT_SEARCH_PRO -> Text Search Pro
 const labelOf = (sku: string) =>
   sku
@@ -371,7 +363,7 @@ export class ProspectService {
   }
 
   async sources(orgId: string): Promise<SalesSourcesView> {
-    const { identifier } = this._searchSource();
+    const { identifier, maxRadiusKm } = this._searchSource();
     const [accounts, { cnpjProvider }] = await Promise.all([
       this._prospectRepository.accounts(orgId),
       this._salesRepository.getSettings(orgId),
@@ -390,6 +382,7 @@ export class ProspectService {
         connected: !!account,
         status: account?.status ?? null,
         updatedAt: account?.updatedAt.toISOString() ?? null,
+        maxRadiusKm: maxRadiusKm ?? SEARCH_RADIUS_MAX_KM,
       },
       usage: await this._meters(orgId),
       cnpjSearch: this._cnpjSources().map((source) => {
@@ -412,6 +405,7 @@ export class ProspectService {
         on: !!optIn,
         optInAt: optIn?.scraperOptInAt?.toISOString() ?? null,
         optInBy: optInBy ?? null,
+        maxRadiusKm: scraper?.maxRadiusKm ?? SEARCH_RADIUS_MAX_KM,
       },
     };
   }
@@ -676,6 +670,9 @@ export class ProspectService {
     city: { code: string; name: string; state: string } | null;
   }> {
     const cnpj = body.mode === 'cnpj';
+    if (!cnpj) {
+      this._assertRadius(this._searchSource(), body);
+    }
     const provider = cnpj
       ? await this._cnpjProvider(orgId, body.provider)
       : this._searchSource().identifier;
@@ -752,14 +749,19 @@ export class ProspectService {
       return { ok: false, reason, estimate };
     }
 
+    const source = scraper ?? this._searchSource();
+    this._assertRadius(source, body);
+    const centre = await this._centre(body);
+
     return this._start(orgId, userId, {
       planId: body.planId,
-      provider: (scraper ?? this._searchSource()).identifier,
+      provider: source.identifier,
       query: {
         text: body.text,
         city: body.city,
-        lat: body.lat,
-        lng: body.lng,
+        lat: centre?.lat,
+        lng: centre?.lng,
+        bounds: centre?.bounds,
         radiusKm: body.radiusKm,
         limit: body.limit,
       },
@@ -767,6 +769,76 @@ export class ProspectService {
         ? 'salesScraperSearchWorkflow'
         : 'salesProspectSearchWorkflow',
     });
+  }
+
+  // Each source searches up to its own radius around a city
+  private _assertRadius(
+    source: { maxRadiusKm?: number },
+    body: ProspectSearchDto
+  ) {
+    const maxRadiusKm = source.maxRadiusKm ?? SEARCH_RADIUS_MAX_KM;
+    if (body.radiusKm && body.radiusKm > maxRadiusKm) {
+      throw new HttpException(
+        `This source searches at most ${maxRadiusKm} km around the city`,
+        400
+      );
+    }
+  }
+
+  // The centre of a search with a radius: the coordinates the caller sent, or
+  // the IBGE area of the city typed, when that is one city. Without one (an
+  // unknown or ambiguous city, IBGE down) the search runs by the city's name
+  private async _centre(
+    body: ProspectSearchDto
+  ): Promise<{ lat: number; lng: number; bounds?: ProspectBounds } | null> {
+    if (body.lat != null && body.lng != null) {
+      return { lat: body.lat, lng: body.lng };
+    }
+    if (!body.radiusKm || !body.city) {
+      return null;
+    }
+
+    const found = await this._ibgeDirectory.centre(body.city).catch(() => null);
+    return found?.status === 'found'
+      ? { lat: found.lat, lng: found.lng, bounds: found.bounds }
+      : null;
+  }
+
+  // The cities inside the radius of a search, nearest first, for a source
+  // that searches city by city. None when IBGE cannot be read
+  private async _cities(query: ProspectSearchQuery) {
+    if (query.lat == null || query.lng == null || !query.radiusKm) {
+      return [];
+    }
+
+    const cities = await this._ibgeDirectory
+      .nearby(
+        { lat: query.lat, lng: query.lng, bounds: query.bounds },
+        query.radiusKm
+      )
+      .catch(() => []);
+    return cities.map(({ name, state }) => ({ name, state }));
+  }
+
+  // A search with a centre and a radius keeps the places inside it, nearest
+  // first. A place with no coordinates stays: it cannot be placed
+  private _insideRadius(query: ProspectSearchQuery, found: RawCandidate[]) {
+    if (query.lat == null || query.lng == null || !query.radiusKm) {
+      return found;
+    }
+
+    const centre = { lat: query.lat, lng: query.lng, bounds: query.bounds };
+    return found
+      .map((place) => ({
+        place,
+        km:
+          place.lat != null && place.lng != null
+            ? kmFromCentre({ lat: place.lat, lng: place.lng }, centre)
+            : null,
+      }))
+      .filter(({ km }) => km == null || km <= query.radiusKm!)
+      .sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity))
+      .map(({ place }) => place);
   }
 
   // The IBGE cities and CNAEs the search by CNAE and city picks from. A list
@@ -777,6 +849,15 @@ export class ProspectService {
 
   cnaes(q: string) {
     return this._ibgeDirectory.cnaes(q);
+  }
+
+  // Where the city typed for a search on Google Maps is, so the form shows
+  // the centre of the radius. The coordinates stay on the server
+  async centre(q: string) {
+    const found = await this._ibgeDirectory.centre(q);
+    return found.status === 'found'
+      ? { status: found.status, municipality: found.municipality }
+      : found;
   }
 
   // A search by CNAE and city, through the organization's CNPJ source, runs
@@ -1034,7 +1115,11 @@ export class ProspectService {
       return this._stopSearch(searchId, err.message);
     }
 
-    return this._saveCandidates(orgId, searchId, found);
+    return this._saveCandidates(
+      orgId,
+      searchId,
+      this._insideRadius(query, found)
+    );
   }
 
   // The same rules for every source: one candidate per new place, none for a
@@ -1093,7 +1178,10 @@ export class ProspectService {
 
     const source = await this._jobSource(search.organizationId, search);
     try {
-      const { jobId } = await source.instance.startJob!(source.apiKey, query);
+      const { jobId } = await source.instance.startJob!(source.apiKey, {
+        ...query,
+        municipalities: await this._cities(query),
+      });
       await this._prospectRepository.updateSearch(searchId, {
         query: { ...query, jobId } as Prisma.InputJsonValue,
       });
@@ -1157,7 +1245,11 @@ export class ProspectService {
       return this._stopSearch(searchId, err.message);
     }
 
-    return this._saveCandidates(orgId, searchId, found.slice(0, query.limit));
+    return this._saveCandidates(
+      orgId,
+      searchId,
+      this._insideRadius(query, found).slice(0, query.limit)
+    );
   }
 
   // The source of a job search, or the search ends: it was turned off or the
