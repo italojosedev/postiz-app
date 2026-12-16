@@ -20,6 +20,8 @@ const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export const SEARCH_LIMIT_MAX = 60;
+// Each source keeps its own cap below this (Google: 50 km)
+export const SEARCH_RADIUS_MAX_KM = 100;
 export const CNPJ_SEARCH_LIMIT_MAX = 200;
 export const CNPJ_SEARCH_CNAES_MAX = 5;
 
@@ -101,7 +103,7 @@ export class ProspectSearchDto extends ProspectEstimateDto {
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(50)
+  @Max(SEARCH_RADIUS_MAX_KM)
   radiusKm?: number;
 
   @IsOptional()

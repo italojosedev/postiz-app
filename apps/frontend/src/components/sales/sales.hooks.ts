@@ -65,6 +65,8 @@ export interface SalesSourcesView {
     connected: boolean;
     status: 'CONNECTED' | 'INVALID' | null;
     updatedAt: string | null;
+    // the widest radius around a city it searches, in km
+    maxRadiusKm: number;
   };
   usage: UsageMeterView[];
   // the paid CNPJ sources; their titles label the usage meters
@@ -84,6 +86,7 @@ export interface SalesSourcesView {
     on: boolean;
     optInAt: string | null;
     optInBy: string | null;
+    maxRadiusKm: number;
   };
 }
 
@@ -664,6 +667,12 @@ export interface SalesIbgeCnae {
   label: string;
 }
 
+// Where the city typed for a search on Google Maps is: the centre of its radius
+export type SalesIbgeCentre =
+  | { status: 'found'; municipality: SalesIbgeMunicipality }
+  | { status: 'ambiguous'; options: SalesIbgeMunicipality[] }
+  | { status: 'not_found' };
+
 export interface SalesPrivacyLookup {
   email?: string;
   phone?: string;
@@ -864,6 +873,14 @@ export const useIbgeCnaes = (q: string) => {
   const load = useSalesLoad();
   return useSWR<SalesIbgeCnae[]>(
     q ? `/sales/ibge/cnaes?${queryOf({ q })}` : null,
+    load
+  );
+};
+
+export const useIbgeCentre = (q: string) => {
+  const load = useSalesLoad();
+  return useSWR<SalesIbgeCentre>(
+    q ? `/sales/ibge/centre?${queryOf({ q })}` : null,
     load
   );
 };

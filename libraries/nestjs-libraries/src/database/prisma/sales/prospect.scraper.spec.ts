@@ -100,6 +100,7 @@ describe('Free scraper source', () => {
       on: false,
       optInAt: null,
       optInBy: null,
+      maxRadiusKm: 100,
     });
     await expect(
       service.setScraper(ctx.a.id, ctx.a.admin, true)

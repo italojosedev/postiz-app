@@ -9,7 +9,10 @@ import {
 
 const TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
-const MAX_JOB_SECONDS = 600;
+// A search of 25 cities, e-mails included, needs more than 10 minutes; the
+// workflow checks the job for up to 40 x 30 seconds
+const MAX_JOB_SECONDS = 1080;
+const MAX_CITIES = 25;
 
 type CsvRow = Record<string, string | undefined>;
 
@@ -28,6 +31,7 @@ const toNumber = (value?: string) => {
   roles: ['scraper'],
   skus: {},
   companySource: 'scraper',
+  maxRadiusKm: 100,
 })
 export class GmapsScraperProvider extends ProspectSourceAbstract {
   // Read at call time: the admin may set it after the server started
@@ -74,18 +78,26 @@ export class GmapsScraperProvider extends ProspectSourceAbstract {
     }
 
     const keyword = query.city ? `${query.text} em ${query.city}` : query.text;
+    // A radius is covered city by city: one map zoomed out to the whole
+    // radius only shows its biggest cluster of businesses
+    const cities = (query.municipalities || []).slice(0, MAX_CITIES);
     const res = await this.fetch('/api/v1/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         Name: keyword,
-        keywords: [keyword],
+        keywords: cities.length
+          ? cities.map((city) => `${query.text} em ${city.name}, ${city.state}`)
+          : [keyword],
         lang: 'pt',
         zoom: 15,
         depth: 1,
         email: true,
         max_time: MAX_JOB_SECONDS,
-        ...(query.lat != null && query.lng != null && query.radiusKm
+        ...(!cities.length &&
+        query.lat != null &&
+        query.lng != null &&
+        query.radiusKm
           ? {
               lat: String(query.lat),
               lon: String(query.lng),

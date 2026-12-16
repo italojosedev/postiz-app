@@ -196,6 +196,7 @@ describe('SalesController', () => {
     ['setScraper', RequestMethod.PUT, '/sources/scraper'],
     ['ibgeMunicipalities', RequestMethod.GET, '/ibge/municipalities'],
     ['ibgeCnaes', RequestMethod.GET, '/ibge/cnaes'],
+    ['ibgeCentre', RequestMethod.GET, '/ibge/centre'],
     ['saveSourceKey', RequestMethod.PUT, '/sources/keys/:provider'],
     ['testSourceKey', RequestMethod.POST, '/sources/keys/:provider/test'],
     ['removeSourceKey', RequestMethod.DELETE, '/sources/keys/:provider'],
@@ -600,6 +601,12 @@ describe('SalesController', () => {
     await controller.ibgeCnaes({ q: '5611' });
     expect(prospect.municipalities).toHaveBeenCalledWith('sao');
     expect(prospect.cnaes).toHaveBeenCalledWith('5611');
+
+    prospect.centre.mockResolvedValue({ status: 'not_found' });
+    expect(await controller.ibgeCentre({ q: 'Caratinga, MG' })).toEqual({
+      status: 'not_found',
+    });
+    expect(prospect.centre).toHaveBeenCalledWith('Caratinga, MG');
   });
 
   it('a sequence preview and the default steps reach the service', async () => {

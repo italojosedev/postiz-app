@@ -14,6 +14,7 @@ import {
   SalesSearchBody,
   SalesStartSearchResult,
   UsageMeterView,
+  useIbgeCentre,
   useSalesActions,
   useSalesPlans,
   useSalesSearches,
@@ -36,12 +37,14 @@ import {
 import {
   CnaePicker,
   CNAE_MAX,
+  useSettled,
 } from '@gitroom/frontend/components/sales/search/cnae.picker';
 import { CityPicker } from '@gitroom/frontend/components/sales/search/city.picker';
 import { SearchProgress } from '@gitroom/frontend/components/sales/search/search.progress';
 import { MobileSearch } from '@gitroom/frontend/components/sales/search/mobile.search';
 
-const RADII = [1, 5, 15, 30, 50];
+// each source offers the ones up to its own widest radius
+const RADII = [1, 5, 15, 30, 50, 100];
 const LIMITS = [20, 40, 60];
 const CNPJ_LIMITS = [50, 100, 200];
 const ESTIMATE_DEBOUNCE_MS = 400;
@@ -99,6 +102,16 @@ export const SearchForm: FC = () => {
   const scraperOff = !!scraper?.available && !scraper.on && admin;
   const plan = plans?.find((p) => p.id === planId);
   const cnpj = mode === 'cnpj';
+  // with no Google key the search runs on the scraper; 50 km until the
+  // sources load
+  const maxRadiusKm =
+    (!connected && scraperOn
+      ? scraper?.maxRadiusKm
+      : sources?.google.maxRadiusKm) ?? 50;
+  const radii = RADII.filter((km) => km <= maxRadiusKm);
+  const radius = Math.min(radiusKm, radii[radii.length - 1]);
+  const centreCity = useSettled(cnpj ? '' : city);
+  const { data: centre } = useIbgeCentre(centreCity);
   const cnpjSources = (sources?.cnpjSearch || []).filter(
     (source) => source.connected && source.status !== 'INVALID'
   );
@@ -174,7 +187,7 @@ export const SearchForm: FC = () => {
   const placesBody = (): SalesSearchBody => ({
     text: text.trim(),
     limit,
-    ...(city.trim() ? { city: city.trim(), radiusKm } : {}),
+    ...(city.trim() ? { city: city.trim(), radiusKm: radius } : {}),
     ...(planId ? { planId } : {}),
   });
 
@@ -523,10 +536,10 @@ export const SearchForm: FC = () => {
               <select
                 id="search-radius"
                 className={inputClass}
-                value={radiusKm}
+                value={radius}
                 onChange={(event) => setRadiusKm(Number(event.target.value))}
               >
-                {RADII.map((km) => (
+                {radii.map((km) => (
                   <option key={km} value={km}>{`${km} km`}</option>
                 ))}
               </select>
@@ -548,6 +561,29 @@ export const SearchForm: FC = () => {
               </select>
             </Field>
           </div>
+          {!!centreCity && centreCity === city.trim() && centre && (
+            <span className="text-[12px] text-textItemBlur">
+              {centre.status === 'found'
+                ? t(
+                    'sales_search_centre',
+                    'Centre: {{city}} ({{state}}), radius of {{radius}} km',
+                    {
+                      city: centre.municipality.name,
+                      state: centre.municipality.state,
+                      radius,
+                    }
+                  )
+                : centre.status === 'ambiguous'
+                ? t(
+                    'sales_search_centre_ambiguous',
+                    'More than one city has this name: type "City, UF" to use the radius.'
+                  )
+                : t(
+                    'sales_search_centre_not_found',
+                    'City not found in IBGE: the search uses the name only, with no radius.'
+                  )}
+            </span>
+          )}
           <div className="flex flex-col gap-[4px]">
             <span className="text-[13px] font-[500]">
               {t('sales_source', 'Source')}

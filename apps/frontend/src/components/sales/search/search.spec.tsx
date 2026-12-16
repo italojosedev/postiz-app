@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   mobile: false,
   connected: true,
   scraper: undefined as any,
+  centre: undefined as any,
   cnpj: [] as any[],
   role: 'ADMIN',
   search: undefined as any,
@@ -69,7 +70,11 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   >()),
   useSalesSources: () => ({
     data: {
-      google: { connected: state.connected, status: 'CONNECTED' },
+      google: {
+        connected: state.connected,
+        status: 'CONNECTED',
+        maxRadiusKm: 50,
+      },
       scraper: state.scraper,
       cnpjSearch: state.cnpj,
       usage: [
@@ -107,6 +112,7 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   useIbgeMunicipalities: (q: string) => ({
     data: q ? [{ code: '3550308', name: 'São Paulo', state: 'SP' }] : undefined,
   }),
+  useIbgeCentre: (q: string) => ({ data: q ? state.centre : undefined }),
   useSalesPlans: () => ({
     data: [
       {
@@ -210,6 +216,7 @@ describe('Find businesses', () => {
     state.mobile = false;
     state.connected = true;
     state.scraper = undefined;
+    state.centre = undefined;
     state.role = 'ADMIN';
     estimate.mockResolvedValue({ ok: true, data: okEstimate });
   });
@@ -377,6 +384,58 @@ describe('Find businesses', () => {
         expect.objectContaining({ confirm: 'use_scraper' })
       )
     );
+  });
+
+  it('the free scraper offers a 100 km radius and the form names the centre it uses', async () => {
+    render(<SearchForm />);
+    const options = () =>
+      Array.from(
+        (screen.getByLabelText('Radius') as HTMLSelectElement).options
+      ).map((option) => option.value);
+    expect(options()).not.toContain('100');
+    cleanup();
+
+    state.connected = false;
+    state.scraper = {
+      available: true,
+      on: true,
+      optInAt: null,
+      optInBy: null,
+      maxRadiusKm: 100,
+    };
+    state.centre = {
+      status: 'found',
+      municipality: {
+        code: '3108206',
+        name: 'Bom Jesus do Galho',
+        state: 'MG',
+      },
+    };
+    render(<SearchForm />);
+    expect(options()).toContain('100');
+    fireEvent.change(screen.getByLabelText('Where'), {
+      target: { value: 'Bom Jesus do Galho' },
+    });
+    fireEvent.change(screen.getByLabelText('Radius'), {
+      target: { value: '100' },
+    });
+    expect(
+      await screen.findByText(
+        'Centre: Bom Jesus do Galho (MG), radius of 100 km'
+      )
+    ).toBeTruthy();
+    cleanup();
+
+    state.centre = { status: 'ambiguous', options: [] };
+    render(<SearchForm />);
+    fireEvent.change(screen.getByLabelText('Where'), {
+      target: { value: 'Bom Jesus' },
+    });
+    expect(
+      await screen.findByText(
+        'More than one city has this name: type "City, UF" to use the radius.'
+      )
+    ).toBeTruthy();
   });
 
   it('HARD_LIMIT disables Continue', async () => {

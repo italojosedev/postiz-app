@@ -37,6 +37,7 @@ const registered = {
   needsKey: true,
   roles: ['search' as const],
   skus: PLACES_SKUS,
+  maxRadiusKm: 50,
 };
 // The manager resolves providers through Nest; the spec hands them over
 const manager = {
@@ -244,6 +245,7 @@ describe('ProspectService', () => {
       connected: false,
       status: null,
       updatedAt: null,
+      maxRadiusKm: 50,
     });
   });
 

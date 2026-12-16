@@ -1,4 +1,5 @@
 import {
+  distanceKm,
   ProspectQuery,
   ProspectSource,
   ProspectSourceAbstract,
@@ -23,6 +24,23 @@ const DETAILS_MASK =
   'id,nationalPhoneNumber,internationalPhoneNumber,websiteUri,rating,userRatingCount';
 const MAX_PAGES = 3;
 const TIMEOUT_MS = 10_000;
+// The widest location-bias circle Places accepts
+const MAX_BIAS_KM = 50;
+
+// A city's centroid can be kilometres from the town: the circle reaches the
+// farthest corner of the city's box, plus the radius
+const biasKm = (query: ProspectQuery) => {
+  const box = query.bounds;
+  const centre = { lat: query.lat!, lng: query.lng! };
+  const reach = box
+    ? Math.max(
+        ...[box.south, box.north].flatMap((lat) =>
+          [box.west, box.east].map((lng) => distanceKm(centre, { lat, lng }))
+        )
+      )
+    : 0;
+  return Math.min(query.radiusKm! + reach, MAX_BIAS_KM);
+};
 
 // The place types of a local business (Places API (New), table A), with the
 // English and Brazilian Portuguese names a plan's ICP is written in
@@ -109,6 +127,7 @@ const headers = (apiKey: string, mask: string) => ({
   needsKey: true,
   roles: ['search'],
   skus: PLACES_SKUS,
+  maxRadiusKm: MAX_BIAS_KM,
 })
 export class GooglePlacesProvider extends ProspectSourceAbstract {
   async checkConnection(apiKey: string) {
@@ -171,7 +190,7 @@ export class GooglePlacesProvider extends ProspectSourceAbstract {
                   locationBias: {
                     circle: {
                       center: { latitude: query.lat, longitude: query.lng },
-                      radius: query.radiusKm * 1000,
+                      radius: biasKm(query) * 1000,
                     },
                   },
                 }
