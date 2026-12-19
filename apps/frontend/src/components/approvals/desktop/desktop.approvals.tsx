@@ -586,13 +586,36 @@ export const DesktopApprovals: FC = () => {
     ]
   );
 
+  // Held to the viewport, so the list scrolls inside and the decision buttons
+  // stay on screen: what is left under where it starts (a banner above it
+  // pushes it down), less the 12px padding of the page
+  const root = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  useEffect(() => {
+    const fit = () => {
+      if (root.current) {
+        const top = root.current.getBoundingClientRect().top + window.scrollY;
+        setHeight(window.innerHeight - top - 12);
+      }
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+
   useEffect(() => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onKeyDown]);
 
   return (
-    <div className="flex flex-1 min-h-0 gap-[1px] bg-newBgColor">
+    // before it is measured: the viewport less the page padding (2 × 12px),
+    // the 80px top bar and its 1px gap
+    <div
+      ref={root}
+      style={height ? { height } : undefined}
+      className="flex flex-1 h-[calc(100dvh-105px)] min-h-[480px] gap-[1px] bg-newBgColor"
+    >
       <ApprovalsRail
         tab={tab}
         onTab={changeTab}
