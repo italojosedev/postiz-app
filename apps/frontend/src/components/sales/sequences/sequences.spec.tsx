@@ -82,6 +82,32 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
   useSalesActions: () => ({ saveSequence, enroll, stopEnrollment }),
 }));
 
+// The products of the Brand the "Import from Brand" menu offers
+const brandProducts = vi.hoisted(() => ({
+  data: [
+    {
+      id: 'b1',
+      name: 'Diagnóstico grátis',
+      description: 'Uma auditoria do Instagram\nem 48 horas',
+      valueProposition:
+        '## Mais clientes\n**sem** aumentar o orçamento, 24/7 & frete',
+      landingUrl: 'https://example.com/diagnostico',
+      active: true,
+    },
+    {
+      id: 'b2',
+      name: 'Old offer',
+      description: 'Retired',
+      valueProposition: '',
+      landingUrl: null,
+      active: false,
+    },
+  ] as any[],
+}));
+vi.mock('@gitroom/frontend/components/brand-hub/brand-hub.hooks', () => ({
+  useBrandProducts: () => brandProducts,
+}));
+
 import { SequenceEditor } from '@gitroom/frontend/components/sales/sequences/sequence.editor';
 import { SequencesList } from '@gitroom/frontend/components/sales/sequences/sequences.list';
 import { EnrollDialog } from '@gitroom/frontend/components/sales/sequences/enroll.dialog';
@@ -183,6 +209,44 @@ describe('sequences', () => {
     expect(
       screen.queryByRole('menuitem', { name: 'days_since_post' })
     ).toBeNull();
+  });
+
+  it('importing a product of the Brand never splits the line of the cursor', () => {
+    render(<SequenceEditor id="new" />);
+    const body = screen.getAllByLabelText('Message')[0] as HTMLTextAreaElement;
+    body.setSelectionRange(4, 4);
+    fireEvent.select(body);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Import from Brand' })[0]
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: /Diagnóstico grátis/ })
+    );
+    expect(
+      (screen.getAllByLabelText('Message')[0] as HTMLTextAreaElement).value
+    ).toBe(
+      'Olá , tudo bem\n\n' +
+        'Mais clientes sem aumentar o orçamento, 24/7 & frete\nhttps://example.com/diagnostico'
+    );
+  });
+
+  it('importing a product of the Brand puts its pitch and link at the cursor', () => {
+    render(<SequenceEditor id="new" />);
+    const body = screen.getAllByLabelText('Message')[0] as HTMLTextAreaElement;
+    body.setSelectionRange(14, 14);
+    fireEvent.select(body);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Import from Brand' })[0]
+    );
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: /Diagnóstico grátis/ })
+    );
+    expect(
+      (screen.getAllByLabelText('Message')[0] as HTMLTextAreaElement).value
+    ).toBe(
+      'Olá , tudo bem\n\n' +
+        'Mais clientes sem aumentar o orçamento, 24/7 & frete\nhttps://example.com/diagnostico'
+    );
   });
 
   it('the preview shows the missing variable warning', () => {

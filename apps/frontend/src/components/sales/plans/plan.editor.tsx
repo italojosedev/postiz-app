@@ -39,6 +39,11 @@ import {
 } from '@gitroom/frontend/components/sales/plans/mind.map';
 import { MobilePlanOutline } from '@gitroom/frontend/components/sales/plans/mobile.plan.outline';
 import { useSalesPresets } from '@gitroom/frontend/components/sales/plans/sales.presets';
+import {
+  BrandImportMenu,
+  productMarkdown,
+} from '@gitroom/frontend/components/sales/brand.import';
+import type { BrandProduct } from '@gitroom/frontend/components/brand-hub/brand-hub.hooks';
 
 const MAX_CHIPS = 30;
 const MAX_CHIP_LENGTH = 60;
@@ -301,6 +306,20 @@ const Editor: FC<{ plan: SalesPlanView }> = ({ plan }) => {
     router.push('/sales/plans');
   };
 
+  // A product of the Brand names the plan and adds its branch to the map
+  const importProduct = (product: BrandProduct) => {
+    setName(product.name.slice(0, 120));
+    const branch = productMarkdown(t, product);
+    setMarkdown(markdown.trim() ? `${markdown.trimEnd()}\n${branch}` : branch);
+    toaster.show(
+      t('sales_brand_imported', 'Imported from {{name}}.', {
+        name: product.name,
+        interpolation: { escapeValue: false },
+      }),
+      'success'
+    );
+  };
+
   const periodWord =
     period === 'QUARTER'
       ? t('sales_period_quarter_word', 'quarter')
@@ -483,6 +502,11 @@ const Editor: FC<{ plan: SalesPlanView }> = ({ plan }) => {
         </div>
       </div>
       <div className="flex gap-[8px]">
+        <BrandImportMenu
+          onPick={importProduct}
+          align="start"
+          className="h-[40px] rounded-[8px] bg-btnSimple px-[16px]"
+        />
         {!mobile && (
           <>
             <button

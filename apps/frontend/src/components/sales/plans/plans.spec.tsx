@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import {
   cleanup,
   fireEvent,
@@ -70,6 +78,32 @@ vi.mock('@gitroom/frontend/components/sales/sales.hooks', async (original) => ({
     updatePlan,
     deletePlan: vi.fn(),
   }),
+}));
+
+// The products of the Brand the "Import from Brand" menu offers
+const brandProducts = vi.hoisted(() => ({
+  data: [
+    {
+      id: 'b1',
+      name: 'Diagnóstico grátis',
+      description: 'Uma auditoria do Instagram\nem 48 horas',
+      valueProposition:
+        '## Mais clientes\n**sem** aumentar o orçamento, 24/7 & frete',
+      landingUrl: 'https://example.com/diagnostico',
+      active: true,
+    },
+    {
+      id: 'b2',
+      name: 'Old offer',
+      description: 'Retired',
+      valueProposition: '',
+      landingUrl: null,
+      active: false,
+    },
+  ] as any[],
+}));
+vi.mock('@gitroom/frontend/components/brand-hub/brand-hub.hooks', () => ({
+  useBrandProducts: () => brandProducts,
 }));
 
 import {
@@ -185,6 +219,49 @@ describe('plans', () => {
     render(<PlanEditor id="p1" />);
     fireEvent.click(screen.getByRole('button', { name: 'ICP' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Categories'));
+  });
+
+  it('importing a product of the Brand names the plan and adds its branch', async () => {
+    render(<PlanEditor id="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Brand' }));
+    // the inactive product is not offered
+    expect(screen.queryByRole('menuitem', { name: /Old offer/ })).toBeNull();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: /Diagnóstico grátis/ })
+    );
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'Diagnóstico grátis'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plan' }));
+    await waitFor(() => expect(updatePlan).toHaveBeenCalled());
+    const body = updatePlan.mock.calls[0][1];
+    expect(body.name).toBe('Diagnóstico grátis');
+    expect(body.markdown).toBe(
+      [
+        MARKDOWN,
+        '## Diagnóstico grátis',
+        '- Uma auditoria do Instagram em 48 horas',
+        '- Value proposition: Mais clientes sem aumentar o orçamento, 24/7 & frete',
+        '- https://example.com/diagnostico',
+      ].join('\n')
+    );
+  });
+
+  it('without products the menu points to the Brand', () => {
+    const products = brandProducts.data;
+    brandProducts.data = [];
+    onTestFinished(() => {
+      brandProducts.data = products;
+    });
+    render(<PlanEditor id="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Brand' }));
+    expect(screen.getByText('No products in the Brand yet.')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('link', { name: 'Add one in Brand' })
+        .getAttribute('href')
+    ).toBe('/brand');
   });
 
   it('Funnel marks meetings behind when 6 of 29 are done halfway through the month', () => {
