@@ -2,7 +2,11 @@ import 'reflect-metadata';
 
 import { Injectable } from '@nestjs/common';
 import { XProvider } from '@gitroom/nestjs-libraries/integrations/social/x.provider';
-import { SocialProvider } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import {
+  PostDetails,
+  PostResponse,
+  SocialProvider,
+} from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { LinkedinProvider } from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
 import { RedditProvider } from '@gitroom/nestjs-libraries/integrations/social/reddit.provider';
 import { DevToProvider } from '@gitroom/nestjs-libraries/integrations/social/dev.to.provider';
@@ -77,6 +81,84 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
   new TumblrProvider(),
   // new MastodonCustomProvider(),
 ];
+
+// Local development only: with MOCK_SOCIAL_POSTS=true nothing is sent to the
+// platforms. Posting and thread comments answer as if the platform took them,
+// with the Postiz preview as their link; the plugs (auto repost, auto reply)
+// and the replies of the comments inbox do nothing. Every other call (tokens,
+// analytics, settings) still goes to the real provider
+const mockPublishing =
+  process.env.MOCK_SOCIAL_POSTS === 'true' &&
+  (!process.env.NODE_ENV || process.env.NODE_ENV === 'development');
+
+const mockLog = (identifier: string, what: string) =>
+  console.log(`[MOCK_SOCIAL_POSTS] ${identifier}: ${what} not sent`);
+
+const mockPublished = (
+  identifier: string,
+  postDetails: PostDetails[]
+): PostResponse[] => {
+  mockLog(identifier, `${postDetails.length} post(s)`);
+  return postDetails.map((post) => ({
+    id: post.id,
+    postId: `mock-${post.id}`,
+    releaseURL: `${process.env.FRONTEND_URL}/p/${post.id}?share=true`,
+    status: 'completed',
+  }));
+};
+
+// The provider with what it sends replaced; the rest is inherited from it
+const withMockPublishing = (provider: SocialProvider): SocialProvider => {
+  const prototype = provider.constructor.prototype;
+  // a plug answering true is done, it is not run again
+  const plugs = [
+    ...(Reflect.getMetadata('custom:plug', prototype) || []),
+    ...(Reflect.getMetadata('custom:internal_plug', prototype) || []),
+  ].map(({ methodName }: { methodName: string }) => [
+    methodName,
+    async () => {
+      mockLog(provider.identifier, `plug ${methodName}`);
+      return true;
+    },
+  ]);
+
+  return Object.assign(Object.create(provider), Object.fromEntries(plugs), {
+    post: async (_id: string, _token: string, postDetails: PostDetails[]) =>
+      mockPublished(provider.identifier, postDetails),
+    postPending: async (
+      _id: string,
+      _token: string,
+      postDetails: PostDetails[]
+    ) => mockPublished(provider.identifier, postDetails),
+    ...(provider.comment
+      ? {
+          comment: async (
+            _id: string,
+            _postId: string,
+            _lastCommentId: string | undefined,
+            _token: string,
+            postDetails: PostDetails[]
+          ) => mockPublished(provider.identifier, postDetails),
+        }
+      : {}),
+    ...(provider.replyToComment
+      ? {
+          replyToComment: async (
+            _integration: unknown,
+            _token: string,
+            commentExternalId: string
+          ) => {
+            mockLog(provider.identifier, 'comment reply');
+            return { replyExternalId: `mock-${commentExternalId}` };
+          },
+        }
+      : {}),
+  });
+};
+
+const mockedIntegrationList = mockPublishing
+  ? socialIntegrationList.map(withMockPublishing)
+  : socialIntegrationList;
 
 @Injectable()
 export class IntegrationManager {
@@ -259,6 +341,6 @@ export class IntegrationManager {
       .map((p) => p.identifier);
   }
   getSocialIntegration(integration: string): SocialProvider {
-    return socialIntegrationList.find((i) => i.identifier === integration)!;
+    return mockedIntegrationList.find((i) => i.identifier === integration)!;
   }
 }

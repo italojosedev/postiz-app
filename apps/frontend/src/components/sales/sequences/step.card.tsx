@@ -4,6 +4,11 @@ import { FC, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { inputClass } from '@gitroom/frontend/components/ads/limits/limit.sheet';
+import {
+  BrandImportMenu,
+  productPitch,
+} from '@gitroom/frontend/components/sales/brand.import';
+import type { BrandProduct } from '@gitroom/frontend/components/brand-hub/brand-hub.hooks';
 
 // The variables the server fills in; {{days_since_post}} is not one of them
 export const SEQUENCE_VARIABLES = [
@@ -183,13 +188,32 @@ export const StepCard: FC<{
     cursor.current = { field, at };
   };
 
-  const insert = (name: string) => {
+  const put = (piece: string) => {
     const { field } = cursor.current;
     const text = step[field];
     const at = cursor.current.at < 0 ? text.length : cursor.current.at;
-    const chip = `{{${name}}}`;
-    cursor.current = { field, at: at + chip.length };
-    onChange({ ...step, [field]: text.slice(0, at) + chip + text.slice(at) });
+    cursor.current = { field, at: at + piece.length };
+    onChange({ ...step, [field]: text.slice(0, at) + piece + text.slice(at) });
+  };
+
+  const insert = (name: string) => put(`{{${name}}}`);
+
+  // The pitch and the link of a product of the Brand as a paragraph of the
+  // message, after the line the cursor is on, so no sentence is split
+  const importProduct = (product: BrandProduct) => {
+    const { body } = step;
+    const from =
+      cursor.current.field === 'body' && cursor.current.at >= 0
+        ? cursor.current.at
+        : body.length;
+    const lineEnd = body.indexOf('\n', from);
+    const at = lineEnd < 0 ? body.length : lineEnd;
+    cursor.current = { field: 'body', at };
+    put(
+      (body.slice(0, at).trim() ? '\n\n' : '') +
+        productPitch(product) +
+        (at < body.length ? '\n' : '')
+    );
   };
 
   const arrow =
@@ -253,6 +277,11 @@ export const StepCard: FC<{
             </label>
           )}
           <span className="flex-1" />
+          <BrandImportMenu
+            onPick={importProduct}
+            align="end"
+            className="h-[28px] rounded-[8px] bg-btnSimple px-[10px] text-[12px]"
+          />
           {email && <VariableMenu onPick={insert} />}
           <button
             type="button"
